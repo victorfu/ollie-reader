@@ -21,3 +21,5 @@ export const LOCAL_BASE_URL = "http://127.0.0.1:8765";
 export const ETTS_PATH = "/api/etts";
 export const FETCH_URL_PATH = "/api/fetch-url";
 export const VERSION_PATH = "/api/version";
+export const SPEAKING_PREPARE_PATH = "/api/speaking/prepare";
+export const REALTIME_SESSION_PATH = "/api/openai/realtime-session";

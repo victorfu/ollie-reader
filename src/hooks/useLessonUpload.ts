@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  addClassToLesson,
+  getLesson,
+  getSignedUrl,
+  requestTopicCard,
+  saveLesson,
+  uploadPageImage,
+} from "../services/speakingLessonService";
+import { buildPreparePayload, loadStoredPages, renderPdf } from "../services/speakingMaterialProcessor";
+import { parseMaterialFileName, type ParsedMaterial } from "../utils/oikidMaterialName";
+import type { SpeakingLesson } from "../types/speakingLesson";
+import { logger } from "../utils/logger";
+
+export interface UploadItem {
+  fileName: string;
+  lessonId?: string;
+  state: "queued" | "rendering" | "uploading" | "preparing" | "done" | "failed";
+  error?: string;
+}
+
+type Job =
+  | { kind: "file"; fileName: string; file: File }
+  | { kind: "reprepare"; fileName: string; lessonId: string };
+
+function metaOf(lesson: SpeakingLesson): ParsedMaterial {
+  return {
+    lessonId: lesson.id,
+    classDate: lesson.latestClassDate,
+    category: lesson.category,
+    level: lesson.level,
+    unit: lesson.unit,
+    titleEn: lesson.titleEn,
+    titleZh: lesson.titleZh,
+  };
+}
+
+export function useLessonUpload() {
+  const [items, setItems] = useState<UploadItem[]>([]);
+  const files = useRef(new Map<string, File>());
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const active = useRef(new Set<string>());
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const patch = useCallback((fileName: string, change: Partial<UploadItem>) => {
+    if (!mounted.current) return;
+    setItems((prev) => prev.map((i) => (i.fileName === fileName ? { ...i, ...change } : i)));
+  }, []);
+
+  /** Ask the server for the topic card and mark the (already saved) lesson ready. */
+  const prepare = useCallback(
+    async (fileName: string, lesson: SpeakingLesson, meta: ParsedMaterial, pages: Awaited<ReturnType<typeof renderPdf>>) => {
+      patch(fileName, { state: "preparing", error: undefined });
+      try {
+        const payload = await buildPreparePayload(meta, pages);
+        const { topicCard, model } = await requestTopicCard(payload);
+        const coverIndex = topicCard.pages.find((p) => !p.skip)?.pageIndex ?? 0;
+        await saveLesson({
+          ...lesson,
+          topicCard,
+          status: "ready",
+          preparedAt: new Date(),
+          preparedWithModel: model,
+          coverPath: lesson.pagePaths[coverIndex] ?? lesson.pagePaths[0],
+        });
+        patch(fileName, { state: "done" });
+      } catch (error) {
+        await saveLesson({ ...lesson, status: "failed" }).catch((e) => logger.error("saveLesson failed", e));
+        throw error;
+      }
+    },
+    [patch],
+  );
+
+  const prepareStored = useCallback(
+    async (fileName: string, lesson: SpeakingLesson) => {
+      patch(fileName, { state: "preparing", error: undefined, lessonId: lesson.id });
+      const pages = await loadStoredPages(lesson.pageTexts, lesson.pagePaths, getSignedUrl);
+      await prepare(fileName, lesson, metaOf(lesson), pages);
+    },
+    [patch, prepare],
+  );
+
+  const runJob = useCallback(
+    async (job: Job) => {
+      const { fileName } = job;
+      try {
+        if (job.kind === "reprepare") {
+          const lesson = await getLesson(job.lessonId);
+          if (!lesson) throw new Error("找不到教材");
+          await prepareStored(fileName, lesson);
+          return;
+        }
+        const meta = parseMaterialFileName(job.file.name, new Date());
+        patch(fileName, { lessonId: meta.lessonId });
+        const existing = await getLesson(meta.lessonId);
+        if (existing?.status === "ready") {
+          await addClassToLesson(meta.lessonId, meta.classId, meta.classDate);
+          patch(fileName, { state: "done" });
+          return;
+        }
+        if (existing && existing.pagePaths.length > 0) {
+          await prepareStored(fileName, existing);
+          return;
+        }
+
+        patch(fileName, { state: "rendering" });
+        const pages = await renderPdf(job.file);
+        patch(fileName, { state: "uploading" });
+        const pagePaths: string[] = [];
+        for (const page of pages) pagePaths.push(await uploadPageImage(meta.lessonId, page.pageIndex, page.image));
+        const lesson: SpeakingLesson = {
+          id: meta.lessonId,
+          classIds: meta.classId ? [meta.classId] : [],
+          classDates: [meta.classDate],
+          latestClassDate: meta.classDate,
+          category: meta.category,
+          level: meta.level,
+          unit: meta.unit,
+          titleEn: meta.titleEn,
+          titleZh: meta.titleZh,
+          sourceFileName: job.file.name,
+          pageCount: pages.length,
+          pagePaths,
+          pageTexts: pages.map((p) => p.text),
+          status: "preparing",
+          sessionCount: existing?.sessionCount ?? 0,
+        };
+        await saveLesson(lesson);
+        await prepare(fileName, lesson, meta, pages);
+      } catch (error) {
+        logger.error("Lesson upload failed", error);
+        patch(fileName, { state: "failed", error: error instanceof Error ? error.message : String(error) });
+      }
+    },
+    [patch, prepare, prepareStored],
+  );
+
+  const schedule = useCallback(
+    (job: Job) => {
+      queue.current = queue.current.then(async () => {
+        await runJob(job);
+        active.current.delete(job.fileName);
+      });
+    },
+    [runJob],
+  );
+
+  const start = useCallback(
+    (job: Job, item: UploadItem) => {
+      if (active.current.has(job.fileName)) return;
+      active.current.add(job.fileName);
+      setItems((prev) =>
+        prev.some((i) => i.fileName === item.fileName)
+          ? prev.map((i) => (i.fileName === item.fileName ? item : i))
+          : [...prev, item],
+      );
+      schedule(job);
+    },
+    [schedule],
+  );
+
+  const enqueue = useCallback(
+    (selected: File[]) => {
+      for (const file of selected) {
+        files.current.set(file.name, file);
+        start({ kind: "file", fileName: file.name, file }, { fileName: file.name, state: "queued" });
+      }
+    },
+    [start],
+  );
+
+  const retry = useCallback(
+    (fileName: string) => {
+      const item = items.find((i) => i.fileName === fileName);
+      if (!item || item.state !== "failed") return;
+      const file = files.current.get(fileName);
+      // Once pages are uploaded, rebuild from storage rather than re-render.
+      if (item.lessonId) {
+        start(
+          { kind: "reprepare", fileName, lessonId: item.lessonId },
+          { fileName, lessonId: item.lessonId, state: "queued" },
+        );
+      } else if (file) {
+        start({ kind: "file", fileName, file }, { fileName, state: "queued" });
+      }
+    },
+    [items, start],
+  );
+
+  const reprepare = useCallback(
+    (lessonId: string) => {
+      const fileName = `${lessonId}`;
+      start({ kind: "reprepare", fileName, lessonId }, { fileName, lessonId, state: "queued" });
+    },
+    [start],
+  );
+
+  return { items, enqueue, retry, reprepare };
+}

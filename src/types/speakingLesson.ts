@@ -1,0 +1,63 @@
+import type { LessonCategory, TopicCard } from "../../server/src/shared/speakingLesson";
+
+export type { LessonCategory, TopicCard };
+
+export type LessonStatus = "uploading" | "preparing" | "ready" | "failed";
+
+export interface SpeakingLesson {
+  id: string;
+  classIds: string[];
+  classDates: string[];
+  latestClassDate: string;
+  category: LessonCategory;
+  level?: number;
+  unit?: number;
+  titleEn: string;
+  titleZh?: string;
+  sourceFileName: string;
+  pageCount: number;
+  coverPath?: string;
+  pagePaths: string[];
+  pageTexts: string[];
+  topicCard?: TopicCard;
+  status: LessonStatus;
+  preparedAt?: Date;
+  preparedWithModel?: string;
+  lastSession?: { sessionId: string; endedAt: Date; studentSpeakingSec: number };
+  sessionCount: number;
+}
+
+export interface TranscriptEntry {
+  speaker: "student" | "teacher";
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface Recast {
+  said: string;
+  better: string;
+  atMs: number;
+}
+
+export interface SpeakingSession {
+  id: string;
+  lessonId: string;
+  startedAt: Date;
+  endedAt: Date;
+  durationSec: number;
+  studentSpeakingSec: number;
+  studentUtteranceCount: number;
+  keywordsUsed: string[];
+  transcript: TranscriptEntry[];
+  corrections: Recast[];
+  audioPath?: string;
+  model: string;
+}
+
+export interface PreparePayload {
+  titleEn: string;
+  titleZh?: string;
+  category: LessonCategory;
+  pages: { pageIndex: number; text: string; imageDataUrl?: string }[];
+}
