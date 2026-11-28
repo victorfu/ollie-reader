@@ -29,6 +29,8 @@ export interface SpeakingSessionState {
   teacherLevel: number;
   sessionId?: string;
   error?: string;
+  /** The session could not be saved; `retrySave()` tries again with the same transcript and audio. */
+  saveFailed: boolean;
 }
 
 const MIC_CONSTRAINTS: MediaStreamConstraints = {
@@ -42,6 +44,24 @@ const TEACHER_SPEAKING_LEVEL = 0.05;
 const QUIET_BEFORE_END_MS = 1500;
 /** Give a late wrap-up note (e.g. after a reconnect) at least this long before auto-ending. */
 const MIN_WRAP_UP_WINDOW_MS = 60_000;
+/** Firestore writes never settle while offline; give up waiting after this and offer a retry. */
+export const SAVE_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("儲存逾時，請確認網路後再試一次")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 async function requestClientSecret(lesson: SpeakingLesson, topicCard: TopicCard): Promise<{ clientSecret: string; model: string }> {
   const response = await apiFetch(`${API_BASE_URL}${REALTIME_SESSION_PATH}`, {
@@ -105,6 +125,7 @@ const INITIAL_STATE: SpeakingSessionState = {
   lastExchange: {},
   studentSpeaking: false,
   teacherLevel: 0,
+  saveFailed: false,
 };
 
 /** Releases every resource that costs money or touches the child's mic. Idempotent. */
@@ -120,6 +141,9 @@ function releaseRun(run: Run): void {
 class SessionController {
   private lesson: SpeakingLesson;
   private run?: Run;
+  /** A finished lesson whose save failed; kept so nothing the child said is lost. */
+  private pendingSave?: { run: Run; session: SpeakingSession; blob: Promise<Blob | undefined> };
+  private saving = false;
   private mounted = true;
   private readonly setState: StateSetter;
 
@@ -151,6 +175,8 @@ class SessionController {
 
   async start(): Promise<void> {
     if (this.run && !this.run.finished) return;
+    // Starting over would orphan an unsaved lesson; the UI offers retrySave() instead.
+    if (this.pendingSave) return;
     const topicCard = this.lesson.topicCard;
     if (!topicCard) {
       this.setPhase("error", undefined, { error: "這份教材還沒備課完成" });
@@ -234,18 +260,9 @@ class SessionController {
       return;
     }
     this.setPhase("ending", run, { studentSpeaking: false, teacherLevel: 0 });
-    const session = this.buildSession(run);
-    this.setPhase("saving", run);
-    try {
-      await saveSession(session);
-    } catch (err) {
-      logger.error("Saving speaking session failed", err instanceof Error ? err.name : "unknown");
-      void run.recorder?.stop();
-      this.setPhase("error", run, { error: errorMessage(err, "儲存上課紀錄失敗") });
-      return;
-    }
-    await this.saveAudio(run);
-    this.setPhase("saved", run);
+    // Stop recording first so a slow or hanging save never keeps recording silence.
+    const blob = this.stopRecorder(run);
+    await this.persist(run, this.buildSession(run), blob);
   }
 
   /** Unmount / pagehide: release everything now, save best-effort without blocking unload. */
@@ -258,16 +275,41 @@ class SessionController {
       void run.recorder?.stop();
       return;
     }
-    this.setPhase("saving", run);
-    void saveSession(this.buildSession(run))
-      .then(async () => {
-        await this.saveAudio(run);
-        this.setPhase("saved", run);
-      })
-      .catch((err) => {
-        void run.recorder?.stop();
-        logger.warn("Best-effort session save failed", err instanceof Error ? err.name : "unknown");
-      });
+    const blob = this.stopRecorder(run);
+    void this.persist(run, this.buildSession(run), blob);
+  }
+
+  /** Retry a failed save with the same session and recording, then run the audio chain. */
+  async retrySave(): Promise<void> {
+    const pending = this.pendingSave;
+    if (!pending) return;
+    await this.persist(pending.run, pending.session, pending.blob);
+  }
+
+  private stopRecorder(run: Run): Promise<Blob | undefined> {
+    return run.recorder ? run.recorder.stop() : Promise.resolve(undefined);
+  }
+
+  /** saveSession (with timeout) → upload → setSessionAudioPath. On save failure the lesson is kept for retrySave. */
+  private async persist(run: Run, session: SpeakingSession, blob: Promise<Blob | undefined>): Promise<void> {
+    if (this.saving) return;
+    this.saving = true;
+    try {
+      this.setPhase("saving", run, { saveFailed: false, error: undefined });
+      try {
+        await withTimeout(saveSession(session), SAVE_TIMEOUT_MS);
+      } catch (err) {
+        this.pendingSave = { run, session, blob };
+        logger.error("Saving speaking session failed", err instanceof Error ? err.name : "unknown");
+        this.setPhase("error", run, { saveFailed: true, error: errorMessage(err, "儲存上課紀錄失敗，請再試一次") });
+        return;
+      }
+      this.pendingSave = undefined;
+      await this.saveAudio(run.sessionId, await blob);
+      this.setPhase("saved", run);
+    } finally {
+      this.saving = false;
+    }
   }
 
   async reconnect(): Promise<void> {
@@ -335,16 +377,14 @@ class SessionController {
     };
   }
 
-  /** stop recorder → upload → set path. A failed upload is kept in memory for retryPendingAudio. */
-  private async saveAudio(run: Run): Promise<void> {
-    if (!run.recorder) return;
-    const blob = await run.recorder.stop();
-    if (blob.size === 0) return;
+  /** upload → set path. A failed upload is kept in memory for retryPendingAudio. */
+  private async saveAudio(sessionId: string, blob: Blob | undefined): Promise<void> {
+    if (!blob || blob.size === 0) return;
     try {
-      const path = await uploadSessionAudio(run.sessionId, blob);
-      await setSessionAudioPath(run.sessionId, path);
+      const path = await uploadSessionAudio(sessionId, blob);
+      await setSessionAudioPath(sessionId, path);
     } catch (err) {
-      setPendingAudio(run.sessionId, blob);
+      setPendingAudio(sessionId, blob);
       logger.warn("Session audio upload failed; kept in memory for retry", err instanceof Error ? err.name : "unknown");
     }
   }
@@ -472,6 +512,7 @@ export function useSpeakingSession(lesson: SpeakingLesson): SpeakingSessionState
   start(): Promise<void>;
   end(): Promise<void>;
   reconnect(): Promise<void>;
+  retrySave(): Promise<void>;
 } {
   const [state, setState] = useState<SpeakingSessionState>(INITIAL_STATE);
   const [controller] = useState(() => new SessionController(lesson, setState));
@@ -496,5 +537,6 @@ export function useSpeakingSession(lesson: SpeakingLesson): SpeakingSessionState
     start: () => controller.start(),
     end: () => controller.end(),
     reconnect: () => controller.reconnect(),
+    retrySave: () => controller.retrySave(),
   };
 }

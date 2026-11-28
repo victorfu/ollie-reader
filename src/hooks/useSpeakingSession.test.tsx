@@ -29,7 +29,7 @@ vi.mock("../services/speakingLessonService", () => ({
 
 import { getPendingAudio, retryPendingAudio } from "../services/pendingSessionAudio";
 import { WRAP_UP_NOTE } from "../utils/lessonPacing";
-import { useSpeakingSession } from "./useSpeakingSession";
+import { SAVE_TIMEOUT_MS, useSpeakingSession } from "./useSpeakingSession";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -366,8 +366,8 @@ describe("useSpeakingSession", () => {
     const stopOrder = recorder.stop.mock.invocationCallOrder[0];
     const uploadOrder = m.uploadSessionAudio.mock.invocationCallOrder[0];
     const pathOrder = m.setSessionAudioPath.mock.invocationCallOrder[0];
-    expect(saveOrder).toBeLessThan(stopOrder);
-    expect(stopOrder).toBeLessThan(uploadOrder);
+    expect(stopOrder).toBeLessThan(saveOrder);
+    expect(saveOrder).toBeLessThan(uploadOrder);
     expect(uploadOrder).toBeLessThan(pathOrder);
     expect(m.uploadSessionAudio).toHaveBeenCalledWith(session.id, audioBlob);
     expect(m.setSessionAudioPath).toHaveBeenCalledWith(session.id, "speaking-lessons/u/sessions/s.webm");
@@ -440,6 +440,88 @@ describe("useSpeakingSession", () => {
     );
     await startLive();
     expect(latest.phase).toBe("live");
+  });
+
+  it("stops the recorder before awaiting saveSession", async () => {
+    let resolveSave!: () => void;
+    m.saveSession.mockReturnValueOnce(new Promise<void>((r) => (resolveSave = r)));
+    await startLive();
+    let ended = false;
+    act(() => {
+      void latest.end().then(() => {
+        ended = true;
+      });
+    });
+    await flush();
+    expect(m.saveSession).toHaveBeenCalled();
+    expect(recorder.stop).toHaveBeenCalled();
+    expect(recorder.stop.mock.invocationCallOrder[0]).toBeLessThan(m.saveSession.mock.invocationCallOrder[0]);
+    expect(latest.phase).toBe("saving");
+    resolveSave();
+    await flush();
+    expect(ended).toBe(true);
+    expect(latest.phase).toBe("saved");
+  });
+
+  it("if saveSession rejects, phase is error with saveFailed, and retrySave saves then uploads audio", async () => {
+    m.saveSession.mockRejectedValueOnce(new Error("unavailable"));
+    await startLive();
+    act(() => conn().handlers.onStudentTranscript({ speaker: "student", text: "Hello", startMs: 0, endMs: 500 }));
+    await act(async () => {
+      await latest.end();
+    });
+    expect(latest.phase).toBe("error");
+    expect(latest.saveFailed).toBe(true);
+    expect(latest.error).toBeTruthy();
+    const id = latest.sessionId;
+    expect(id).toBeTruthy();
+    expect(m.uploadSessionAudio).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await latest.retrySave();
+    });
+    expect(m.saveSession).toHaveBeenCalledTimes(2);
+    const retried = m.saveSession.mock.calls[1][0] as SpeakingSession;
+    expect(retried.id).toBe(id);
+    expect(retried.transcript).toHaveLength(1);
+    expect(m.uploadSessionAudio).toHaveBeenCalledWith(id, audioBlob);
+    expect(m.setSessionAudioPath).toHaveBeenCalledWith(id, "speaking-lessons/u/sessions/s.webm");
+    expect(recorder.stop).toHaveBeenCalledTimes(1);
+    expect(latest.phase).toBe("saved");
+    expect(latest.saveFailed).toBe(false);
+    expect(latest.error).toBeUndefined();
+  });
+
+  it("if saveSession never resolves, phase leaves saving after the timeout with saveFailed", async () => {
+    m.saveSession.mockReturnValueOnce(new Promise<void>(() => undefined));
+    await startLive();
+    act(() => {
+      void latest.end();
+    });
+    await flush();
+    expect(latest.phase).toBe("saving");
+    await advance(SAVE_TIMEOUT_MS);
+    expect(latest.phase).toBe("error");
+    expect(latest.saveFailed).toBe(true);
+    await act(async () => {
+      await latest.retrySave();
+    });
+    expect(latest.phase).toBe("saved");
+    expect(m.uploadSessionAudio).toHaveBeenCalled();
+  });
+
+  it("a best-effort save on pagehide that fails can be retried", async () => {
+    m.saveSession.mockRejectedValueOnce(new Error("offline"));
+    await startLive();
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await flush();
+    expect(latest.saveFailed).toBe(true);
+    await act(async () => {
+      await latest.retrySave();
+    });
+    expect(latest.phase).toBe("saved");
   });
 
   it("the 30:00 cap also ends a lesson stuck in reconnecting", async () => {
