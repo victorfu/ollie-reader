@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Headphones, Image as ImageIcon, Loader2, MicOff, Play, RotateCw, Trash2 } from "lucide-react";
+import { AlertCircle, Headphones, Image as ImageIcon, Loader2, MicOff, Play, RotateCw, Trash2 } from "lucide-react";
 import { deleteLesson, getLesson, listSessions } from "../../services/speakingLessonService";
 import { useLessonUpload } from "../../hooks/useLessonUpload";
 import { useCoverUrls } from "../../hooks/useCoverUrls";
@@ -124,8 +124,16 @@ export default function LessonDetailPage() {
 
   const isReady = lesson.status === "ready";
   const micDenied = mic === "denied";
-  const canStart = isReady && !micDenied;
   const busy = myItem !== undefined && !settled;
+  const failedRun = myItem?.state === "failed";
+  const canStart = isReady && !micDenied && !busy;
+  const runReprepare = () => {
+    try {
+      void Promise.resolve(reprepare(lessonId)).catch((e) => logger.error("Re-prepare failed", e));
+    } catch (e) {
+      logger.error("Re-prepare failed", e);
+    }
+  };
   const card = lesson.topicCard;
   const statusKey: MessageKey =
     lesson.status === "uploading" ? "speaking.detail.status.uploading"
@@ -203,6 +211,23 @@ export default function LessonDetailPage() {
         )}
       </section>
 
+      {busy && myItem && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />
+          <T k={`speaking.queue.${myItem.state}` as MessageKey} />
+        </p>
+      )}
+      {failedRun && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <AlertCircle size={16} aria-hidden />
+          <T k="speaking.detail.reprepareFailed" />
+          <button type="button" onClick={runReprepare} className="btn btn-ghost btn-sm min-h-11 gap-1">
+            <RotateCw size={16} aria-hidden />
+            <T k="speaking.card.retry" />
+          </button>
+        </div>
+      )}
+
       <section className="space-y-2">
         <h2 className="text-xl font-semibold"><T k="speaking.detail.sessions" /></h2>
         {sessions.length === 0 ? (
@@ -227,7 +252,7 @@ export default function LessonDetailPage() {
       <div className="flex flex-wrap gap-2 border-t border-border-hairline pt-4">
         <button
           type="button"
-          onClick={() => reprepare(lesson.id)}
+          onClick={runReprepare}
           disabled={busy}
           className="btn btn-outline min-h-11 gap-2"
         >

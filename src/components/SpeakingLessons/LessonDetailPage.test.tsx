@@ -151,3 +151,19 @@ it("missing lesson shows a friendly message and back link", async () => {
   expect(host.textContent).toContain("找不到");
   expect(host.querySelector("a[href='/speaking']")).not.toBeNull();
 });
+
+it("shows re-prepare progress and disables start", async () => {
+  mocks.items = [{ fileName: "a.pdf", lessonId: "L1", state: "rendering" }];
+  await render();
+  expect(host.textContent).toContain("轉換頁面中");
+  expect((btn("開始上課") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("shows failure line and retry calls reprepare", async () => {
+  mocks.items = [{ fileName: "a.pdf", lessonId: "L1", state: "failed", error: "raw boom" }];
+  await render();
+  expect(host.textContent).toContain("重新備課失敗");
+  expect(host.textContent).not.toContain("raw boom");
+  await click(btn("重試"));
+  expect(mocks.reprepare).toHaveBeenCalledWith("L1");
+});
