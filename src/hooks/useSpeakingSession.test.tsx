@@ -193,6 +193,34 @@ describe("useSpeakingSession", () => {
     expect(recorder.start).toHaveBeenCalled();
   });
 
+  it("starts on the first segment's first page, or the first non-skipped page when that one is skipped", async () => {
+    await act(async () => {
+      void latest.start();
+    });
+    expect(latest.currentPage).toBe(0);
+    act(() => root.unmount());
+    root = createRoot(document.createElement("div"));
+    const skipFirst: SpeakingLesson = {
+      ...lesson,
+      topicCard: {
+        ...lesson.topicCard!,
+        pages: [{ pageIndex: 0, skip: true, visualDescription: "cover" }, { pageIndex: 1, skip: true, visualDescription: "toc" }],
+      },
+    };
+    function SkipProbe() {
+      const hook = useSpeakingSession(skipFirst);
+      useEffect(() => {
+        latest = hook;
+      });
+      return null;
+    }
+    act(() => root.render(<SkipProbe />));
+    await act(async () => {
+      void latest.start();
+    });
+    expect(latest.currentPage).toBe(2);
+  });
+
   it('if getUserMedia rejects, no client secret is requested and phase is "error"', async () => {
     m.getUserMedia.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
     await act(async () => {

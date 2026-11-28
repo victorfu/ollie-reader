@@ -126,6 +126,16 @@ function micErrorKind(err: unknown): SessionErrorKind {
 const errorKind = (err: unknown): SessionErrorKind => (err instanceof SessionStartError ? err.kind : err instanceof TypeError ? "network" : "unknown");
 const errorMessage = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
+/** The first segment's first page, unless it is skipped or out of range; then the first non-skipped page. */
+function initialPage(card: TopicCard, pageCount: number): number {
+  const skipped = new Set(card.pages.filter((p) => p.skip).map((p) => p.pageIndex));
+  const usable = (i: number | undefined): i is number => i !== undefined && i >= 0 && i < pageCount && !skipped.has(i);
+  const first = card.segments[0]?.pageIndexes[0];
+  if (usable(first)) return first;
+  for (let i = 0; i < pageCount; i++) if (!skipped.has(i)) return i;
+  return 0;
+}
+
 /** One lesson attempt. Everything that holds a connection, mic or AudioContext lives here. */
 interface Run {
   sessionId: string;
@@ -243,7 +253,7 @@ class SessionController {
     this.replaceState(() => ({
       ...INITIAL_STATE,
       phase: "connecting",
-      currentPage: topicCard.segments[0]?.pageIndexes[0] ?? 0,
+      currentPage: initialPage(topicCard, this.lesson.pageCount),
       sessionId: run.sessionId,
     }));
     this.phase = "connecting";
