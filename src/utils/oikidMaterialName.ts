@@ -1,0 +1,91 @@
+import type { LessonCategory } from "../../server/src/shared/speakingLesson";
+
+export interface ParsedMaterial {
+  lessonId: string;
+  classId?: string;
+  /** ISO "YYYY-MM-DDTHH:mm" (local time) */
+  classDate: string;
+  category: LessonCategory;
+  level?: number;
+  unit?: number;
+  titleEn: string;
+  titleZh?: string;
+}
+
+const OIKID_NAME = /^(\d{8})_(\d{4})_(\d+)_(.+)\.pdf$/i;
+const FW_TAG = /^\[FW\s+([^\]]*)\]\s*/;
+const LEADING_NUMBER = /^\(\d+\)\s*/;
+
+const TAG_CATEGORY: Record<string, LessonCategory> = {
+  "會話討論": "conversation",
+  "發音": "phonics",
+};
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function formatLocal(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** FNV-1a 32-bit, base36. Synchronous and deterministic. */
+function shortHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function slugify(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || `m-${shortHash(title)}`;
+}
+
+function splitTitle(raw: string): { titleEn: string; titleZh?: string } {
+  const idx = raw.indexOf(" - ");
+  if (idx < 0) return { titleEn: raw.trim() };
+  const titleEn = raw.slice(0, idx).trim();
+  const titleZh = raw.slice(idx + 3).trim();
+  return { titleEn, titleZh: titleZh || undefined };
+}
+
+export function parseMaterialFileName(fileName: string, now: Date): ParsedMaterial {
+  const m = OIKID_NAME.exec(fileName);
+  if (!m) {
+    const titleEn = fileName.replace(/\.pdf$/i, "").trim();
+    return { lessonId: slugify(titleEn), classDate: formatLocal(now), category: "other", titleEn };
+  }
+
+  const [, date, time, classId, rest] = m;
+  const classDate = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T${time.slice(0, 2)}:${time.slice(2, 4)}`;
+
+  let body = rest.trim();
+  let category: LessonCategory = "regular";
+  const tag = FW_TAG.exec(body);
+  if (tag) {
+    category = TAG_CATEGORY[tag[1].trim()] ?? "story";
+    body = body.slice(tag[0].length).replace(LEADING_NUMBER, "");
+  }
+
+  const { titleEn, titleZh } = splitTitle(body);
+  const level = category === "regular" ? /\bLv\s*(\d+)/i.exec(titleEn) : null;
+  const unit = category === "regular" ? /\bUnit\s*(\d+)/i.exec(titleEn) : null;
+
+  return {
+    lessonId: slugify(titleEn),
+    classId,
+    classDate,
+    category,
+    level: level ? Number(level[1]) : undefined,
+    unit: unit ? Number(unit[1]) : undefined,
+    titleEn,
+    titleZh,
+  };
+}
