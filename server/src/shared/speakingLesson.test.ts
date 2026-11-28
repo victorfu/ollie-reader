@@ -34,6 +34,13 @@ it("normalizes null optional fields to omitted", () => {
   expect("followUp" in card.segments[0].questions[1]).toBe(false);
 });
 
+it("treats blank hint and followUp as omitted", () => {
+  const raw = JSON.parse(JSON.stringify(validCard()));
+  raw.segments[0].questions[1] = { text: "Do you like honey?", hint: "", followUp: "  " };
+  const q = parseTopicCard(raw, 3).segments[0].questions[1];
+  expect(q).toEqual({ text: "Do you like honey?" });
+});
+
 it("rejects segments not exactly the 4 phases in order", () => {
   const swapped = validCard();
   swapped.segments.reverse();

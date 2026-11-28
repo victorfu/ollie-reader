@@ -97,7 +97,9 @@ function text(value: unknown, field: string): string {
 }
 
 function optionalText(value: unknown, field: string): string | undefined {
-  return value === null || value === undefined ? undefined : text(value, field);
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== "string") fail(field, "must be a string or null");
+  return value.trim() ? value : undefined;
 }
 
 function pageIndex(value: unknown, field: string, pageCount: number): number {
