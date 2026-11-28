@@ -164,7 +164,7 @@ describe("More section", () => {
     act(() => root.render(<App />));
     const toggle = desktopMoreToggle();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(desktopNavLabels()).toEqual(["閱讀器", "生詞本", "單字練習", "Podcast 聽力", "小遊戲"]);
+    expect(desktopNavLabels()).toEqual(["閱讀器", "生詞本", "單字練習", "Podcast 聽力", "口說課", "分數計算", "小遊戲"]);
     act(() => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(desktopNavLabels().slice(-3)).toEqual(["演講", "影集字幕", "基本學力測驗"]);
@@ -184,7 +184,7 @@ describe("More section", () => {
     act(() => host.querySelector<HTMLButtonElement>('aside button[aria-label="把「影集字幕」移出更多"]')!.click());
     act(() => host.querySelector<HTMLButtonElement>('aside button[aria-label="把「小遊戲」移到更多"]')!.click());
     expect(desktopNavLabels()).toEqual([
-      "閱讀器", "生詞本", "單字練習", "Podcast 聽力", "影集字幕", "演講", "基本學力測驗", "小遊戲",
+      "閱讀器", "生詞本", "單字練習", "Podcast 聽力", "影集字幕", "口說課", "分數計算", "演講", "基本學力測驗", "小遊戲",
     ]);
 
     act(() => root.unmount());
@@ -192,7 +192,7 @@ describe("More section", () => {
     act(() => root.render(<App />));
     act(() => desktopMoreToggle().click());
     expect(desktopNavLabels()).toEqual([
-      "閱讀器", "生詞本", "單字練習", "Podcast 聽力", "影集字幕",
+      "閱讀器", "生詞本", "單字練習", "Podcast 聽力", "影集字幕", "口說課", "分數計算",
     ]);
   });
 
@@ -204,6 +204,6 @@ describe("More section", () => {
       act(() => host.querySelector<HTMLButtonElement>(`aside button[aria-label="把「${label}」移出更多"]`)!.click());
     }
     expect(desktopMoreToggle()).toBeUndefined();
-    expect(desktopNavLabels()).toHaveLength(8);
+    expect(desktopNavLabels()).toHaveLength(10);
   });
 });
