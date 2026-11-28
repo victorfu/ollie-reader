@@ -1,17 +1,23 @@
 import { Link } from "react-router-dom";
 import { AlertCircle, Image as ImageIcon, Loader2, RotateCw } from "lucide-react";
+import { useLanguage } from "../../hooks/useLanguage";
 import type { SpeakingLesson } from "../../types/speakingLesson";
+import { formatSpeakingTime } from "../../utils/speakingTime";
 import { T } from "../common/T";
 
 interface LessonCardProps {
   lesson: SpeakingLesson;
   coverUrl?: string;
   onRetry: (lesson: SpeakingLesson) => void;
+  /** An upload or re-prepare for this lesson is running in this tab. */
+  busy?: boolean;
 }
 
-export function LessonCard({ lesson, coverUrl, onRetry }: LessonCardProps) {
+export function LessonCard({ lesson, coverUrl, onRetry, busy = false }: LessonCardProps) {
+  const { t } = useLanguage();
   const { status, lastSession } = lesson;
-  const minutes = lastSession ? Math.max(1, Math.round(lastSession.studentSpeakingSec / 60)) : 0;
+  // Preparing/uploading with nothing running here means the tab that started it was closed.
+  const stalled = (status === "preparing" || status === "uploading") && !busy;
 
   return (
     <div
@@ -32,7 +38,7 @@ export function LessonCard({ lesson, coverUrl, onRetry }: LessonCardProps) {
           {status === "ready" && (
             <p className="text-xs text-success">
               {lastSession ? (
-                <T k="speaking.card.spoke" params={{ minutes, count: lesson.sessionCount }} />
+                <T k="speaking.card.spoke" params={{ time: formatSpeakingTime(lastSession.studentSpeakingSec, t), count: lesson.sessionCount }} />
               ) : (
                 <span className="text-muted-foreground"><T k="speaking.card.notYet" /></span>
               )}
@@ -42,12 +48,18 @@ export function LessonCard({ lesson, coverUrl, onRetry }: LessonCardProps) {
       </Link>
       {status !== "ready" && (
         <div className="flex items-center justify-between gap-2 border-t border-border-hairline px-3 py-2 text-xs" role="status">
-          {status === "failed" ? (
+          {status === "failed" || stalled ? (
             <>
-              <span className="flex items-center gap-1 text-destructive">
-                <AlertCircle size={16} aria-hidden />
-                <T k="speaking.card.failed" />
-              </span>
+              {status === "failed" ? (
+                <span className="flex items-center gap-1 text-destructive">
+                  <AlertCircle size={16} aria-hidden />
+                  <T k="speaking.card.failed" />
+                </span>
+              ) : (
+                <span className="text-muted-foreground">
+                  <T k={status === "uploading" ? "speaking.card.uploading" : "speaking.card.preparing"} />
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => onRetry(lesson)}

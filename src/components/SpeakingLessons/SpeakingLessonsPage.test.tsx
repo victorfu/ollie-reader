@@ -95,6 +95,28 @@ it("retries via retry(fileName) when an upload item matches", async () => {
   expect(mocks.retry).toHaveBeenCalledWith("Bad.pdf");
 });
 
+it("offers retry on a card stuck in preparing with no upload running in this tab", async () => {
+  mocks.lessons = [lesson("Stuck", { status: "preparing" })];
+  await render();
+  click(host.querySelector("[data-testid=lesson-card] button"));
+  expect(mocks.reprepare).toHaveBeenCalledWith("Stuck");
+});
+
+it("does not offer retry while this tab is still preparing the lesson", async () => {
+  mocks.lessons = [lesson("Busy", { status: "preparing" })];
+  mocks.items = [{ fileName: "Busy", lessonId: "Busy", state: "preparing" }];
+  await render();
+  expect(host.querySelector("[data-testid=lesson-card] button")).toBeNull();
+});
+
+it("shows speaking time on the card the same way as the results page", async () => {
+  mocks.lessons = [
+    lesson("Short", { sessionCount: 1, lastSession: { sessionId: "s", endedAt: new Date(), studentSpeakingSec: 42 } }),
+  ];
+  await render();
+  expect(host.textContent).toContain("42 秒");
+});
+
 it("enqueues all selected files", async () => {
   mocks.lessons = [];
   await render();

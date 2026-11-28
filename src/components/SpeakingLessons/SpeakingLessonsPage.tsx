@@ -54,10 +54,14 @@ export default function SpeakingLessonsPage() {
   const coverOf = (l: SpeakingLesson) => (l.coverPath ? coverUrls[l.coverPath] : undefined);
 
   const handleRetry = (lesson: SpeakingLesson) => {
-    const item = items.find((i) => i.lessonId === lesson.id);
+    const item = items.find((i) => i.lessonId === lesson.id && i.state === "failed");
     if (item) retry(item.fileName);
     else reprepare(lesson.id);
   };
+  const isBusy = (lesson: SpeakingLesson) =>
+    items.some(
+      (i) => (i.lessonId === lesson.id || i.fileName === lesson.sourceFileName) && i.state !== "done" && i.state !== "failed",
+    );
 
   const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -152,7 +156,7 @@ export default function SpeakingLessonsPage() {
       ) : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:gap-4">
           {visible.map((lesson) => (
-            <LessonCard key={lesson.id} lesson={lesson} coverUrl={coverOf(lesson)} onRetry={handleRetry} />
+            <LessonCard key={lesson.id} lesson={lesson} coverUrl={coverOf(lesson)} onRetry={handleRetry} busy={isBusy(lesson)} />
           ))}
         </div>
       )}
