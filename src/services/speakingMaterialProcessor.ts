@@ -7,7 +7,7 @@ export type { PreparePayload };
 export interface RenderedPage {
   pageIndex: number;
   text: string;
-  /** webp, width 1280 */
+  /** WebP (JPEG where the browser cannot encode WebP), width 1280 */
   image: Blob;
 }
 
@@ -35,10 +35,22 @@ function ensureWorker(): void {
   }
 }
 
-function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+function encodeCanvas(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("無法產生頁面圖片"))), "image/webp", quality);
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("無法產生頁面圖片"))), type, quality);
   });
+}
+
+/** JPEG quality used when the browser silently ignores the WebP request (Safari returns PNG). */
+const JPEG_FALLBACK_QUALITY = 0.8;
+
+/** WebP when supported; otherwise JPEG, so the blob's type is always what we label it. */
+async function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  const webp = await encodeCanvas(canvas, "image/webp", quality);
+  if (webp.type === "image/webp") return webp;
+  const jpeg = await encodeCanvas(canvas, "image/jpeg", Math.min(quality, JPEG_FALLBACK_QUALITY));
+  if (jpeg.type !== "image/jpeg") throw new Error("無法產生頁面圖片");
+  return jpeg;
 }
 
 export async function renderPdf(file: File, signal?: AbortSignal): Promise<RenderedPage[]> {

@@ -155,6 +155,12 @@ describe("speakingLessonService", () => {
     expect(mocks.upload).toHaveBeenCalledWith(path, expect.any(Blob), { contentType: "image/webp", upsert: true });
   });
 
+  it("labels a JPEG page image (Safari fallback) as .jpg / image/jpeg", async () => {
+    const path = await uploadPageImage("L1", 2, new Blob(["x"], { type: "image/jpeg" }));
+    expect(path).toBe("speaking-lessons/u1/materials/L1/2.jpg");
+    expect(mocks.upload).toHaveBeenCalledWith(path, expect.any(Blob), { contentType: "image/jpeg", upsert: true });
+  });
+
   it("saveSession updates lesson.lastSession and increments sessionCount", async () => {
     await saveLesson(lesson());
     await saveSession(session("s1", "2026-11-05T10:00:00Z"));

@@ -70,4 +70,26 @@ describe("renderPdf", () => {
     expect(out[0].image.type).toBe("image/webp");
     expect(toBlob).toHaveBeenCalledWith(expect.any(Function), "image/webp", 0.8);
   });
+
+  it("falls back to JPEG when the browser returns PNG for a WebP request (Safari)", async () => {
+    const toBlob = vi.fn((cb: (b: Blob | null) => void, type: string) =>
+      cb(new Blob(["img"], { type: type === "image/jpeg" ? "image/jpeg" : "image/png" })),
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(toBlob as never);
+    const page = {
+      getViewport: ({ scale }: { scale: number }) => ({ width: 640 * scale, height: 480 * scale }),
+      render: () => ({ promise: Promise.resolve() }),
+      getTextContent: async () => ({ items: [{ str: "Hi" }] }),
+      cleanup: vi.fn(),
+    };
+    pdfMocks.getDocument.mockReturnValue({
+      promise: Promise.resolve({ numPages: 1, getPage: async () => page, destroy: vi.fn() }),
+    });
+    const out = await renderPdf(new File([new Uint8Array(4)], "a.pdf"));
+    expect(out[0].image.type).toBe("image/jpeg");
+    expect(toBlob).toHaveBeenLastCalledWith(expect.any(Function), "image/jpeg", 0.8);
+    const payload = await buildPreparePayload(meta, out);
+    expect(payload.pages[0].imageDataUrl?.startsWith("data:image/jpeg;base64,")).toBe(true);
+  });
 });

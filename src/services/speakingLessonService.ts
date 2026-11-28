@@ -32,8 +32,10 @@ const AUDIO_EXTENSION_BY_TYPE: Record<string, string> = {
   "audio/wav": "wav",
 };
 
-export function lessonPagePath(uid: string, lessonId: string, pageIndex: number): string {
-  return `speaking-lessons/${uid}/materials/${lessonId}/${pageIndex}.webp`;
+/** Page images are WebP, or JPEG where the browser cannot encode WebP (Safari); the extension follows the type. */
+export function lessonPagePath(uid: string, lessonId: string, pageIndex: number, mimeType = "image/webp"): string {
+  const ext = mimeType === "image/jpeg" ? "jpg" : "webp";
+  return `speaking-lessons/${uid}/materials/${lessonId}/${pageIndex}.${ext}`;
 }
 
 export function sessionAudioPath(uid: string, sessionId: string, mimeType: string): string {
@@ -207,7 +209,8 @@ async function upload(path: string, blob: Blob, contentType: string): Promise<st
 }
 
 export async function uploadPageImage(lessonId: string, pageIndex: number, blob: Blob): Promise<string> {
-  return upload(lessonPagePath(requireUid(), lessonId, pageIndex), blob, "image/webp");
+  const type = blob.type === "image/jpeg" ? "image/jpeg" : "image/webp";
+  return upload(lessonPagePath(requireUid(), lessonId, pageIndex, type), blob, type);
 }
 
 export async function listSessions(lessonId: string): Promise<SpeakingSession[]> {
