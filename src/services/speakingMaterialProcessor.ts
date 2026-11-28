@@ -12,6 +12,8 @@ export interface RenderedPage {
 }
 
 const RENDER_WIDTH = 1280;
+/** Same cap as the server's prepare/realtime APIs; checked before any rendering or upload. */
+export const MAX_LESSON_PAGES = 40;
 const DEFAULT_MAX_BYTES = 4_000_000;
 /** Pages with at least this much text can be understood without their image. */
 const TEXT_ONLY_MIN_CHARS = 400;
@@ -57,6 +59,9 @@ export async function renderPdf(file: File, signal?: AbortSignal): Promise<Rende
   ensureWorker();
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
   try {
+    if (pdf.numPages > MAX_LESSON_PAGES) {
+      throw new Error(`教材有 ${pdf.numPages} 頁，超過 ${MAX_LESSON_PAGES} 頁上限，請分成較小的檔案`);
+    }
     const pages: RenderedPage[] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       signal?.throwIfAborted();

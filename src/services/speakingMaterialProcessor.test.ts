@@ -92,4 +92,13 @@ describe("renderPdf", () => {
     const payload = await buildPreparePayload(meta, out);
     expect(payload.pages[0].imageDataUrl?.startsWith("data:image/jpeg;base64,")).toBe(true);
   });
+
+  it("rejects a PDF with more than 40 pages before rendering any page", async () => {
+    const getPage = vi.fn();
+    const destroy = vi.fn();
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 41, getPage, destroy }) });
+    await expect(renderPdf(new File([new Uint8Array(4)], "a.pdf"))).rejects.toThrow(/40/);
+    expect(getPage).not.toHaveBeenCalled();
+    expect(destroy).toHaveBeenCalled();
+  });
 });
