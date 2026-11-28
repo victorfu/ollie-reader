@@ -228,6 +228,19 @@ segments[4]      依 25 分鐘節奏分段,每段:
 ## 前置確認(實作開始前)
 
 1. **OpenAI 模型名稱**:用帳號的 key 查模型清單,確認 `gpt-realtime-2.1`、轉寫模型、備課用看圖模型的實際名稱。
+   - **帳號模型清單查詢待辦**:本機沒有 `OPENAI_API_KEY`,尚未用帳號 key 列出 `/v1/models`,等 Victor 提供 key 後再確認帳號實際可用(以下僅為官方文件查證,2026-11-28)。
+   - **官方文件已確認**:
+     - 鑄造臨時金鑰:`POST https://api.openai.com/v1/realtime/client_secrets`(Bearer 標準 key、JSON),body `{expires_after?:{anchor:"created_at",seconds:10..7200,預設600}, session:{type:"realtime",model,instructions,...}}`;回應 `value`(`ek_...`)、`expires_at`(Unix 秒)、`session`。
+     - SDP 交換:瀏覽器 `POST https://api.openai.com/v1/realtime/calls`,`Content-Type: application/sdp`,`Authorization: Bearer <ephemeral value>`,回應為 SDP answer;資料通道 label `oai-events`。
+     - 即時模型 `gpt-realtime-2.1`(另有 `gpt-realtime-2.1-mini`)文件有列;聲音:alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar(建議 marin/cedar)。
+     - `turn_detection`:`{type:"semantic_vad", eagerness:"auto"|"low"|"high", create_response, interrupt_response}`(放在 `session.audio.input`)。
+     - `audio.input.transcription.model` 可用:`whisper-1`、`gpt-transcribe`、`gpt-4o-transcribe-diarize`、`gpt-realtime-whisper`;串流轉寫建議 `gpt-live-transcribe`(但它不支援 VAD,屬 `type:"transcription"` 工作階段)。語音對話工作階段建議用 `gpt-transcribe`——**待實測**。
+     - 事件:`conversation.item.input_audio_transcription.completed`(含 `item_id`、`transcript`;不同回合可能亂序,用 `item_id` 對應)、`response.output_audio_transcript.done`、`input_audio_buffer.speech_started/stopped`、`conversation.item.create`、`response.create`、`output_audio_buffer.clear`(僅 WebRTC/SIP)皆有文件。
+     - `conversation.item.create` 允許 `role:"system"`,但只支援 `input_text` 內容。
+     - 函式呼叫結果:送 `{type:"conversation.item.create", item:{type:"function_call_output", call_id, output:"<字串>"}}`,再送 `{type:"response.create"}`;`function_call` 項目出現在 `response.done`(含 `name`、`call_id`、`arguments` 字串)。
+     - 備課(Responses API):`text.format = {type:"json_schema", name, strict:true, schema}`,讀 `response.output_text`;須處理 `incomplete`/refusal。目前最便宜的視覺模型 `gpt-6-luna`($0.10/$0.50 每百萬 token),次之 `gpt-6.1-terra`;所有最新模型皆支援圖片輸入。
+   - **文件未能確認(不臆測)**:`output_audio_buffer.started/stopped`、`response.function_call_arguments.done`(文件只見 `.delta`)、`tools` 的 function 工具欄位形狀(依 Realtime 慣例 `{type:"function",name,description,parameters}`,待實測)、`session.update` 中途能否換 model/voice(文件未說)。實作 Task 4/7 時以 `response.done` 取 function_call 為保底。
+   - 來源:https://developers.openai.com/api/docs/guides/realtime-webrtc 、 https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create 、 https://developers.openai.com/api/reference/resources/realtime 、 https://developers.openai.com/api/docs/guides/realtime-conversations 、 https://developers.openai.com/api/docs/guides/realtime-vad 、 https://developers.openai.com/api/docs/guides/realtime-transcription 、 https://developers.openai.com/api/docs/guides/structured-outputs 、 https://developers.openai.com/api/docs/models
 2. ~~**Supabase RLS**~~ 已完成(2026-11-28):政策 `ollie own-folder rw (firebase tpa)` 的允許資料夾清單已加入 `speaking-lessons`,其餘條件(第二層 = `auth.jwt()->>'sub'`)不變。
 3. ~~**Supabase 容量**~~ 已確認(2026-11-28):目前只用 11.6 MB;bucket 無單檔大小或 MIME 限制。全部 228 份上傳約 0.3–0.5 GB,在免費方案 1 GB 內。
 
