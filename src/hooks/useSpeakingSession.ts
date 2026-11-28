@@ -42,6 +42,8 @@ const LEVEL_POLL_MS = 100;
 const TEACHER_SPEAKING_LEVEL = 0.05;
 /** After the wrap-up reply, wait for this much teacher silence so the goodbye is not cut off. */
 const QUIET_BEFORE_END_MS = 1500;
+/** Without a level meter we cannot hear the goodbye finish; wait this long after the reply is generated. */
+const NO_METER_GOODBYE_MS = 3000;
 /** Give a late wrap-up note (e.g. after a reconnect) at least this long before auto-ending. */
 const MIN_WRAP_UP_WINDOW_MS = 60_000;
 /** Firestore writes never settle while offline; give up waiting after this and offer a retry. */
@@ -106,7 +108,10 @@ interface Run {
   corrections: Recast[];
   notifiedSegment: number;
   wrapUpSentAt?: number;
-  wrapUpReplyDone: boolean;
+  /** Id of the wrap-up note; only a spoken response created after it counts as the goodbye. */
+  wrapUpNoteSeq?: number;
+  /** Wall-clock time the goodbye response finished generating. */
+  wrapUpReplyDoneAt?: number;
   teacherSpeaking: boolean;
   teacherSpeakingSince?: number;
   teacherQuietSince?: number;
@@ -190,7 +195,6 @@ class SessionController {
       transcript: [],
       corrections: [],
       notifiedSegment: 0,
-      wrapUpReplyDone: false,
       teacherSpeaking: false,
       lastLevel: 0,
       reconnecting: false,
@@ -332,6 +336,8 @@ class SessionController {
       const segment = segmentAt(this.now(run), run.topicCard.segments);
       run.notifiedSegment = segment;
       conn.sendSystemNote(buildReconnectNote(segment, run.topicCard.segments, run.transcript));
+      // The new session never saw the wrap-up note; repeat it so the goodbye still happens.
+      if (run.wrapUpSentAt !== undefined && run.wrapUpReplyDoneAt === undefined) run.wrapUpNoteSeq = conn.sendSystemNote(WRAP_UP_NOTE);
       this.setPhase("live", run, { segmentIndex: segment });
     } catch (err) {
       logger.warn("Reconnect failed", err instanceof Error ? err.name : "unknown");
@@ -397,9 +403,8 @@ class SessionController {
       return;
     }
     if (run.wrapUpSentAt !== undefined) {
-      const quietFor = run.teacherSpeaking ? 0 : Date.now() - (run.teacherQuietSince ?? 0);
       const deadline = Math.max(AUTO_END_AT_MS, run.wrapUpSentAt + MIN_WRAP_UP_WINDOW_MS);
-      if (elapsed >= deadline || (run.wrapUpReplyDone && quietFor >= QUIET_BEFORE_END_MS)) {
+      if (elapsed >= deadline || this.goodbyeFinished(run)) {
         void this.end();
         return;
       }
@@ -417,8 +422,18 @@ class SessionController {
     }
     if (elapsed >= WRAP_UP_AT_MS && run.wrapUpSentAt === undefined) {
       run.wrapUpSentAt = elapsed;
-      run.conn.sendSystemNote(WRAP_UP_NOTE);
+      run.wrapUpNoteSeq = run.conn.sendSystemNote(WRAP_UP_NOTE);
     }
+  }
+
+  /** The goodbye was generated and has (as far as we can tell) finished playing. */
+  private goodbyeFinished(run: Run): boolean {
+    const doneAt = run.wrapUpReplyDoneAt;
+    if (doneAt === undefined) return false;
+    const now = Date.now();
+    if (!run.meter) return now - doneAt >= NO_METER_GOODBYE_MS;
+    if (run.teacherSpeaking) return false;
+    return now - Math.max(run.teacherQuietSince ?? 0, doneAt) >= QUIET_BEFORE_END_MS;
   }
 
   private pollLevel(run: Run): void {
@@ -493,8 +508,10 @@ class SessionController {
       onStudentSpeaking: (activeSpeech) => {
         if (active()) this.patch({ studentSpeaking: activeSpeech }, run);
       },
-      onResponseDone: ({ spoke }) => {
-        if (active() && spoke && run.wrapUpSentAt !== undefined) run.wrapUpReplyDone = true;
+      onResponseDone: ({ spoke, noteSeq }) => {
+        if (!active() || !spoke || run.wrapUpNoteSeq === undefined || run.wrapUpReplyDoneAt !== undefined) return;
+        // A response created before the wrap-up note is not the goodbye.
+        if (noteSeq >= run.wrapUpNoteSeq) run.wrapUpReplyDoneAt = Date.now();
       },
       onDisconnected: (reason) => {
         if (!active() || this.phase !== "live") return;

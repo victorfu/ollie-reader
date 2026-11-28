@@ -73,6 +73,7 @@ interface FakeConn {
 }
 
 let conns: FakeConn[];
+let noteSeq = 0;
 let order: string[];
 let micTrack: { stop: ReturnType<typeof vi.fn> };
 let recorder: { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; replaceTeacher: ReturnType<typeof vi.fn> };
@@ -144,7 +145,7 @@ describe("useSpeakingSession", () => {
         startedAt: opts.startedAt,
         clientSecret: opts.clientSecret,
         send: vi.fn(),
-        sendSystemNote: vi.fn(),
+        sendSystemNote: vi.fn(() => ++noteSeq),
         respondToTool: vi.fn(),
         close: vi.fn(),
       };
@@ -232,21 +233,66 @@ describe("useSpeakingSession", () => {
     expect(conn().close).not.toHaveBeenCalled();
   });
 
+  const wrapUpSeq = () => {
+    const calls = conn().sendSystemNote.mock.calls;
+    const i = calls.findIndex((c) => c[0] === WRAP_UP_NOTE);
+    return conn().sendSystemNote.mock.results[i].value as number;
+  };
+
   it("after the 25:00 note, ends when the teacher's next spoken response finishes and she is quiet", async () => {
     await startLive();
     await advance(min(25));
-    act(() => conn().handlers.onResponseDone({ spoke: false }));
+    act(() => conn().handlers.onResponseDone({ spoke: false, noteSeq: wrapUpSeq() }));
     await advance(1000);
     expect(conn().close).not.toHaveBeenCalled();
     meter.level.mockReturnValue(0.6);
     await advance(200);
-    act(() => conn().handlers.onResponseDone({ spoke: true }));
+    act(() => conn().handlers.onResponseDone({ spoke: true, noteSeq: wrapUpSeq() }));
     await advance(1000);
     expect(conn().close).not.toHaveBeenCalled();
     meter.level.mockReturnValue(0);
     await advance(2000);
     expect(conn().close).toHaveBeenCalled();
     expect(latest.phase).toBe("saved");
+  });
+
+  it("a spoken response created before the 25:00 note does not end the lesson", async () => {
+    await startLive();
+    await advance(min(25));
+    const before = wrapUpSeq() - 1;
+    act(() => conn().handlers.onResponseDone({ spoke: true, noteSeq: before }));
+    await advance(10_000);
+    expect(conn().close).not.toHaveBeenCalled();
+    act(() => conn().handlers.onResponseDone({ spoke: true, noteSeq: wrapUpSeq() }));
+    await advance(2000);
+    expect(conn().close).toHaveBeenCalled();
+  });
+
+  it("without a level meter, waits about 3 s after the goodbye is generated before ending", async () => {
+    m.createLevelMeter.mockImplementation(() => {
+      throw new Error("no AudioContext");
+    });
+    await startLive();
+    await advance(min(25));
+    act(() => conn().handlers.onResponseDone({ spoke: true, noteSeq: wrapUpSeq() }));
+    await advance(2000);
+    expect(conn().close).not.toHaveBeenCalled();
+    await advance(1000);
+    expect(conn().close).toHaveBeenCalled();
+  });
+
+  it("a reconnect after the 25:00 note repeats the wrap-up note on the new connection", async () => {
+    await startLive();
+    await advance(min(25));
+    act(() => conn().handlers.onDisconnected("failed"));
+    await act(async () => {
+      await latest.reconnect();
+    });
+    const notes = conn().sendSystemNote.mock.calls.map((c) => c[0] as string);
+    expect(notes[notes.length - 1]).toBe(WRAP_UP_NOTE);
+    act(() => conn().handlers.onResponseDone({ spoke: true, noteSeq: wrapUpSeq() }));
+    await advance(2000);
+    expect(conn().close).toHaveBeenCalled();
   });
 
   it("after the 25:00 note, ends at 27:00 if the teacher never finishes", async () => {
