@@ -30,6 +30,19 @@ describe("parseMaterialFileName", () => {
     expect(parseMaterialFileName(`20250101_1900_1_[FW ${tag}] Foo - 富.pdf`, now).category).toBe("story");
   });
 
+  it("treats an unknown [FW] tag as other", () => {
+    const r = parseMaterialFileName("20250101_1900_1_[FW 其他] Something - 中文.pdf", now);
+    expect(r.category).toBe("other");
+    expect(r.titleEn).toBe("Something");
+  });
+
+  it("treats a tagless OIKID name that is not Lv NCL Unit as other", () => {
+    const r = parseMaterialFileName("20261121_1830_7411789_Lv5 NCL A5 Review.pdf", now);
+    expect(r.category).toBe("other");
+    expect(r.level).toBeUndefined();
+    expect(r.unit).toBeUndefined();
+  });
+
   it("parses conversation", () => {
     const r = parseMaterialFileName("20250101_1900_1_[FW 會話討論] Conversation Corner Let's Debate 1 - 會話角落 辯論 1.pdf", now);
     expect(r.category).toBe("conversation");

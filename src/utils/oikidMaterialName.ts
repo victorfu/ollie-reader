@@ -17,9 +17,14 @@ const FW_TAG = /^\[FW\s+([^\]]*)\]\s*/;
 const LEADING_NUMBER = /^\(\d+\)\s*/;
 
 const TAG_CATEGORY: Record<string, LessonCategory> = {
+  "寓言童話": "story",
+  "歷史人文": "story",
+  "自然科學": "story",
+  "旅遊生活": "story",
   "會話討論": "conversation",
   "發音": "phonics",
 };
+const REGULAR_TITLE = /\bLv\s*[345]\b.*\bNCL\b.*\bUnit\s*\d+/i;
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -67,14 +72,15 @@ export function parseMaterialFileName(fileName: string, now: Date): ParsedMateri
   const classDate = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T${time.slice(0, 2)}:${time.slice(2, 4)}`;
 
   let body = rest.trim();
-  let category: LessonCategory = "regular";
+  let category: LessonCategory = "other";
   const tag = FW_TAG.exec(body);
   if (tag) {
-    category = TAG_CATEGORY[tag[1].trim()] ?? "story";
+    category = TAG_CATEGORY[tag[1].trim()] ?? "other";
     body = body.slice(tag[0].length).replace(LEADING_NUMBER, "");
   }
 
   const { titleEn, titleZh } = splitTitle(body);
+  if (!tag && REGULAR_TITLE.test(titleEn)) category = "regular";
   const level = category === "regular" ? /\bLv\s*(\d+)/i.exec(titleEn) : null;
   const unit = category === "regular" ? /\bUnit\s*(\d+)/i.exec(titleEn) : null;
 
