@@ -186,4 +186,25 @@ describe("useLessonUpload", () => {
     expect(latest.items[0]).toMatchObject({ fileName: lessonId, state: "done" });
     expect(m.markLessonReady).toHaveBeenCalled();
   });
+
+  it("a failed reprepare of a lesson that has a topic card restores it to ready", async () => {
+    const stored = { id: lessonId, status: "ready", topicCard, pagePaths: ["a", "b"], pageTexts: ["t0", "t1"], category: "regular", titleEn: "T", sourceFileName: "s.pdf", latestClassDate: "2026-11-01T10:00", classIds: [], classDates: [], pageCount: 2, sessionCount: 0 };
+    m.getLesson.mockResolvedValue(stored);
+    m.requestTopicCard.mockRejectedValueOnce(new Error("quota"));
+    act(() => latest.reprepare(lessonId));
+    await settle();
+    expect(latest.items[0]).toMatchObject({ state: "failed", error: "quota" });
+    expect(m.setLessonStatus).toHaveBeenLastCalledWith(lessonId, "ready");
+    expect(m.setLessonStatus).not.toHaveBeenCalledWith(lessonId, "failed");
+  });
+
+  it("a reprepare that cannot load stored pages does not leave the lesson stuck in preparing", async () => {
+    const stored = { id: lessonId, status: "failed", pagePaths: ["a"], pageTexts: ["t0"], category: "regular", titleEn: "T", latestClassDate: "2026-11-01T10:00" };
+    m.getLesson.mockResolvedValue(stored);
+    m.loadStoredPages.mockRejectedValueOnce(new Error("offline"));
+    act(() => latest.reprepare(lessonId));
+    await settle();
+    expect(latest.items[0].state).toBe("failed");
+    expect(m.setLessonStatus).toHaveBeenLastCalledWith(lessonId, "failed");
+  });
 });

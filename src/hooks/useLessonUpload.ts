@@ -58,6 +58,11 @@ export function useLessonUpload() {
     setItems((prev) => prev.map((i) => (i.fileName === fileName ? { ...i, ...change } : i)));
   }, []);
 
+  /** After a failed (re)prepare: a lesson that still has a topic card stays usable; only one without is failed. */
+  const markPrepareFailed = useCallback(async (lesson: SpeakingLesson) => {
+    await setLessonStatus(lesson.id, lesson.topicCard ? "ready" : "failed").catch((e) => logger.error("setLessonStatus failed", e));
+  }, []);
+
   /** Ask the server for the topic card and mark the (already saved) lesson ready. */
   const prepare = useCallback(
     async (fileName: string, lesson: SpeakingLesson, meta: ParsedMaterial, pages: Awaited<ReturnType<typeof renderPdf>>) => {
@@ -73,11 +78,11 @@ export function useLessonUpload() {
         });
         patch(fileName, { state: "done" });
       } catch (error) {
-        await setLessonStatus(lesson.id, "failed").catch((e) => logger.error("saveLesson failed", e));
+        await markPrepareFailed(lesson);
         throw error;
       }
     },
-    [patch],
+    [patch, markPrepareFailed],
   );
 
   const prepareStored = useCallback(
@@ -85,10 +90,16 @@ export function useLessonUpload() {
       saved.current.add(fileName);
       patch(fileName, { state: "preparing", error: undefined, lessonId: lesson.id });
       await setLessonStatus(lesson.id, "preparing");
-      const pages = await loadStoredPages(lesson.pageTexts, lesson.pagePaths, getSignedUrl);
+      let pages: Awaited<ReturnType<typeof loadStoredPages>>;
+      try {
+        pages = await loadStoredPages(lesson.pageTexts, lesson.pagePaths, getSignedUrl);
+      } catch (error) {
+        await markPrepareFailed(lesson);
+        throw error;
+      }
       await prepare(fileName, lesson, metaOf(lesson), pages);
     },
-    [patch, prepare],
+    [patch, prepare, markPrepareFailed],
   );
 
   const runJob = useCallback(
