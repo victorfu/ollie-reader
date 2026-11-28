@@ -78,7 +78,9 @@ import {
   deleteSession,
   getLesson,
   lessonPagePath,
+  addClassToLesson,
   listLessons,
+  markLessonReady,
   requestTopicCard,
   saveLesson,
   saveSession,
@@ -207,5 +209,23 @@ describe("speakingLessonService", () => {
     expect("titleZh" in body).toBe(false);
     mocks.apiFetch.mockResolvedValueOnce({ ok: false, json: async () => ({ detail: "boom" }) });
     await expect(requestTopicCard({ titleEn: "T", category: "other", pages: [] })).rejects.toThrow("boom");
+  });
+
+  it("markLessonReady does not clobber concurrently written fields", async () => {
+    await saveLesson(lesson({ status: "preparing" }));
+    await saveSession(session("s1", "2026-11-05T10:00:00Z"));
+    await addClassToLesson("L1", "c9", "2026-11-09T10:00");
+    await markLessonReady("L1", { topicCard: { summary: "s", pages: [], keywords: [], segments: [] }, model: "m", coverPath: "c" });
+    const l = await getLesson("L1");
+    expect(l).toMatchObject({ status: "ready", preparedWithModel: "m", coverPath: "c", sessionCount: 1, classIds: ["c9"] });
+    expect(l?.lastSession?.sessionId).toBe("s1");
+  });
+
+  it("saving a listed lesson cannot wipe externally stored text", async () => {
+    const big = "x".repeat(300_000);
+    await saveLesson(lesson({ pageTexts: [big, big] }));
+    const [listed] = await listLessons();
+    await expect(saveLesson(listed)).rejects.toThrow();
+    expect((await getLesson("L1"))?.pageTexts).toEqual([big, big]);
   });
 });

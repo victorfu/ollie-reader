@@ -129,6 +129,13 @@ export async function getLesson(lessonId: string): Promise<SpeakingLesson | null
 export async function saveLesson(lesson: SpeakingLesson): Promise<void> {
   const uid = requireUid();
   const { id, pageTexts, preparedAt, lastSession, ...rest } = lesson;
+  // listLessons omits externally stored text; never let such a lesson wipe it.
+  if (pageTexts.length === 0) {
+    const existing = await getDoc(lessonDoc(uid, id));
+    if (existing.exists() && existing.data().pageTextsExternal) {
+      throw new Error("拒絕覆寫：教材文字存放於子文件，請改用 getLesson 取得完整教材");
+    }
+  }
   const external = new Blob([JSON.stringify(pageTexts)]).size > MAX_INLINE_TEXT_BYTES;
   if (external) await setDoc(lessonTextDoc(uid, id), { pageTexts });
   await setDoc(
@@ -141,6 +148,27 @@ export async function saveLesson(lesson: SpeakingLesson): Promise<void> {
       lastSession: lastSession
         ? { ...lastSession, endedAt: Timestamp.fromDate(lastSession.endedAt) }
         : undefined,
+    }),
+  );
+}
+
+/** Status transition only; never rewrites the rest of the doc. */
+export async function setLessonStatus(lessonId: string, status: SpeakingLesson["status"]): Promise<void> {
+  await updateDoc(lessonDoc(requireUid(), lessonId), { status });
+}
+
+export async function markLessonReady(
+  lessonId: string,
+  result: { topicCard: TopicCard; model: string; coverPath?: string },
+): Promise<void> {
+  await updateDoc(
+    lessonDoc(requireUid(), lessonId),
+    stripUndefined({
+      status: "ready",
+      topicCard: result.topicCard,
+      preparedAt: Timestamp.fromDate(new Date()),
+      preparedWithModel: result.model,
+      coverPath: result.coverPath,
     }),
   );
 }

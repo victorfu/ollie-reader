@@ -3,8 +3,10 @@ import {
   addClassToLesson,
   getLesson,
   getSignedUrl,
+  markLessonReady,
   requestTopicCard,
   saveLesson,
+  setLessonStatus,
   uploadPageImage,
 } from "../services/speakingLessonService";
 import { buildPreparePayload, loadStoredPages, renderPdf } from "../services/speakingMaterialProcessor";
@@ -41,6 +43,8 @@ export function useLessonUpload() {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const active = useRef(new Set<string>());
   const mounted = useRef(true);
+  /** File names whose lesson doc (with pagePaths) is already saved; retry then skips render/upload. */
+  const saved = useRef(new Set<string>());
 
   useEffect(() => {
     mounted.current = true;
@@ -62,17 +66,14 @@ export function useLessonUpload() {
         const payload = await buildPreparePayload(meta, pages);
         const { topicCard, model } = await requestTopicCard(payload);
         const coverIndex = topicCard.pages.find((p) => !p.skip)?.pageIndex ?? 0;
-        await saveLesson({
-          ...lesson,
+        await markLessonReady(lesson.id, {
           topicCard,
-          status: "ready",
-          preparedAt: new Date(),
-          preparedWithModel: model,
+          model,
           coverPath: lesson.pagePaths[coverIndex] ?? lesson.pagePaths[0],
         });
         patch(fileName, { state: "done" });
       } catch (error) {
-        await saveLesson({ ...lesson, status: "failed" }).catch((e) => logger.error("saveLesson failed", e));
+        await setLessonStatus(lesson.id, "failed").catch((e) => logger.error("saveLesson failed", e));
         throw error;
       }
     },
@@ -81,7 +82,9 @@ export function useLessonUpload() {
 
   const prepareStored = useCallback(
     async (fileName: string, lesson: SpeakingLesson) => {
+      saved.current.add(fileName);
       patch(fileName, { state: "preparing", error: undefined, lessonId: lesson.id });
+      await setLessonStatus(lesson.id, "preparing");
       const pages = await loadStoredPages(lesson.pageTexts, lesson.pagePaths, getSignedUrl);
       await prepare(fileName, lesson, metaOf(lesson), pages);
     },
@@ -107,6 +110,7 @@ export function useLessonUpload() {
           return;
         }
         if (existing && existing.pagePaths.length > 0) {
+          await addClassToLesson(meta.lessonId, meta.classId, meta.classDate);
           await prepareStored(fileName, existing);
           return;
         }
@@ -134,6 +138,7 @@ export function useLessonUpload() {
           sessionCount: existing?.sessionCount ?? 0,
         };
         await saveLesson(lesson);
+        saved.current.add(fileName);
         await prepare(fileName, lesson, meta, pages);
       } catch (error) {
         logger.error("Lesson upload failed", error);
@@ -183,7 +188,7 @@ export function useLessonUpload() {
       if (!item || item.state !== "failed") return;
       const file = files.current.get(fileName);
       // Once pages are uploaded, rebuild from storage rather than re-render.
-      if (item.lessonId) {
+      if (item.lessonId && saved.current.has(fileName)) {
         start(
           { kind: "reprepare", fileName, lessonId: item.lessonId },
           { fileName, lessonId: item.lessonId, state: "queued" },
