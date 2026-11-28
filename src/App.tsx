@@ -25,6 +25,7 @@ import {
   X,
   PanelLeft,
   ChevronsUpDown,
+  GraduationCap,
 } from "lucide-react";
 import { useAuth } from "./hooks/useAuth";
 import { PdfProvider } from "./contexts/PdfContext";
@@ -68,6 +69,18 @@ const SentencePractice = lazyWithReload(
 );
 const AudioUploads = lazyWithReload(
   () => import("./components/AudioUploads/AudioUploads"),
+);
+const SpeakingLessonsPage = lazyWithReload(
+  () => import("./components/SpeakingLessons/SpeakingLessonsPage"),
+);
+const LessonDetailPage = lazyWithReload(
+  () => import("./components/SpeakingLessons/LessonDetailPage"),
+);
+const ClassroomPage = lazyWithReload(
+  () => import("./components/SpeakingLessons/ClassroomPage"),
+);
+const SessionResultPage = lazyWithReload(
+  () => import("./components/SpeakingLessons/SessionResultPage"),
 );
 const Podcasts = lazyWithReload(() => import("./components/Podcasts/Podcasts"));
 const PodcastDetail = lazyWithReload(() => import("./components/Podcasts/PodcastDetail"));
@@ -458,12 +471,15 @@ function AppContent() {
     { to: "/podcasts", labelKey: "nav.podcasts", icon: Headphones },
     { to: "/show", labelKey: "nav.show", icon: MonitorPlay },
     { to: "/exams", labelKey: "nav.exams", icon: ClipboardCheck },
+    { to: "/speaking", labelKey: "nav.speaking", icon: GraduationCap, matchPrefix: "/speaking" },
     { to: "/fraction", labelKey: "nav.fraction", icon: Divide },
     { to: "/games", labelKey: "nav.games", icon: Joystick },
   ];
   const isNavItemActive = (item: SidebarNavItem) =>
     item.to === location.pathname ||
-    (item.matches?.includes(location.pathname) ?? false);
+    (item.matches?.includes(location.pathname) ?? false) ||
+    (item.matchPrefix !== undefined &&
+      location.pathname.startsWith(`${item.matchPrefix}/`));
   const activeNavItem = navItems.find(isNavItemActive);
 
   // 目前頁面收在「更多」裡時自動展開，讓使用者看得到自己在哪一頁。
@@ -761,6 +777,13 @@ function AppContent() {
                       <Route path="/podcasts/:podcastId" element={<PodcastDetail />} />
                       <Route path="/show" element={<ShowSubtitlesPage />} />
                       <Route path="/exams" element={<ExamPracticePage />} />
+                      <Route path="/speaking" element={<SpeakingLessonsPage />} />
+                      <Route path="/speaking/:lessonId" element={<LessonDetailPage />} />
+                      <Route path="/speaking/:lessonId/class" element={<ClassroomPage />} />
+                      <Route
+                        path="/speaking/:lessonId/sessions/:sessionId"
+                        element={<SessionResultPage />}
+                      />
                       <Route path="/fraction" element={<FractionCalculator />} />
                       <Route path="/games" element={<LittleGamesHub />} />
                       <Route

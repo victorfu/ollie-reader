@@ -7,6 +7,7 @@ import { defendersZh } from "./messages/defenders";
 import { adventureZh } from "./messages/adventure";
 import { arcadeZh } from "./messages/arcade";
 import { fractionZh } from "./messages/fraction";
+import { speakingZh } from "./messages/speaking";
 
 /**
  * 繁體中文字典：所有介面文字的來源。
@@ -34,6 +35,7 @@ export const zhTW = {
   "nav.exams": "基本學力測驗",
   "nav.games": "小遊戲",
   "nav.fraction": "分數計算",
+  "nav.speaking": "口說課",
   "nav.settings": "設定",
   "nav.signOut": "登出",
   "nav.more": "更多",
@@ -166,6 +168,7 @@ export const zhTW = {
   ...adventureZh,
   ...arcadeZh,
   ...fractionZh,
+  ...speakingZh,
 } as const;
 
 export type MessageKey = keyof typeof zhTW;

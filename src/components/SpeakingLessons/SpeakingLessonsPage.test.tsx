@@ -1,0 +1,112 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { SpeakingLesson } from "../../types/speakingLesson";
+
+const mocks = vi.hoisted(() => ({
+  lessons: [] as unknown[],
+  refresh: vi.fn(),
+  enqueue: vi.fn(),
+  retry: vi.fn(),
+  reprepare: vi.fn(),
+  items: [] as unknown[],
+  signed: vi.fn(),
+}));
+vi.mock("../../hooks/useSpeakingLessons", () => ({
+  useSpeakingLessons: () => ({ lessons: mocks.lessons, isLoading: false, refresh: mocks.refresh }),
+}));
+vi.mock("../../hooks/useLessonUpload", () => ({
+  useLessonUpload: () => ({ items: mocks.items, enqueue: mocks.enqueue, retry: mocks.retry, reprepare: mocks.reprepare }),
+}));
+vi.mock("../../services/speakingLessonService", () => ({ getSignedUrl: mocks.signed }));
+import SpeakingLessonsPage from "./SpeakingLessonsPage";
+
+const lesson = (id: string, over: Partial<SpeakingLesson> = {}): SpeakingLesson => ({
+  id, classIds: [], classDates: [], latestClassDate: "2026-01-01", category: "regular",
+  titleEn: id, sourceFileName: `${id}.pdf`, pageCount: 1, pagePaths: [], pageTexts: [],
+  status: "ready", sessionCount: 0, ...over,
+});
+
+let host: HTMLDivElement, root: Root;
+async function render() {
+  await act(async () => root.render(<MemoryRouter><SpeakingLessonsPage /></MemoryRouter>));
+}
+const titles = () => Array.from(host.querySelectorAll("[data-testid=lesson-card] h3"), (n) => n.textContent);
+const click = (el: Element | null) => act(() => { (el as HTMLElement).click(); });
+
+beforeEach(() => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  mocks.items = [];
+  mocks.signed.mockResolvedValue("https://img/x.png");
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.resetAllMocks(); });
+
+it("renders cards sorted by latestClassDate desc", async () => {
+  mocks.lessons = [
+    lesson("Old", { latestClassDate: "2026-01-01" }),
+    lesson("New", { latestClassDate: "2026-03-01" }),
+    lesson("Mid", { latestClassDate: "2026-02-01" }),
+  ];
+  await render();
+  expect(titles()).toEqual(["New", "Mid", "Old"]);
+});
+
+it("filters by category", async () => {
+  mocks.lessons = [lesson("A"), lesson("B", { category: "story" })];
+  await render();
+  click(Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "故事") ?? null);
+  expect(titles()).toEqual(["B"]);
+});
+
+it("searches titleEn case-insensitively", async () => {
+  mocks.lessons = [lesson("Cindy Story"), lesson("Other")];
+  await render();
+  const input = host.querySelector<HTMLInputElement>("input[type=search]")!;
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "cindy"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(titles()).toEqual(["Cindy Story"]);
+});
+
+it("shows the newest ready lesson as hero linking to class", async () => {
+  mocks.lessons = [
+    lesson("Newest", { latestClassDate: "2026-04-01", status: "preparing" }),
+    lesson("ReadyNew", { latestClassDate: "2026-03-01" }),
+    lesson("ReadyOld", { latestClassDate: "2026-02-01" }),
+  ];
+  await render();
+  const hero = host.querySelector("[data-testid=hero]")!;
+  expect(hero.textContent).toContain("ReadyNew");
+  expect(hero.querySelector("a[href='/speaking/ReadyNew/class']")).not.toBeNull();
+});
+
+it("retries a failed card via reprepare when there is no upload item", async () => {
+  mocks.lessons = [lesson("Bad", { status: "failed" })];
+  await render();
+  click(host.querySelector("[data-testid=lesson-card] button"));
+  expect(mocks.reprepare).toHaveBeenCalledWith("Bad");
+});
+
+it("retries via retry(fileName) when an upload item matches", async () => {
+  mocks.lessons = [lesson("Bad", { status: "failed" })];
+  mocks.items = [{ fileName: "Bad.pdf", lessonId: "Bad", state: "failed" }];
+  await render();
+  click(host.querySelector("[data-testid=lesson-card] button"));
+  expect(mocks.retry).toHaveBeenCalledWith("Bad.pdf");
+});
+
+it("enqueues all selected files", async () => {
+  mocks.lessons = [];
+  await render();
+  const input = host.querySelector<HTMLInputElement>("input[type=file]")!;
+  const files = [new File(["a"], "a.pdf", { type: "application/pdf" }), new File(["b"], "b.pdf", { type: "application/pdf" })];
+  Object.defineProperty(input, "files", { value: files, configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(mocks.enqueue).toHaveBeenCalledWith(files);
+});
+
+it("shows the empty state", async () => {
+  mocks.lessons = [];
+  await render();
+  expect(host.textContent).toContain("還沒有課程");
+});

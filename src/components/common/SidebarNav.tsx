@@ -16,6 +16,8 @@ export interface SidebarNavItem {
   icon: LucideIcon;
   /** 其他也算在這個入口底下的路徑（子分頁） */
   matches?: string[];
+  /** 以此前綴開頭的子路徑（`/x/...`）也算在這個入口底下 */
+  matchPrefix?: string;
 }
 
 interface SidebarNavProps {
