@@ -228,8 +228,8 @@ segments[4]      依 25 分鐘節奏分段,每段:
 ## 前置確認(實作開始前)
 
 1. **OpenAI 模型名稱**:用帳號的 key 查模型清單,確認 `gpt-realtime-2.1`、轉寫模型、備課用看圖模型的實際名稱。
-2. **Supabase RLS**:RLS 政策設在 Supabase dashboard,不在 repo 裡。確認現有政策是否涵蓋 `speaking-lessons/{uid}/...`(例如以第二層資料夾 = `auth.jwt()->>'sub'` 判斷);若需新增政策,先問 Victor。
-3. **Supabase 容量**:全部 228 份都上傳時約 3,000 頁教材圖,以 WebP 約 100–150 KB 計,約 0.3–0.5 GB,另加錄音。確認 Supabase 方案的儲存額度。
+2. ~~**Supabase RLS**~~ 已完成(2026-11-28):政策 `ollie own-folder rw (firebase tpa)` 的允許資料夾清單已加入 `speaking-lessons`,其餘條件(第二層 = `auth.jwt()->>'sub'`)不變。
+3. ~~**Supabase 容量**~~ 已確認(2026-11-28):目前只用 11.6 MB;bucket 無單檔大小或 MIME 限制。全部 228 份上傳約 0.3–0.5 GB,在免費方案 1 GB 內。
 
 ## 留給實作者
 
