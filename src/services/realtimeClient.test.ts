@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createEventRouter, type RealtimeHandlers } from "./realtimeClient";
+import { createRealtimeProtocol, type RealtimeHandlers } from "./realtimeClient";
 
 const T0 = 1_000_000;
 
@@ -13,11 +13,14 @@ function setup() {
     onResponseDone: vi.fn(),
     onDisconnected: vi.fn(),
   } satisfies RealtimeHandlers;
-  const respond = vi.fn();
-  return { handlers, respond, route: createEventRouter(handlers, T0, respond) };
+  const send = vi.fn();
+  const protocol = createRealtimeProtocol(handlers, T0, send);
+  const sent = () => send.mock.calls.map((c) => c[0] as { type: string; item?: { type: string; call_id?: string; output?: string } });
+  const creates = () => sent().filter((e) => e.type === "response.create").length;
+  return { handlers, send, sent, creates, protocol, route: protocol.handle };
 }
 
-describe("createEventRouter", () => {
+describe("createRealtimeProtocol", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
@@ -47,7 +50,7 @@ describe("createEventRouter", () => {
   });
 
   it("handles a tool call once whether it arrives as arguments.done, response.done, or both", () => {
-    const { handlers, respond, route } = setup();
+    const { handlers, sent, route } = setup();
     route({ type: "response.function_call_arguments.done", name: "show_page", call_id: "c1", arguments: '{"pageIndex":2}' });
     route({
       type: "response.done",
@@ -63,8 +66,11 @@ describe("createEventRouter", () => {
       ["show_page", { pageIndex: 2 }, "c1"],
       ["mark_recast", { said: "a", better: "b" }, "c2"],
     ]);
-    expect(respond).toHaveBeenCalledWith("c3", { ok: false, error: "unknown tool" });
-    expect(handlers.onResponseDone).toHaveBeenCalledWith({ spoke: false });
+    expect(sent()).toContainEqual({
+      type: "conversation.item.create",
+      item: { type: "function_call_output", call_id: "c3", output: JSON.stringify({ ok: false, error: "unknown tool" }) },
+    });
+    expect(handlers.onResponseDone).toHaveBeenCalledWith({ spoke: false, noteSeq: 0 });
   });
 
   it("reports teacher transcripts and whether a response spoke", () => {
@@ -75,7 +81,86 @@ describe("createEventRouter", () => {
     route({ type: "conversation.item.input_audio_transcription.completed", item_id: "x", transcript: "bad args" });
     route({ type: "response.function_call_arguments.done", name: "show_page", call_id: "c9", arguments: "not json" });
     expect(handlers.onTeacherTranscript).toHaveBeenCalledWith({ speaker: "teacher", text: "Hello!", startMs: 7000, endMs: 7000 });
-    expect(handlers.onResponseDone).toHaveBeenCalledWith({ spoke: true });
+    expect(handlers.onResponseDone).toHaveBeenCalledWith({ spoke: true, noteSeq: 0 });
     expect(handlers.onToolCall).toHaveBeenCalledWith("show_page", {}, "c9");
+  });
+
+  describe("response ordering", () => {
+    const showPage = { type: "function_call", name: "show_page", call_id: "t1", arguments: '{"pageIndex":1}' };
+
+    function withToolHandler() {
+      const ctx = setup();
+      ctx.handlers.onToolCall.mockImplementation((_name: string, _args: unknown, callId: string) => {
+        ctx.protocol.respondToTool(callId, { ok: true });
+      });
+      return ctx;
+    }
+
+    it("tool-only response: outputs wait for response.done, then exactly one response.create", () => {
+      const { sent, creates, route } = withToolHandler();
+      route({ type: "response.created" });
+      route({ type: "response.function_call_arguments.done", name: "show_page", call_id: "t1", arguments: '{"pageIndex":1}' });
+      expect(sent()).toEqual([]);
+      route({ type: "response.done", response: { output: [showPage] } });
+      expect(sent().map((e) => e.type)).toEqual(["conversation.item.create", "response.create"]);
+      expect(sent()[0].item).toMatchObject({ type: "function_call_output", call_id: "t1" });
+      expect(creates()).toBe(1);
+    });
+
+    it("spoken response with a tool call: outputs are sent but no response.create (she would speak twice)", () => {
+      const { sent, creates, route } = withToolHandler();
+      route({ type: "response.created" });
+      route({ type: "response.done", response: { output: [{ type: "message" }, { ...showPage, name: "mark_recast", arguments: '{"said":"a","better":"b"}' }] } });
+      expect(sent().map((e) => e.type)).toEqual(["conversation.item.create"]);
+      expect(creates()).toBe(0);
+    });
+
+    it("multiple tool calls in one response get one response.create", () => {
+      const { creates, route } = withToolHandler();
+      route({ type: "response.created" });
+      route({ type: "response.done", response: { output: [showPage, { ...showPage, call_id: "t2" }] } });
+      expect(creates()).toBe(1);
+    });
+
+    it("a system note during an active response defers its response.create until response.done", () => {
+      const { sent, creates, protocol, route } = setup();
+      route({ type: "response.created" });
+      protocol.sendSystemNote("wrap up");
+      expect(sent().map((e) => e.type)).toEqual(["conversation.item.create"]);
+      route({ type: "response.done", response: { output: [{ type: "message" }] } });
+      expect(creates()).toBe(1);
+    });
+
+    it("never sends a second response.create before the first is acknowledged", () => {
+      const { creates, protocol, route } = setup();
+      protocol.sendSystemNote("one");
+      protocol.sendSystemNote("two");
+      expect(creates()).toBe(1);
+      route({ type: "response.created" });
+      // Both notes predate the response, so nothing more is owed.
+      route({ type: "response.done", response: { output: [{ type: "message" }] } });
+      expect(creates()).toBe(1);
+    });
+
+    it("a note reply is covered by a server-created (VAD) response that starts after the note", () => {
+      const { handlers, creates, protocol, route } = setup();
+      route({ type: "response.created" });
+      const first = protocol.sendSystemNote("time check");
+      route({ type: "response.done", response: { output: [{ type: "message" }] } });
+      expect(handlers.onResponseDone).toHaveBeenLastCalledWith({ spoke: true, noteSeq: 0 });
+      expect(creates()).toBe(1);
+      route({ type: "response.created" });
+      route({ type: "response.done", response: { output: [{ type: "message" }] } });
+      expect(handlers.onResponseDone).toHaveBeenLastCalledWith({ spoke: true, noteSeq: first });
+      expect(creates()).toBe(1);
+    });
+
+    it("an active-response error releases the pending request so later notes still get a reply", () => {
+      const { creates, protocol, route } = setup();
+      protocol.sendSystemNote("one");
+      route({ type: "error", error: { type: "invalid_request_error", code: "conversation_already_has_active_response" } });
+      protocol.sendSystemNote("two");
+      expect(creates()).toBe(2);
+    });
   });
 });
