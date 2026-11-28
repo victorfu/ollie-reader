@@ -4,6 +4,7 @@ import { connectRealtime, type RealtimeConnection, type RealtimeHandlers } from 
 import { setPendingAudio } from "../services/pendingSessionAudio";
 import { saveSession, setSessionAudioPath, uploadSessionAudio } from "../services/speakingLessonService";
 import type { Recast, SpeakingLesson, SpeakingSession, TopicCard, TranscriptEntry } from "../types/speakingLesson";
+import { teacherPageTexts } from "../../server/src/shared/speakingLesson";
 import { apiFetch } from "../utils/apiUtil";
 import {
   AUTO_END_AT_MS,
@@ -71,7 +72,12 @@ async function requestClientSecret(lesson: SpeakingLesson, topicCard: TopicCard)
     includeAuthToken: true,
     includeAppCheckToken: true,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ titleEn: lesson.titleEn, topicCard, pageCount: lesson.pageCount }),
+    body: JSON.stringify({
+      titleEn: lesson.titleEn,
+      topicCard,
+      pageCount: lesson.pageCount,
+      pageTexts: teacherPageTexts(lesson.pageTexts, topicCard, lesson.pageCount),
+    }),
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || typeof result.clientSecret !== "string" || !result.clientSecret) {

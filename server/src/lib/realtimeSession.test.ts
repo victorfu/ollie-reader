@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { TopicCard } from "../shared/speakingLesson";
+import { TEACHER_PAGE_TEXTS_MAX_TOTAL, TEACHER_PAGE_TEXT_MAX_CHARS, teacherPageTexts, type TopicCard } from "../shared/speakingLesson";
 import { buildRealtimeSessionConfig, buildTeacherInstructions } from "./realtimeSession";
 
 const card: TopicCard = {
@@ -26,6 +26,24 @@ it("instructions include every rule from spec 3", () => {
     "Page 1: A cat on a sofa",
   ]) expect(text).toContain(part);
   expect(text).not.toContain("SKIPPED-TITLE-PAGE");
+});
+
+it("includes page text for non-skipped pages only", () => {
+  const text = buildTeacherInstructions("Pets", card, ["SKIPPED-PAGE-TEXT", "Tom has a cat."]);
+  expect(text).toContain("Page 1 text: Tom has a cat.");
+  expect(text).not.toContain("SKIPPED-PAGE-TEXT");
+  expect(buildRealtimeSessionConfig("Pets", card, ["", "Tom has a cat."]).instructions).toContain("Page 1 text: Tom has a cat.");
+});
+
+it("teacherPageTexts aligns to pageIndex, blanks skipped pages and truncates", () => {
+  const long = "word ".repeat(1000);
+  const texts = teacherPageTexts(["title", `  ${long}  `, 3], card, 3);
+  expect(texts).toHaveLength(3);
+  expect(texts[0]).toBe("");
+  expect(texts[1].length).toBe(TEACHER_PAGE_TEXT_MAX_CHARS);
+  expect(texts[2]).toBe("");
+  const many = teacherPageTexts(Array.from({ length: 40 }, () => long), { ...card, pages: [] }, 40);
+  expect(many.join("").length).toBe(TEACHER_PAGE_TEXTS_MAX_TOTAL);
 });
 
 it("session config uses env with defaults", () => {

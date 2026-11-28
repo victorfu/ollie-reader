@@ -14,7 +14,7 @@ const card = {
     phase, minutes: 3, pageIndexes: [0], questions: [{ text: "Hi?", hint: null, followUp: null }],
   })),
 };
-const input = { titleEn: "Pets", topicCard: card, pageCount: 1 };
+const input = { titleEn: "Pets", topicCard: card, pageCount: 1, pageTexts: ["Tom has a cat."] };
 function post(body: unknown) {
   return POST(new Request("http://localhost/api/openai/realtime-session", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -44,6 +44,10 @@ it("validates the body locally", async () => {
   expect((await post({ ...input, pageCount: 0 })).status).toBe(400);
   expect((await post({ ...input, pageCount: 41 })).status).toBe(400);
   expect((await post({ ...input, pageCount: 1.5 })).status).toBe(400);
+  const { pageTexts: _omit, ...noTexts } = input;
+  expect((await post(noTexts)).status).toBe(400);
+  expect((await post({ ...input, pageTexts: [] })).status).toBe(400);
+  expect((await post({ ...input, pageTexts: [1] })).status).toBe(400);
   vi.stubEnv("OPENAI_API_KEY", "");
   expect((await post(input)).status).toBe(503);
   expect(upstream).not.toHaveBeenCalled();
@@ -62,6 +66,7 @@ it("mints a client secret and returns only the secret", async () => {
   expect(sent.expires_after).toEqual({ anchor: "created_at", seconds: 60 });
   expect(sent.session.type).toBe("realtime");
   expect(sent.session.instructions).toContain("Pets");
+  expect(sent.session.instructions).toContain("Page 0 text: Tom has a cat.");
 });
 it("maps upstream failures without echoing them", async () => {
   upstream.mockResolvedValue(new Response("sk-leak", { status: 429 }));

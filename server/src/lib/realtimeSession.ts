@@ -1,5 +1,5 @@
 import { ApiError } from "./api";
-import { parseTopicCard, type TopicCard } from "../shared/speakingLesson";
+import { parseTopicCard, teacherPageTexts, type TopicCard } from "../shared/speakingLesson";
 
 const MAX_PAGES = 40;
 
@@ -7,7 +7,8 @@ function env(name: string, fallback: string): string {
   return process.env[name]?.trim() || fallback;
 }
 
-export function buildTeacherInstructions(titleEn: string, card: TopicCard): string {
+/** `pageTexts` is aligned to pageIndex; text is included for non-skipped pages only. */
+export function buildTeacherInstructions(titleEn: string, card: TopicCard, pageTexts: readonly string[] = []): string {
   const skipped = new Set(card.pages.filter((p) => p.skip).map((p) => p.pageIndex));
   const keywords = card.keywords.map((k) => `- ${k.word} (${k.meaningZh})`);
   const segments = card.segments.map((s, i) => {
@@ -23,7 +24,10 @@ export function buildTeacherInstructions(titleEn: string, card: TopicCard): stri
     ].join("\n");
   });
   const pages = card.pages.filter((p) => !p.skip).sort((a, b) => a.pageIndex - b.pageIndex)
-    .map((p) => `Page ${p.pageIndex}: ${p.visualDescription}`);
+    .flatMap((p) => {
+      const pageText = pageTexts[p.pageIndex]?.trim();
+      return [`Page ${p.pageIndex}: ${p.visualDescription}`, ...(pageText ? [`Page ${p.pageIndex} text: ${pageText}`] : [])];
+    });
   return [
     "You are a friendly English speaking teacher having a spoken conversation with a Chinese-speaking child (about CEFR A2).",
     "Speak slowly, use simple words and short sentences. Always speak English.",
@@ -51,11 +55,11 @@ export function buildTeacherInstructions(titleEn: string, card: TopicCard): stri
   ].join("\n");
 }
 
-export function buildRealtimeSessionConfig(titleEn: string, card: TopicCard): Record<string, unknown> {
+export function buildRealtimeSessionConfig(titleEn: string, card: TopicCard, pageTexts: readonly string[] = []): Record<string, unknown> {
   return {
     type: "realtime",
     model: env("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
-    instructions: buildTeacherInstructions(titleEn, card),
+    instructions: buildTeacherInstructions(titleEn, card, pageTexts),
     audio: {
       input: {
         transcription: { model: env("OPENAI_REALTIME_TRANSCRIBE_MODEL", "gpt-transcribe") },
@@ -97,7 +101,7 @@ export async function createRealtimeClientSecret(
   signal: AbortSignal,
 ): Promise<{ clientSecret: string; expiresAt: number; model: string }> {
   if (!body || typeof body !== "object") throw new ApiError("請提供主題卡", 400);
-  const { titleEn, topicCard, pageCount } = body as Record<string, unknown>;
+  const { titleEn, topicCard, pageCount, pageTexts } = body as Record<string, unknown>;
   if (typeof titleEn !== "string" || !titleEn.trim()) throw new ApiError("教材標題不可空白", 400);
   if (!Number.isInteger(pageCount) || (pageCount as number) < 1 || (pageCount as number) > MAX_PAGES) {
     throw new ApiError(`教材頁數必須在 1 到 ${MAX_PAGES} 頁之間`, 400);
@@ -108,9 +112,12 @@ export async function createRealtimeClientSecret(
   } catch {
     throw new ApiError("主題卡格式不正確", 400);
   }
+  if (!Array.isArray(pageTexts) || pageTexts.length !== pageCount || pageTexts.some((t) => typeof t !== "string")) {
+    throw new ApiError("教材頁面文字格式不正確", 400);
+  }
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) throw new ApiError("伺服器尚未設定 OpenAI API 金鑰", 503);
-  const session = buildRealtimeSessionConfig(titleEn.trim(), card);
+  const session = buildRealtimeSessionConfig(titleEn.trim(), card, teacherPageTexts(pageTexts, card, pageCount as number));
 
   signal.throwIfAborted();
   try {

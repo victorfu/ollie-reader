@@ -163,3 +163,24 @@ export function parseTopicCard(value: unknown, pageCount: number): TopicCard {
 
   return { summary, pages, keywords, segments };
 }
+
+/** Per-page cap for page text sent to the realtime teacher. */
+export const TEACHER_PAGE_TEXT_MAX_CHARS = 1500;
+/** Total cap so the realtime-session request stays far below its 256 KB body limit. */
+export const TEACHER_PAGE_TEXTS_MAX_TOTAL = 30_000;
+
+/**
+ * Page texts for the realtime teacher, aligned to pageIndex (length === pageCount): whitespace collapsed,
+ * skipped pages blanked, each page and the total truncated.
+ */
+export function teacherPageTexts(pageTexts: readonly unknown[], card: TopicCard, pageCount: number): string[] {
+  const skipped = new Set(card.pages.filter((p) => p.skip).map((p) => p.pageIndex));
+  let budget = TEACHER_PAGE_TEXTS_MAX_TOTAL;
+  return Array.from({ length: pageCount }, (_, i) => {
+    const raw = pageTexts[i];
+    if (skipped.has(i) || typeof raw !== "string") return "";
+    const text = raw.replace(/\s+/g, " ").trim().slice(0, Math.min(TEACHER_PAGE_TEXT_MAX_CHARS, budget));
+    budget -= text.length;
+    return text;
+  });
+}

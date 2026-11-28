@@ -46,7 +46,7 @@ const lesson: SpeakingLesson = {
   sourceFileName: "x.pdf",
   pageCount: 5,
   pagePaths: [],
-  pageTexts: [],
+  pageTexts: ["Hello", "A \n cat"],
   status: "ready",
   sessionCount: 0,
   topicCard: {
@@ -180,7 +180,12 @@ describe("useSpeakingSession", () => {
     const [url, init] = m.apiFetch.mock.calls[0];
     expect(url).toContain("/api/openai/realtime-session");
     expect(init).toMatchObject({ method: "POST", includeAuthToken: true, includeAppCheckToken: true });
-    expect(JSON.parse(init.body)).toEqual({ titleEn: "Pets", topicCard: lesson.topicCard, pageCount: 5 });
+    expect(JSON.parse(init.body)).toEqual({
+      titleEn: "Pets",
+      topicCard: lesson.topicCard,
+      pageCount: 5,
+      pageTexts: ["Hello", "A cat", "", "", ""],
+    });
     expect(m.connectRealtime).toHaveBeenCalledWith(expect.objectContaining({ clientSecret: "ek_1", startedAt: T0 }));
     expect(latest.phase).toBe("live");
     expect(latest.sessionId).toMatch(/[0-9a-f-]{36}/);
