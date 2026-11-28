@@ -138,6 +138,8 @@ interface Run {
   /** Bumped per connection so late events from a replaced connection are ignored. */
   connId: number;
   recorder?: LessonRecorder;
+  /** Wall-clock time the recorder started; the audio's zero point. */
+  recorderStartedAt?: number;
   meter?: LevelMeter;
   tickTimer?: ReturnType<typeof setInterval>;
   levelTimer?: ReturnType<typeof setInterval>;
@@ -417,6 +419,8 @@ class SessionController {
       ...computeStats(transcript, keywords),
       transcript,
       corrections: [...run.corrections],
+      // The recorder starts when the teacher's audio arrives, a moment after the lesson clock.
+      recordingOffsetMs: run.recorderStartedAt === undefined ? undefined : Math.max(0, run.recorderStartedAt - startedAt),
       model: run.model,
     };
   }
@@ -499,6 +503,7 @@ class SessionController {
           else {
             run.recorder = createLessonRecorder(run.mic, stream);
             run.recorder.start();
+            run.recorderStartedAt = Date.now();
           }
         } catch (err) {
           logger.warn("Lesson recording unavailable", err instanceof Error ? err.name : "unknown");

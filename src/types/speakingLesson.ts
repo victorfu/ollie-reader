@@ -52,6 +52,8 @@ export interface SpeakingSession {
   transcript: TranscriptEntry[];
   corrections: Recast[];
   audioPath?: string;
+  /** Lesson time (ms) at which the recording starts; transcript times minus this give audio positions. */
+  recordingOffsetMs?: number;
   model: string;
 }
 

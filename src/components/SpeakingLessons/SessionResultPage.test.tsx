@@ -98,6 +98,14 @@ it("clicking a line seeks the audio", async () => {
   expect(audio.currentTime).toBe(6);
 });
 
+it("seeking subtracts the recording offset so lines land on the right audio", async () => {
+  mocks.getSession.mockResolvedValue(make({ recordingOffsetMs: 1500 }));
+  await render();
+  const audio = host.querySelector("audio") as HTMLAudioElement;
+  await act(async () => btn(/My dog is very big/).click());
+  expect(audio.currentTime).toBe(4.5);
+});
+
 it("renders a recast under the closest preceding student line", async () => {
   await render();
   const lines = Array.from(host.querySelectorAll("[data-testid='line']"));

@@ -529,6 +529,20 @@ describe("useSpeakingSession", () => {
     expect(latest.phase).toBe("live");
   });
 
+  it("stores the recording offset (recorder start relative to the lesson clock) on the session", async () => {
+    await act(async () => {
+      await latest.start();
+    });
+    await advance(1200);
+    await act(async () => {
+      conns[0].handlers.onTeacherAudioTrack(teacherStream);
+    });
+    await act(async () => {
+      await latest.end();
+    });
+    expect(saved().recordingOffsetMs).toBe(1200);
+  });
+
   it("stops the recorder before awaiting saveSession", async () => {
     let resolveSave!: () => void;
     m.saveSession.mockReturnValueOnce(new Promise<void>((r) => (resolveSave = r)));

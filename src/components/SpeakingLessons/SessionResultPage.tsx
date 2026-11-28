@@ -120,7 +120,7 @@ export default function SessionResultPage() {
   const seek = (ms: number) => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.currentTime = ms / 1000;
+    audio.currentTime = Math.max(0, ms - (session.recordingOffsetMs ?? 0)) / 1000;
     if (audio.paused) {
       try {
         void Promise.resolve(audio.play()).catch((e) => logger.warn("Audio play blocked", e));

@@ -104,6 +104,7 @@ function fromSessionData(id: string, data: DocumentData): SpeakingSession {
     transcript: data.transcript ?? [],
     corrections: data.corrections ?? [],
     audioPath: data.audioPath,
+    recordingOffsetMs: typeof data.recordingOffsetMs === "number" ? data.recordingOffsetMs : undefined,
     model: data.model ?? "",
   };
 }
