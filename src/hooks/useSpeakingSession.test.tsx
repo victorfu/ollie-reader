@@ -204,6 +204,42 @@ describe("useSpeakingSession", () => {
     expect(latest.error).toBeTruthy();
   });
 
+  it.each([
+    ["NotAllowedError", "mic-denied"],
+    ["SecurityError", "mic-denied"],
+    ["NotFoundError", "no-mic"],
+    ["AbortError", "unknown"],
+  ])("getUserMedia %s maps to errorKind %s", async (name, kind) => {
+    m.getUserMedia.mockRejectedValueOnce(new DOMException("x", name));
+    await act(async () => {
+      await latest.start();
+    });
+    expect(latest.errorKind).toBe(kind);
+  });
+
+  it.each([
+    [403, "not-allowed"],
+    [401, "not-allowed"],
+    [429, "quota"],
+    [503, "unknown"],
+  ])("a %i from the realtime-session API maps to errorKind %s", async (status, kind) => {
+    m.apiFetch.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "x" }), { status }));
+    await act(async () => {
+      await latest.start();
+    });
+    expect(latest.phase).toBe("error");
+    expect(latest.errorKind).toBe(kind);
+  });
+
+  it("a network failure while minting the secret maps to errorKind network", async () => {
+    m.apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => {
+      await latest.start();
+    });
+    expect(latest.errorKind).toBe("network");
+    expect(micTrack.stop).toHaveBeenCalled();
+  });
+
   it("if the client secret request fails, the mic is released and phase is error", async () => {
     m.apiFetch.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "no key" }), { status: 503 }));
     await act(async () => {

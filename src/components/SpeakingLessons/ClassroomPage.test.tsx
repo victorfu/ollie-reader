@@ -121,3 +121,18 @@ it("error with saveFailed offers retrySave", async () => {
   await click(btn("再試一次"));
   expect(mocks.fns.retrySave).toHaveBeenCalled();
 });
+
+it("errorKind shows a matching hint, with how-to-enable guidance for a denied mic", async () => {
+  setSession({ phase: "error", errorKind: "mic-denied", error: "Microphone unavailable (NotAllowedError)" });
+  await render();
+  expect(host.textContent).toContain("需要麥克風權限才能上課");
+  expect(host.textContent).toContain("麥克風」改成「允許」");
+  expect(host.textContent).not.toContain("NotAllowedError");
+});
+
+it("quota errorKind does not show the mic guidance", async () => {
+  setSession({ phase: "error", errorKind: "quota" });
+  await render();
+  expect(host.textContent).toContain("使用額度已滿");
+  expect(host.textContent).not.toContain("允許");
+});

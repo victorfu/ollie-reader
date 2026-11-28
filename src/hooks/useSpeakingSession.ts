@@ -20,6 +20,8 @@ import { createLessonRecorder, createLevelMeter, type LessonRecorder, type Level
 import { logger } from "../utils/logger";
 
 export type SessionPhase = "idle" | "connecting" | "live" | "reconnecting" | "ending" | "saving" | "saved" | "error";
+/** Why starting (or reconnecting) failed, so the classroom can show a matching, translated hint. */
+export type SessionErrorKind = "mic-denied" | "no-mic" | "not-allowed" | "quota" | "not-ready" | "network" | "unknown";
 
 export interface SpeakingSessionState {
   phase: SessionPhase;
@@ -29,7 +31,9 @@ export interface SpeakingSessionState {
   studentSpeaking: boolean;
   teacherLevel: number;
   sessionId?: string;
+  /** Diagnostic detail for logs; never shown to the child. */
   error?: string;
+  errorKind?: SessionErrorKind;
   /** The session could not be saved; `retrySave()` tries again with the same transcript and audio. */
   saveFailed: boolean;
 }
@@ -52,7 +56,7 @@ export const SAVE_TIMEOUT_MS = 20_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("儲存逾時，請確認網路後再試一次")), ms);
+    const timer = setTimeout(() => reject(new Error("Saving the session timed out")), ms);
     promise.then(
       (value) => {
         clearTimeout(timer);
@@ -66,8 +70,39 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+class SessionStartError extends Error {
+  readonly kind: SessionErrorKind;
+  constructor(kind: SessionErrorKind, message: string) {
+    super(message);
+    this.name = "SessionStartError";
+    this.kind = kind;
+  }
+}
+
+function kindForStatus(status: number): SessionErrorKind {
+  if (status === 401 || status === 403) return "not-allowed";
+  if (status === 429) return "quota";
+  return "unknown";
+}
+
 async function requestClientSecret(lesson: SpeakingLesson, topicCard: TopicCard): Promise<{ clientSecret: string; model: string }> {
-  const response = await apiFetch(`${API_BASE_URL}${REALTIME_SESSION_PATH}`, {
+  let response: Response;
+  try {
+    response = await fetchClientSecret(lesson, topicCard);
+  } catch (err) {
+    // fetch rejects with a TypeError when the network is down.
+    if (err instanceof TypeError) throw new SessionStartError("network", err.message);
+    throw err;
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || typeof result.clientSecret !== "string" || !result.clientSecret) {
+    throw new SessionStartError(kindForStatus(response.status), String(result.detail || `Realtime session request failed (${response.status})`));
+  }
+  return { clientSecret: result.clientSecret, model: String(result.model ?? "") };
+}
+
+function fetchClientSecret(lesson: SpeakingLesson, topicCard: TopicCard): Promise<Response> {
+  return apiFetch(`${API_BASE_URL}${REALTIME_SESSION_PATH}`, {
     method: "POST",
     includeAuthToken: true,
     includeAppCheckToken: true,
@@ -79,20 +114,16 @@ async function requestClientSecret(lesson: SpeakingLesson, topicCard: TopicCard)
       pageTexts: teacherPageTexts(lesson.pageTexts, topicCard, lesson.pageCount),
     }),
   });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || typeof result.clientSecret !== "string" || !result.clientSecret) {
-    throw new Error(result.detail || "無法開始上課，請稍後再試");
-  }
-  return { clientSecret: result.clientSecret, model: String(result.model ?? "") };
 }
 
-function micErrorMessage(err: unknown): string {
+function micErrorKind(err: unknown): SessionErrorKind {
   const name = err instanceof Error || err instanceof DOMException ? err.name : "";
-  if (name === "NotAllowedError" || name === "SecurityError") return "需要麥克風權限才能上課，請在瀏覽器允許使用麥克風";
-  if (name === "NotFoundError") return "找不到麥克風，請接上麥克風後再試";
-  return "無法使用麥克風，請稍後再試";
+  if (name === "NotAllowedError" || name === "SecurityError") return "mic-denied";
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "no-mic";
+  return "unknown";
 }
 
+const errorKind = (err: unknown): SessionErrorKind => (err instanceof SessionStartError ? err.kind : err instanceof TypeError ? "network" : "unknown");
 const errorMessage = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
 /** One lesson attempt. Everything that holds a connection, mic or AudioContext lives here. */
@@ -190,7 +221,7 @@ class SessionController {
     if (this.pendingSave) return;
     const topicCard = this.lesson.topicCard;
     if (!topicCard) {
-      this.setPhase("error", undefined, { error: "這份教材還沒備課完成" });
+      this.setPhase("error", undefined, { error: "Lesson has no topic card", errorKind: "not-ready" });
       return;
     }
     const run: Run = {
@@ -221,8 +252,9 @@ class SessionController {
     } catch (err) {
       if (run.finished) return;
       run.finished = true;
-      logger.warn("Microphone unavailable", err instanceof Error || err instanceof DOMException ? err.name : "unknown");
-      this.setPhase("error", run, { error: micErrorMessage(err) });
+      const name = err instanceof Error || err instanceof DOMException ? err.name : "unknown";
+      logger.warn("Microphone unavailable", name);
+      this.setPhase("error", run, { error: `Microphone unavailable (${name})`, errorKind: micErrorKind(err) });
       return;
     }
     if (run.finished) {
@@ -249,7 +281,7 @@ class SessionController {
       releaseRun(run);
       void run.recorder?.stop();
       logger.warn("Could not start realtime lesson", err instanceof Error ? err.name : "unknown");
-      this.setPhase("error", run, { error: errorMessage(err, "無法連線到老師，請稍後再試") });
+      this.setPhase("error", run, { error: errorMessage(err, "Could not connect to the teacher"), errorKind: errorKind(err) });
       return;
     }
 
@@ -305,13 +337,13 @@ class SessionController {
     if (this.saving) return;
     this.saving = true;
     try {
-      this.setPhase("saving", run, { saveFailed: false, error: undefined });
+      this.setPhase("saving", run, { saveFailed: false, error: undefined, errorKind: undefined });
       try {
         await withTimeout(saveSession(session), SAVE_TIMEOUT_MS);
       } catch (err) {
         this.pendingSave = { run, session, blob };
         logger.error("Saving speaking session failed", err instanceof Error ? err.name : "unknown");
-        this.setPhase("error", run, { saveFailed: true, error: errorMessage(err, "儲存上課紀錄失敗，請再試一次") });
+        this.setPhase("error", run, { saveFailed: true, error: errorMessage(err, "Saving the session failed") });
         return;
       }
       this.pendingSave = undefined;
@@ -326,7 +358,7 @@ class SessionController {
     const run = this.run;
     if (!run || run.finished || run.reconnecting || this.phase !== "reconnecting" || !run.mic || run.startedAt === undefined) return;
     run.reconnecting = true;
-    this.patch({ error: undefined }, run);
+    this.patch({ error: undefined, errorKind: undefined }, run);
     run.conn?.close();
     run.conn = undefined;
     try {
@@ -347,7 +379,7 @@ class SessionController {
       this.setPhase("live", run, { segmentIndex: segment });
     } catch (err) {
       logger.warn("Reconnect failed", err instanceof Error ? err.name : "unknown");
-      this.patch({ error: errorMessage(err, "重新連線失敗，請再試一次") }, run);
+      this.patch({ error: errorMessage(err, "Reconnect failed"), errorKind: errorKind(err) }, run);
     } finally {
       run.reconnecting = false;
     }

@@ -116,8 +116,11 @@ function Classroom({ lesson }: { lesson: SpeakingLesson }) {
         <div role="alert" className="flex flex-col items-center gap-3 py-2 text-center">
           <p className="flex items-center gap-2 text-sm">
             <AlertCircle size={16} className="text-destructive" aria-hidden />
-            <T k={s.saveFailed ? "speaking.class.saveFailed" : "speaking.class.error"} />
+            <T k={s.saveFailed ? "speaking.class.saveFailed" : s.errorKind ? `speaking.class.errorKind.${s.errorKind}` : "speaking.class.error"} />
           </p>
+          {!s.saveFailed && s.errorKind === "mic-denied" && (
+            <p className="max-w-md text-sm text-muted-foreground"><T k="speaking.class.micHelp" /></p>
+          )}
           {s.saveFailed && (
             <button type="button" onClick={() => void s.retrySave()} className={`${BTN} bg-accent text-white shadow-sm`}>
               <T k="speaking.class.retrySave" />
