@@ -232,7 +232,7 @@ async function main() {
     for (const kind of kinds) {
       const { label, path, extra } = KINDS[kind];
       const stamp = String(row.start_time).slice(0, 16).replace(/[-:]/g, "").replace(" ", "_");
-      const suffix = kinds.length > 1 ? `_${label}` : "";
+      const suffix = kind === "handout" ? "" : `_${label}`;
       const base = join(outDir, `${stamp}_${row.id}_${safeFileName(className(row))}${suffix}`);
       const existing = [".pdf", ".mp4"].map((ext) => base + ext).find((candidate) => existsSync(candidate));
       if (!opts.force && existing) {
