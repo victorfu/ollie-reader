@@ -193,7 +193,7 @@ export default function SessionResultPage() {
         {session.audioPath ? (
           audioUrl && <audio ref={audioRef} controls src={audioUrl} className="w-full" />
         ) : hasPending ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-error">
             <AlertCircle size={16} aria-hidden />
             <T k="speaking.session.audioFailed" />
             <button type="button" onClick={() => void retry()} disabled={retrying} className="btn btn-ghost btn-sm min-h-11 gap-1">
@@ -246,7 +246,7 @@ export default function SessionResultPage() {
             setDeleteError(false);
             setConfirmOpen(true);
           }}
-          className="btn btn-ghost min-h-11 gap-2 text-destructive"
+          className="btn btn-ghost min-h-11 gap-2 text-error"
         >
           <Trash2 size={16} aria-hidden />
           <T k="speaking.session.delete" />

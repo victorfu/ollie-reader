@@ -51,7 +51,7 @@ export function LessonCard({ lesson, coverUrl, onRetry, busy = false }: LessonCa
           {status === "failed" || stalled ? (
             <>
               {status === "failed" ? (
-                <span className="flex items-center gap-1 text-destructive">
+                <span className="flex items-center gap-1 text-error">
                   <AlertCircle size={16} aria-hidden />
                   <T k="speaking.card.failed" />
                 </span>

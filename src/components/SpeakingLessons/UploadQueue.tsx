@@ -13,7 +13,7 @@ export function UploadQueue({ items }: { items: UploadItem[] }) {
           {item.state === "done" ? (
             <CheckCircle2 size={16} className="shrink-0 text-success" aria-hidden />
           ) : item.state === "failed" ? (
-            <AlertCircle size={16} className="shrink-0 text-destructive" aria-hidden />
+            <AlertCircle size={16} className="shrink-0 text-error" aria-hidden />
           ) : (
             <Loader2 size={16} className="shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden />
           )}

@@ -50,7 +50,7 @@ function Classroom({ lesson }: { lesson: SpeakingLesson }) {
         <h1 className="max-w-[40%] shrink-0 truncate text-base font-semibold sm:text-lg">{title}</h1>
         <PhaseProgress segmentIndex={s.segmentIndex} />
         {inClass && (
-          <button type="button" onClick={() => void s.end()} className={`${BTN} shrink-0 bg-destructive text-white shadow-sm`}>
+          <button type="button" onClick={() => void s.end()} className={`${BTN} shrink-0 bg-error text-error-content shadow-sm`}>
             <T k="speaking.class.end" />
           </button>
         )}
@@ -115,7 +115,7 @@ function Classroom({ lesson }: { lesson: SpeakingLesson }) {
       {s.phase === "error" && (
         <div role="alert" className="flex flex-col items-center gap-3 py-2 text-center">
           <p className="flex items-center gap-2 text-sm">
-            <AlertCircle size={16} className="text-destructive" aria-hidden />
+            <AlertCircle size={16} className="text-error" aria-hidden />
             <T k={s.saveFailed ? "speaking.class.saveFailed" : s.errorKind ? `speaking.class.errorKind.${s.errorKind}` : "speaking.class.error"} />
           </p>
           {!s.saveFailed && s.errorKind === "mic-denied" && (

@@ -10,6 +10,7 @@ import type { MessageKey } from "../../i18n/translate";
 import { formatSpeakingTime } from "../../utils/speakingTime";
 import { logger } from "../../utils/logger";
 import { T } from "../common/T";
+import { SpeakButton } from "../common/SpeakButton";
 import { ConfirmModal } from "../common/ConfirmModal";
 
 type MicState = PermissionState | "unknown";
@@ -170,9 +171,10 @@ export default function LessonDetailPage() {
               <h2 className="text-xl font-semibold"><T k="speaking.detail.keywords" /></h2>
               <ul className="flex flex-wrap gap-2">
                 {card.keywords.map((k) => (
-                  <li key={k.word} className="rounded-full border border-border-hairline bg-accent-tint px-3 py-1.5 text-sm">
+                  <li key={k.word} className="inline-flex items-center gap-1 rounded-full border border-border-hairline bg-accent-tint py-1 pl-1 pr-3 text-sm">
+                    <SpeakButton text={k.word} label={t("speak.playText", { text: k.word })} replayOnClick />
                     <span className="font-semibold">{k.word}</span>
-                    <span className="ml-2 text-muted-foreground">{k.meaningZh}</span>
+                    <span className="ml-1 text-muted-foreground">{k.meaningZh}</span>
                   </li>
                 ))}
               </ul>
@@ -204,7 +206,7 @@ export default function LessonDetailPage() {
           </p>
         )}
         {micDenied && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
+          <p role="alert" className="flex items-start gap-2 text-sm text-error">
             <MicOff size={16} className="mt-0.5 shrink-0" aria-hidden />
             <T k="speaking.detail.micDenied" />
           </p>
@@ -218,7 +220,7 @@ export default function LessonDetailPage() {
         </p>
       )}
       {failedRun && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-error">
           <AlertCircle size={16} aria-hidden />
           <T k="speaking.detail.reprepareFailed" />
           <button type="button" onClick={runReprepare} className="btn btn-ghost btn-sm min-h-11 gap-1">
@@ -265,7 +267,7 @@ export default function LessonDetailPage() {
             setDeleteError(false);
             setConfirmOpen(true);
           }}
-          className="btn btn-ghost min-h-11 gap-2 text-destructive"
+          className="btn btn-ghost min-h-11 gap-2 text-error"
         >
           <Trash2 size={16} aria-hidden />
           <T k="speaking.detail.delete" />

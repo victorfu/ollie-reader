@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getSignedUrl: vi.fn(),
   reprepare: vi.fn(),
   apiFetch: vi.fn(),
+  speak: vi.fn(),
   items: [] as unknown[],
 }));
 vi.mock("../../services/speakingLessonService", () => ({
@@ -23,6 +24,11 @@ vi.mock("../../hooks/useLessonUpload", () => ({
   useLessonUpload: () => ({ items: mocks.items, reprepare: mocks.reprepare }),
 }));
 vi.mock("../../utils/apiUtil", () => ({ apiFetch: mocks.apiFetch }));
+vi.mock("../../hooks/useSpeechState", () => ({
+  useSpeechState: () => ({
+    speak: mocks.speak, stopSpeaking: vi.fn(), isSpeaking: false, isLoadingAudio: false, speakingText: null,
+  }),
+}));
 import LessonDetailPage from "./LessonDetailPage";
 
 const lesson = (over: Partial<SpeakingLesson> = {}): SpeakingLesson => ({
@@ -81,6 +87,14 @@ it("shows summary and keywords", async () => {
   expect(host.textContent).toContain("puppy");
   expect(host.textContent).toContain("小狗");
   expect(host.textContent).toContain("戴耳機效果最好");
+});
+
+it("plays a keyword's pronunciation from its chip", async () => {
+  await render();
+  const button = host.querySelector<HTMLButtonElement>("button[aria-label='播放：puppy']");
+  expect(button).not.toBeNull();
+  act(() => button!.click());
+  expect(mocks.speak).toHaveBeenCalledWith("puppy");
 });
 
 it("lists sessions newest first with result links", async () => {

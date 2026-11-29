@@ -142,7 +142,7 @@ export default function SpeakingLessonsPage() {
         </div>
       )}
 
-      {error && <p role="alert" className="text-sm text-destructive"><T k="speaking.loadFailed" /></p>}
+      {error && <p role="alert" className="text-sm text-error"><T k="speaking.loadFailed" /></p>}
 
       {isLoading ? (
         <p role="status" className="text-sm text-muted-foreground"><T k="speaking.loading" /></p>
