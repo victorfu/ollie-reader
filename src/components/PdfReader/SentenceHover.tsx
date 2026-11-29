@@ -6,6 +6,16 @@ import { layerSentences, sentenceRects, type Sentence } from "../../utils/pdfSen
 
 type Hint = { layer: HTMLElement; sentence: Sentence; rects: DOMRect[]; left: number; top: number };
 
+const PLAY_SIZE = 32;
+const ZONE_PAD = 12;
+
+function inPlayZone(hint: Hint, x: number, y: number) {
+  const first = hint.rects[0];
+  const bottom = first ? first.top : hint.top + PLAY_SIZE;
+  return x >= hint.left - ZONE_PAD && x <= hint.left + PLAY_SIZE + ZONE_PAD
+    && y >= hint.top - ZONE_PAD && y <= Math.max(bottom, hint.top + PLAY_SIZE) + ZONE_PAD / 2;
+}
+
 export function SentenceHover({ containerRef, onSpeak, onSentenceSpeak, layoutKey }: {
   containerRef: RefObject<HTMLDivElement | null>;
   onSpeak: (text: string) => void;
@@ -41,6 +51,12 @@ export function SentenceHover({ containerRef, onSpeak, onSentenceSpeak, layoutKe
         // Keep the chosen sentence pinned across whitespace, line gaps and
         // the play button. No narrow mouse corridor or countdown to reach Play.
         if (!layer || !surface || !container.contains(layer)) return;
+        // Play sits over the previous line, so the route up to it crosses
+        // other sentences. Treat the button and the band between it and the
+        // sentence's first line as a safe zone so lingering there never
+        // retargets the button.
+        const current = hintRef.current;
+        if (current && inPlayZone(current, x, y)) return;
         const bounds = container.getBoundingClientRect();
         for (const sentence of layerSentences(layer)) {
           const rects = sentenceRects(sentence);

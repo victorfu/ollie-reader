@@ -125,3 +125,19 @@ it('does not switch sentences while traversing text toward Play, but switches af
   act(() => vi.advanceTimersByTime(300));
   expect(document.querySelector('button[title="Second sentence."]')).not.toBeNull();
 });
+
+it('keeps Play on its sentence while lingering on the line above it', () => {
+  pointer('pointermove');
+  // Play sits at (100, 62); the previous line's text lies under and around it.
+  mocks.sentences.mockReturnValue([{ text: 'Previous sentence.', ranges: [] }]);
+  mocks.rects.mockReturnValue([{ left: 20, right: 400, top: 70, bottom: 98, width: 380, height: 28 } as DOMRect]);
+  for (const [x, y] of [[108, 97], [120, 96], [140, 80]]) {
+    pointer('pointermove', text, 0, 'mouse', x, y);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(button()?.title).toBe('First sentence.');
+  }
+  // Moving well away from Play onto the other sentence still retargets.
+  pointer('pointermove', text, 0, 'mouse', 300, 85);
+  act(() => vi.advanceTimersByTime(300));
+  expect(button()?.title).toBe('Previous sentence.');
+});
