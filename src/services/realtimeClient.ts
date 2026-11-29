@@ -61,8 +61,8 @@ export interface RealtimeProtocol {
  *
  * Rules: never send `response.create` while a response is active (tracked from `response.created` /
  * `response.done`, since server VAD also creates responses); tool outputs wait for the `response.done`
- * of the response that called them, and get ONE follow-up `response.create` only if that response did
- * not speak; a system note's reply is satisfied by any response created after the note.
+ * of the response that called them, and get ONE follow-up `response.create` if that response did not
+ * speak or turned the page; a system note's reply is satisfied by any response created after the note.
  */
 export function createRealtimeProtocol(
   handlers: RealtimeHandlers,
@@ -173,8 +173,10 @@ export function createRealtimeProtocol(
         } finally {
           finishing = false;
         }
-        // If she already spoke, the tool results are context only; a new response would repeat her.
-        if (flushOutputs() > 0 && !spoke) wantResponse = true;
+        // A spoken reply plus mark_recast is a complete turn; another response would repeat her. A page
+        // turn always ends her response, so she needs one more to talk about the page she just showed.
+        const turnedPage = output.some((item) => item?.type === "function_call" && item.name === "show_page");
+        if (flushOutputs() > 0 && (!spoke || turnedPage)) wantResponse = true;
         handlers.onResponseDone({ spoke, noteSeq: responseNote });
         maybeCreate();
         break;

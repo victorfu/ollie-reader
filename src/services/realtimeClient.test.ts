@@ -115,6 +115,14 @@ describe("createRealtimeProtocol", () => {
       expect(creates()).toBe(0);
     });
 
+    it("spoken response that turns the page: one response.create so she talks about the new page", () => {
+      const { sent, creates, route } = withToolHandler();
+      route({ type: "response.created" });
+      route({ type: "response.done", response: { output: [{ type: "message" }, showPage] } });
+      expect(sent().map((e) => e.type)).toEqual(["conversation.item.create", "response.create"]);
+      expect(creates()).toBe(1);
+    });
+
     it("multiple tool calls in one response get one response.create", () => {
       const { creates, route } = withToolHandler();
       route({ type: "response.created" });

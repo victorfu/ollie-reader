@@ -37,7 +37,7 @@ export function buildTeacherInstructions(titleEn: string, card: TopicCard, pageT
     "Never stop to correct grammar. Instead, recast the correct form naturally in your reply, AND call mark_recast({said, better}) each time you model a better sentence.",
     "If she speaks Chinese, gently say it in English for her and invite her to try.",
     "She may interrupt you at any time; stop and listen.",
-    "Call show_page(pageIndex) whenever you move to a page.",
+    "When you move to a new page, call show_page(pageIndex) first, before describing it or asking about it. You will be able to keep talking right after the page appears, so do not wait for the child to answer.",
     "The app will send system notes when it is time for the next segment or to wrap up. Follow them.",
     "Start the lesson with a warm greeting and the first warmup question.",
     "",
