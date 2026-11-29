@@ -76,6 +76,7 @@ export function createRealtimeProtocol(
 
   /** A response is generating (between response.created and response.done). */
   let active = false;
+  let studentSpeaking = false;
   /** We sent response.create and have not yet seen response.created (or an error). */
   let requested = false;
   /** A response.create is owed once nothing is active. */
@@ -88,7 +89,7 @@ export function createRealtimeProtocol(
   const queuedOutputs: { callId: string; output: object }[] = [];
 
   const maybeCreate = () => {
-    if (!wantResponse || active || requested) return;
+    if (!wantResponse || active || requested || studentSpeaking) return;
     wantResponse = false;
     requested = true;
     send({ type: "response.create" });
@@ -126,10 +127,13 @@ export function createRealtimeProtocol(
     switch (event.type) {
       case "input_audio_buffer.speech_started":
         if (typeof event.item_id === "string") speechStart.set(event.item_id, now());
+        studentSpeaking = true;
         handlers.onStudentSpeaking(true);
         break;
       case "input_audio_buffer.speech_stopped":
         if (typeof event.item_id === "string") speechEnd.set(event.item_id, now());
+        // Semantic VAD creates the reply with the completed utterance and any pending note.
+        studentSpeaking = false;
         handlers.onStudentSpeaking(false);
         break;
       case "conversation.item.input_audio_transcription.completed": {

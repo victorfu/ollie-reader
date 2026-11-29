@@ -139,6 +139,18 @@ describe("createRealtimeProtocol", () => {
       expect(creates()).toBe(1);
     });
 
+    it("lets the student finish when a segment note arrives mid-sentence", () => {
+      const { creates, protocol, route, handlers } = setup();
+      route({ type: "input_audio_buffer.speech_started", item_id: "student" });
+      const note = protocol.sendSystemNote("time check");
+      route({ type: "input_audio_buffer.speech_stopped", item_id: "student" });
+      expect(creates()).toBe(0);
+      route({ type: "response.created" });
+      route({ type: "response.done", response: { output: [{ type: "message" }] } });
+      expect(handlers.onResponseDone).toHaveBeenLastCalledWith({ spoke: true, noteSeq: note });
+      expect(creates()).toBe(0);
+    });
+
     it("never sends a second response.create before the first is acknowledged", () => {
       const { creates, protocol, route } = setup();
       protocol.sendSystemNote("one");

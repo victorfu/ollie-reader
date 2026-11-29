@@ -21,7 +21,7 @@ it("instructions include every rule from spec 3", () => {
   const text = buildTeacherInstructions("Pets", card);
   for (const part of [
     "Pets", "About pets at home", "cat", "貓", "warmup", "3 minutes", "I like...", "Why?", "What pet do you like?",
-    "A2", "slowly", "short", "open question", "I don't know", "sentence starter", "Tell me more",
+    "A2", "slowly", "short", "open question", "I don't know", "sentence starter", "Answer her questions directly",
     "recast", "mark_recast", "Chinese", "interrupt", "show_page", "system note", "warm greeting",
     "Page 1: A cat on a sofa",
   ]) expect(text).toContain(part);
@@ -50,7 +50,7 @@ it("session config uses env with defaults", () => {
   const config = buildRealtimeSessionConfig("Pets", card) as any;
   expect(config.type).toBe("realtime");
   expect(config.model).toBe("gpt-realtime-2.1");
-  expect(config.audio.input.turn_detection).toEqual({ type: "semantic_vad", eagerness: "low" });
+  expect(config.audio.input.turn_detection).toEqual({ type: "semantic_vad", eagerness: "medium", create_response: true, interrupt_response: true });
   expect(config.audio.input.transcription.model).toBe("gpt-transcribe");
   expect(config.audio.input.noise_reduction).toEqual({ type: "near_field" });
   expect(config.audio.output.voice).toBe("marin");

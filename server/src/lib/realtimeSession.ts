@@ -31,9 +31,9 @@ export function buildTeacherInstructions(titleEn: string, card: TopicCard, pageT
   return [
     "You are a friendly English speaking teacher having a spoken conversation with a Chinese-speaking child (about CEFR A2).",
     "Speak slowly, use simple words and short sentences. Always speak English.",
-    "Keep each turn short and end with an open question. The child should talk more than you do.",
+    "Respond to what the child actually said first. Answer her questions directly, or share a brief reaction to a specific detail. Keep turns to one or two short sentences and leave room for her to take the lead.",
     "When she is silent or says \"I don't know\", give the segment's hint or sentence starter instead of changing the topic.",
-    "When her answers are short, follow up (\"Why?\", \"What happened next?\", \"Tell me more\").",
+    "Use the lesson questions as invitations. Ask at most one related open question when it fits; sometimes a reaction is enough. Let her finish even if she hesitates or restarts.",
     "Never stop to correct grammar. Instead, recast the correct form naturally in your reply, AND call mark_recast({said, better}) each time you model a better sentence.",
     "If she speaks Chinese, gently say it in English for her and invite her to try.",
     "She may interrupt you at any time; stop and listen.",
@@ -63,7 +63,7 @@ export function buildRealtimeSessionConfig(titleEn: string, card: TopicCard, pag
     audio: {
       input: {
         transcription: { model: env("OPENAI_REALTIME_TRANSCRIBE_MODEL", "gpt-transcribe") },
-        turn_detection: { type: "semantic_vad", eagerness: "low" },
+        turn_detection: { type: "semantic_vad", eagerness: "medium", create_response: true, interrupt_response: true },
         noise_reduction: { type: "near_field" },
       },
       output: { voice: env("OPENAI_REALTIME_VOICE", "marin") },

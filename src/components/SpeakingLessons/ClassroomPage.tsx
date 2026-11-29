@@ -135,8 +135,8 @@ function Classroom({ lesson }: { lesson: SpeakingLesson }) {
       )}
 
       {(inClass || s.phase === "ending") && (
-        <div className="flex items-center gap-4 rounded-[10px] border border-border-hairline bg-background/70 p-3 shadow-sm backdrop-blur-xl">
-          <TeacherOrb level={s.teacherLevel} />
+        <div className="flex items-center gap-4 rounded-2xl border border-border-hairline bg-base-100 p-3 shadow-sm sm:gap-6 sm:p-5">
+          <TeacherOrb level={s.teacherLevel} listening={s.studentSpeaking} live={s.phase === "live"} />
           <div className="min-w-0 flex-1 space-y-1 text-sm" aria-live="polite">
             {s.lastExchange.teacher && (
               <p className="break-words"><span className="font-semibold text-accent"><T k="speaking.class.teacher" /></span>{" "}{s.lastExchange.teacher}</p>
