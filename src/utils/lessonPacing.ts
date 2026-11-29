@@ -73,9 +73,9 @@ export function buildSegmentNote(index: number, segments: TopicSegment[]): strin
     ].filter(Boolean).join(" ");
   }
   return [
-    `Time check: please move on to ${describeSegment(index, segment)} now.`,
-    "Finish your current thought in one short sentence, then continue.",
-    first ? `Start with: "${first}"` : "",
+    `Time check: the next part is ${describeSegment(index, segment)}.`,
+    "Let the child finish and respond to what she said. Introduce the next part at a natural break.",
+    first ? `One possible question: "${first}"` : "",
   ].filter(Boolean).join(" ");
 }
 

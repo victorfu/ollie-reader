@@ -181,6 +181,7 @@ describe("useSpeakingSession", () => {
     expect(url).toContain("/api/openai/realtime-session");
     expect(init).toMatchObject({ method: "POST", includeAuthToken: true, includeAppCheckToken: true });
     expect(JSON.parse(init.body)).toEqual({
+      clientSchedulesReplies: true,
       titleEn: "Pets",
       topicCard: lesson.topicCard,
       pageCount: 5,

@@ -77,6 +77,9 @@ export function createRealtimeProtocol(
   /** A response is generating (between response.created and response.done). */
   let active = false;
   let studentSpeaking = false;
+  let playing = false;
+  // Older sessions let VAD create the reply. Only take over when the server opts in.
+  let manualReplies = false;
   /** We sent response.create and have not yet seen response.created (or an error). */
   let requested = false;
   /** A response.create is owed once nothing is active. */
@@ -89,7 +92,7 @@ export function createRealtimeProtocol(
   const queuedOutputs: { callId: string; output: object }[] = [];
 
   const maybeCreate = () => {
-    if (!wantResponse || active || requested || studentSpeaking) return;
+    if (!wantResponse || active || requested || studentSpeaking || (manualReplies && playing)) return;
     wantResponse = false;
     requested = true;
     send({ type: "response.create" });
@@ -125,6 +128,26 @@ export function createRealtimeProtocol(
 
   const handle = (event: ServerEvent) => {
     switch (event.type) {
+      case "session.created":
+      case "session.updated": {
+        const session = event.session as { audio?: { input?: { turn_detection?: { create_response?: boolean } } } } | undefined;
+        manualReplies = session?.audio?.input?.turn_detection?.create_response === false;
+        break;
+      }
+      case "output_audio_buffer.started":
+        playing = true;
+        break;
+      case "output_audio_buffer.stopped":
+      case "output_audio_buffer.cleared":
+        playing = false;
+        maybeCreate();
+        break;
+      case "input_audio_buffer.committed":
+        if (manualReplies) {
+          wantResponse = true;
+          maybeCreate();
+        }
+        break;
       case "input_audio_buffer.speech_started":
         if (typeof event.item_id === "string") speechStart.set(event.item_id, now());
         studentSpeaking = true;
@@ -132,7 +155,7 @@ export function createRealtimeProtocol(
         break;
       case "input_audio_buffer.speech_stopped":
         if (typeof event.item_id === "string") speechEnd.set(event.item_id, now());
-        // Semantic VAD creates the reply with the completed utterance and any pending note.
+        // Wait for committed so the next reply includes the complete utterance.
         studentSpeaking = false;
         handlers.onStudentSpeaking(false);
         break;
@@ -157,7 +180,7 @@ export function createRealtimeProtocol(
         active = true;
         requested = false;
         // Items sent before this point are in its context, so any owed note reply is covered.
-        wantResponse = false;
+        if (!manualReplies) wantResponse = false;
         responseNote = lastNote;
         break;
       case "response.function_call_arguments.done":

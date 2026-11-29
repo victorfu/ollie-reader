@@ -108,6 +108,7 @@ function fetchClientSecret(lesson: SpeakingLesson, topicCard: TopicCard): Promis
     includeAppCheckToken: true,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      clientSchedulesReplies: true,
       titleEn: lesson.titleEn,
       topicCard,
       pageCount: lesson.pageCount,

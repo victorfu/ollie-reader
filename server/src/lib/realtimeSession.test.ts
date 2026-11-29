@@ -22,7 +22,7 @@ it("instructions include every rule from spec 3", () => {
   for (const part of [
     "Pets", "About pets at home", "cat", "貓", "warmup", "3 minutes", "I like...", "Why?", "What pet do you like?",
     "A2", "slowly", "short", "open question", "I don't know", "sentence starter", "Answer her questions directly",
-    "recast", "mark_recast", "Chinese", "interrupt", "show_page", "system note", "warm greeting",
+    "recast", "mark_recast", "Chinese", "on your next turn", "show_page", "system note", "warm greeting",
     "Page 1: A cat on a sofa",
   ]) expect(text).toContain(part);
   expect(text).not.toContain("SKIPPED-TITLE-PAGE");
@@ -47,11 +47,13 @@ it("teacherPageTexts aligns to pageIndex, blanks skipped pages and truncates", (
 });
 
 it("session config uses env with defaults", () => {
-  const config = buildRealtimeSessionConfig("Pets", card) as any;
+  const config = buildRealtimeSessionConfig("Pets", card, [], true) as any;
   expect(config.type).toBe("realtime");
   expect(config.model).toBe("gpt-realtime-2.1");
-  expect(config.audio.input.turn_detection).toEqual({ type: "semantic_vad", eagerness: "medium", create_response: true, interrupt_response: true });
-  expect(config.audio.input.transcription.model).toBe("gpt-transcribe");
+  expect(config.audio.input.turn_detection).toEqual({ type: "semantic_vad", eagerness: "low", create_response: false, interrupt_response: false });
+  expect(config.audio.input.transcription.model).toBe("gpt-4o-transcribe");
+  expect(config.audio.input.transcription.prompt).toContain("Traditional Chinese");
+  expect(config.audio.input.transcription.prompt).toContain("cat");
   expect(config.audio.input.noise_reduction).toEqual({ type: "near_field" });
   expect(config.audio.output.voice).toBe("marin");
   expect(config.tool_choice).toBe("auto");
@@ -60,5 +62,6 @@ it("session config uses env with defaults", () => {
   vi.stubEnv("OPENAI_REALTIME_TRANSCRIBE_MODEL", "t");
   vi.stubEnv("OPENAI_REALTIME_VOICE", "v");
   const c2 = buildRealtimeSessionConfig("Pets", card) as any;
+  expect(c2.audio.input.transcription).toEqual({ model: "t" });
   expect([c2.model, c2.audio.input.transcription.model, c2.audio.output.voice]).toEqual(["m", "t", "v"]);
 });

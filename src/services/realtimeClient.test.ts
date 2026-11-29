@@ -123,6 +123,20 @@ describe("createRealtimeProtocol", () => {
       expect(creates()).toBe(1);
     });
 
+    it("answers overlapping student speech once after the teacher finishes playing", () => {
+      const { creates, route } = setup();
+      route({ type: "session.created", session: { audio: { input: { turn_detection: { create_response: false } } } } });
+      route({ type: "response.created" });
+      route({ type: "output_audio_buffer.started" });
+      route({ type: "input_audio_buffer.speech_started", item_id: "a" });
+      route({ type: "input_audio_buffer.speech_stopped", item_id: "a" });
+      route({ type: "input_audio_buffer.committed", item_id: "a" });
+      route({ type: "response.done", response: { output: [{ type: "message" }] } });
+      expect(creates()).toBe(0);
+      route({ type: "output_audio_buffer.stopped" });
+      expect(creates()).toBe(1);
+    });
+
     it("multiple tool calls in one response get one response.create", () => {
       const { creates, route } = withToolHandler();
       route({ type: "response.created" });

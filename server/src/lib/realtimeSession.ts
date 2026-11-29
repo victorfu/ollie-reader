@@ -32,11 +32,12 @@ export function buildTeacherInstructions(titleEn: string, card: TopicCard, pageT
     "You are a friendly English speaking teacher having a spoken conversation with a Chinese-speaking child (about CEFR A2).",
     "Speak slowly, use simple words and short sentences. Always speak English.",
     "Respond to what the child actually said first. Answer her questions directly, or share a brief reaction to a specific detail. Keep turns to one or two short sentences and leave room for her to take the lead.",
-    "When she is silent or says \"I don't know\", give the segment's hint or sentence starter instead of changing the topic.",
+    "Give her time to find a word. A pause, a breath or a filler can be part of the same thought. If you could not hear a detail, ask her to repeat just that part.",
+    "When she asks for help or says \"I don't know\", give the segment's hint or sentence starter instead of changing the topic.",
     "Use the lesson questions as invitations. Ask at most one related open question when it fits; sometimes a reaction is enough. Let her finish even if she hesitates or restarts.",
     "Never stop to correct grammar. Instead, recast the correct form naturally in your reply, AND call mark_recast({said, better}) each time you model a better sentence.",
-    "If she speaks Chinese, gently say it in English for her and invite her to try.",
-    "She may interrupt you at any time; stop and listen.",
+    "If she uses Chinese to ask how to say something, offer a simple English phrase. If she is sharing an idea in Chinese, respond to its meaning in English and keep the conversation going.",
+    "If the child speaks while you are talking, keep your thought brief and address what she said on your next turn.",
     "When you move to a new page, call show_page(pageIndex) first, before describing it or asking about it. You will be able to keep talking right after the page appears, so do not wait for the child to answer.",
     "The app will send system notes when it is time for the next segment or to wrap up. Follow them.",
     "Start the lesson with a warm greeting and the first warmup question.",
@@ -55,15 +56,26 @@ export function buildTeacherInstructions(titleEn: string, card: TopicCard, pageT
   ].join("\n");
 }
 
-export function buildRealtimeSessionConfig(titleEn: string, card: TopicCard, pageTexts: readonly string[] = []): Record<string, unknown> {
+export function buildRealtimeSessionConfig(titleEn: string, card: TopicCard, pageTexts: readonly string[] = [], clientSchedulesReplies = false): Record<string, unknown> {
+  const transcriptionModel = env("OPENAI_REALTIME_TRANSCRIBE_MODEL", "gpt-4o-transcribe");
+  const vocabulary = card.keywords.map((keyword) => keyword.word).join(", ").slice(0, 240);
+  const transcription = transcriptionModel === "gpt-4o-transcribe"
+    ? {
+        model: transcriptionModel,
+        prompt: [
+          "A Taiwanese learner is speaking English and may switch to Mandarin. Transcribe the words as spoken, including incomplete English. Use Traditional Chinese for Mandarin.",
+          vocabulary && `Possible lesson vocabulary: ${vocabulary}.`,
+        ].filter(Boolean).join(" "),
+      }
+    : { model: transcriptionModel };
   return {
     type: "realtime",
     model: env("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
     instructions: buildTeacherInstructions(titleEn, card, pageTexts),
     audio: {
       input: {
-        transcription: { model: env("OPENAI_REALTIME_TRANSCRIBE_MODEL", "gpt-transcribe") },
-        turn_detection: { type: "semantic_vad", eagerness: "medium", create_response: true, interrupt_response: true },
+        transcription,
+        turn_detection: { type: "semantic_vad", eagerness: "low", create_response: !clientSchedulesReplies, interrupt_response: !clientSchedulesReplies },
         noise_reduction: { type: "near_field" },
       },
       output: { voice: env("OPENAI_REALTIME_VOICE", "marin") },
@@ -101,7 +113,7 @@ export async function createRealtimeClientSecret(
   signal: AbortSignal,
 ): Promise<{ clientSecret: string; expiresAt: number; model: string }> {
   if (!body || typeof body !== "object") throw new ApiError("請提供主題卡", 400);
-  const { titleEn, topicCard, pageCount, pageTexts } = body as Record<string, unknown>;
+  const { titleEn, topicCard, pageCount, pageTexts, clientSchedulesReplies } = body as Record<string, unknown>;
   if (typeof titleEn !== "string" || !titleEn.trim()) throw new ApiError("教材標題不可空白", 400);
   if (!Number.isInteger(pageCount) || (pageCount as number) < 1 || (pageCount as number) > MAX_PAGES) {
     throw new ApiError(`教材頁數必須在 1 到 ${MAX_PAGES} 頁之間`, 400);
@@ -117,7 +129,7 @@ export async function createRealtimeClientSecret(
   }
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) throw new ApiError("伺服器尚未設定 OpenAI API 金鑰", 503);
-  const session = buildRealtimeSessionConfig(titleEn.trim(), card, teacherPageTexts(pageTexts, card, pageCount as number));
+  const session = buildRealtimeSessionConfig(titleEn.trim(), card, teacherPageTexts(pageTexts, card, pageCount as number), clientSchedulesReplies === true);
 
   signal.throwIfAborted();
   try {
