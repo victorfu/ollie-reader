@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   applyGachaAttempt,
+  assertGachaOutcome,
   canTransitionGachaPhase,
   createEmptyGachaSave,
   DEFAULT_MISS_RATE,
+  GACHA_DUPLICATE_REFUND,
+  GACHA_PITY_EMPTY_STREAK,
+  nextGachaEmptyStreak,
+  normalizeGachaEmptyStreak,
   normalizeGachaSave,
   pickGachaOutcome,
+  pickGachaPull,
+  resolveGachaOutcome,
   transitionGachaPhase,
 } from "./gachaLogic";
 import { GACHA_CHARACTER_IDS } from "./gachaTypes";
@@ -287,6 +294,7 @@ describe("applyGachaAttempt", () => {
       isNew: false,
       ownedCount: 3,
       totalDraws: 5,
+      refundedCoins: 20,
     });
   });
 
@@ -297,5 +305,101 @@ describe("applyGachaAttempt", () => {
         { kind: "character", characterId: "unknown" } as never,
       ),
     ).toThrow("Invalid gacha outcome");
+  });
+});
+
+describe("empty-streak pity", () => {
+  it("attaches a uniformly picked fallback character to a missed pull", () => {
+    const rolls = [0.1, 0];
+    const outcome = pickGachaPull(() => rolls.shift() ?? 0, 0.5);
+    expect(outcome).toEqual({
+      kind: "miss",
+      pityCharacterId: GACHA_CHARACTER_IDS[0],
+    });
+
+    const lastRolls = [0.1, 0.999999];
+    expect(pickGachaPull(() => lastRolls.shift() ?? 0, 0.5)).toEqual({
+      kind: "miss",
+      pityCharacterId: GACHA_CHARACTER_IDS[GACHA_CHARACTER_IDS.length - 1],
+    });
+  });
+
+  it("offers no fallback when the miss rate is 100 percent", () => {
+    expect(pickGachaPull(() => 0.4, 1)).toEqual({ kind: "miss" });
+  });
+
+  it("leaves hits and a zero miss rate exactly as before", () => {
+    expect(pickGachaPull(() => 0.5, 0.5)).toEqual(pickGachaOutcome(() => 0.5, 0.5));
+    expect(pickGachaPull(() => 0, 0)).toEqual({
+      kind: "character",
+      characterId: GACHA_CHARACTER_IDS[0],
+    });
+  });
+
+  it("turns a miss into the fallback only after two straight empties", () => {
+    const miss = { kind: "miss", pityCharacterId: "kuromi" } as const;
+    expect(resolveGachaOutcome(miss, 0)).toEqual({ kind: "miss" });
+    expect(resolveGachaOutcome(miss, 1)).toEqual({ kind: "miss" });
+    expect(resolveGachaOutcome(miss, GACHA_PITY_EMPTY_STREAK)).toEqual({
+      kind: "character",
+      characterId: "kuromi",
+    });
+    expect(resolveGachaOutcome(miss, 9)).toEqual({
+      kind: "character",
+      characterId: "kuromi",
+    });
+  });
+
+  it("never guarantees a win without a fallback and never changes a hit", () => {
+    expect(resolveGachaOutcome({ kind: "miss" }, 5)).toEqual({ kind: "miss" });
+    expect(
+      resolveGachaOutcome({ kind: "character", characterId: "keroppi" }, 5),
+    ).toEqual({ kind: "character", characterId: "keroppi" });
+  });
+
+  it("counts consecutive empties and resets on any character", () => {
+    expect(nextGachaEmptyStreak(0, { kind: "miss" })).toBe(1);
+    expect(nextGachaEmptyStreak(1, { kind: "miss" })).toBe(2);
+    expect(
+      nextGachaEmptyStreak(2, { kind: "character", characterId: "kuromi" }),
+    ).toBe(0);
+  });
+
+  it("reads a missing or malformed stored streak as zero", () => {
+    expect(normalizeGachaEmptyStreak(undefined)).toBe(0);
+    expect(normalizeGachaEmptyStreak("2")).toBe(0);
+    expect(normalizeGachaEmptyStreak(-3)).toBe(0);
+    expect(normalizeGachaEmptyStreak(Number.NaN)).toBe(0);
+    expect(normalizeGachaEmptyStreak(2.9)).toBe(2);
+  });
+
+  it("rejects a malformed fallback at runtime", () => {
+    expect(() =>
+      assertGachaOutcome({ kind: "miss", pityCharacterId: "not-a-character" }),
+    ).toThrow("Invalid gacha outcome.");
+  });
+});
+
+describe("duplicate refund", () => {
+  it("refunds a fixed amount only for a character already owned", () => {
+    expect(GACHA_DUPLICATE_REFUND).toBe(20);
+    const first = applyGachaAttempt(createEmptyGachaSave(), {
+      kind: "character",
+      characterId: "kuromi",
+    });
+    expect(first.result).not.toHaveProperty("refundedCoins");
+
+    const second = applyGachaAttempt(first.save, {
+      kind: "character",
+      characterId: "kuromi",
+    });
+    expect(second.result).toMatchObject({
+      isNew: false,
+      ownedCount: 2,
+      refundedCoins: GACHA_DUPLICATE_REFUND,
+    });
+
+    const miss = applyGachaAttempt(first.save, { kind: "miss" });
+    expect(miss.result).not.toHaveProperty("refundedCoins");
   });
 });

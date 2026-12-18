@@ -25,7 +25,23 @@ export type ViewState = {
   hoveredSlotId: string | null;
   /** 正在挑選要放的角色；用來預覽射程 */
   previewCharacterId: string | null;
+  /**
+   * 使用者要求減少動態（prefers-reduced-motion）。
+   *
+   * 開著時不畫受擊閃白、不畫大範圍的實心閃光，光環也不往外掃——絕招放下去
+   * 仍然看得到一圈標記，只是不會整片畫面閃一下。
+   */
+  reducedMotion?: boolean;
 };
+
+/**
+ * 減少動態時，半徑超過這個值的實心閃光改畫成不會動的細圈。
+ *
+ * 塔的普攻濺射（最大 81 × 專精 1.7 ≈ 138）與灼燒（42）留著，那些是局部的
+ * 命中回饋；絕招的範圍（重砲 195 起跳、糖漿大浪 290 以上）與烤箱口才是會
+ * 蓋掉一大片畫面的那種。
+ */
+const REDUCED_MOTION_FLASH_RADIUS = 150;
 
 export function renderBattle(
   ctx: CanvasRenderingContext2D,
@@ -42,14 +58,16 @@ export function renderBattle(
   drawZones(ctx, level.spec.zones ?? [], state.timeMs, state.zoneTimers);
   drawCounter(ctx, level, state);
   drawSlots(ctx, state, level, view);
-  drawEffects(ctx, state, "heal");
-  drawEffects(ctx, state, "splash");
-  drawEnemies(ctx, state);
+  const reducedMotion = view.reducedMotion === true;
+
+  drawEffects(ctx, state, "heal", reducedMotion);
+  drawEffects(ctx, state, "splash", reducedMotion);
+  drawEnemies(ctx, state, reducedMotion);
   drawTowers(ctx, state, level);
   drawProjectiles(ctx, state);
   drawBeams(ctx, state);
-  drawEffects(ctx, state, "pop");
-  drawEffects(ctx, state, "steal");
+  drawEffects(ctx, state, "pop", reducedMotion);
+  drawEffects(ctx, state, "steal", reducedMotion);
   drawRangePreview(ctx, state, level, view);
 }
 
@@ -263,7 +281,11 @@ function drawTowers(
   }
 }
 
-function drawEnemies(ctx: CanvasRenderingContext2D, state: BattleState): void {
+function drawEnemies(
+  ctx: CanvasRenderingContext2D,
+  state: BattleState,
+  reducedMotion: boolean,
+): void {
   for (const enemy of state.enemies) {
     const spec = getEnemy(enemy.kind);
     const wobblePhase = (state.timeMs / 320 + enemy.uid * 0.7) % (Math.PI * 2);
@@ -303,8 +325,8 @@ function drawEnemies(ctx: CanvasRenderingContext2D, state: BattleState): void {
       drawEnemyShape(ctx, spec, spec.radius, wobblePhase / (Math.PI * 2));
     }
 
-    // 受擊閃白
-    if (enemy.flashMs > 0) {
+    // 受擊閃白。減少動態時不畫——速射塔打起來是一秒好幾次的白光閃爍。
+    if (enemy.flashMs > 0 && !reducedMotion) {
       ctx.globalAlpha = (enemy.flashMs / 90) * 0.65;
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
@@ -546,6 +568,7 @@ function drawEffects(
   ctx: CanvasRenderingContext2D,
   state: BattleState,
   kind: "splash" | "pop" | "steal" | "heal",
+  reducedMotion: boolean,
 ): void {
   for (const effect of state.effects) {
     if (effect.kind !== kind) continue;
@@ -572,7 +595,10 @@ function drawEffects(
       ctx.arc(
         effect.x,
         effect.y,
-        effect.radius * (0.35 + progress * 0.65),
+        // 減少動態：圈固定在最終大小慢慢淡掉，不從中心往外掃。
+        reducedMotion
+          ? effect.radius
+          : effect.radius * (0.35 + progress * 0.65),
         0,
         Math.PI * 2,
       );
@@ -586,13 +612,25 @@ function drawEffects(
       continue;
     }
 
+    if (reducedMotion && effect.radius > REDUCED_MOTION_FLASH_RADIUS) {
+      // 大範圍的招：只留一圈不會動的細線標出範圍，不整片閃。
+      ctx.globalAlpha = (1 - progress) * 0.5;
+      ctx.strokeStyle = effect.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(effect.x, effect.y, effect.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      continue;
+    }
+
     ctx.globalAlpha = (1 - progress) * 0.35;
     ctx.fillStyle = effect.color;
     ctx.beginPath();
     ctx.arc(
       effect.x,
       effect.y,
-      effect.radius * (0.5 + progress * 0.6),
+      reducedMotion ? effect.radius : effect.radius * (0.5 + progress * 0.6),
       0,
       Math.PI * 2,
     );

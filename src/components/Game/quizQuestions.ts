@@ -37,6 +37,18 @@ export const ORDER_MAX_TOKENS = 12;
 
 const normOpt = (s: string) => s.trim().toLowerCase();
 
+/**
+ * 比對兩段文字「看起來是不是同一個答案」：忽略大小寫、空白、標點與全半形差異。
+ * 「大的」與「 大的。」算同一個意思；整段都是符號時退回 normOpt，避免全部撞成空字串。
+ */
+function normText(value: string): string {
+  const stripped = value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, "");
+  return stripped || normOpt(value);
+}
+
 // 從單字砍掉常見字尾取出字根，讓 "Perseverance" 也能對上 "persevering"
 const STEM_SUFFIXES = [
   "ance",
@@ -147,6 +159,35 @@ function defOf(word: GameWord, lang: DefLanguage): string | null {
 }
 
 /**
+ * 這個字能不能當 target 的干擾項。以下都會讓題目出現第二個說得通的答案，一律排除：
+ * - 同一個字（含只差大小寫的重複條目）
+ * - 釋義相同（"big" 與 "large" 都是「大的」）— 原文與遮蔽後的顯示文字都比
+ * - 任一方把對方列為同義字（同義資料常只記單向）
+ */
+function isValidDistractor(
+  candidate: GameWord,
+  target: GameWord,
+  lang: DefLanguage,
+): boolean {
+  const candidateWord = normOpt(candidate.word);
+  const targetWord = normOpt(target.word);
+  if (candidateWord === targetWord) return false;
+
+  const lists = (w: GameWord, other: string) =>
+    (w.synonyms ?? []).some((s) => normOpt(s) === other);
+  if (lists(target, candidateWord) || lists(candidate, targetWord)) {
+    return false;
+  }
+
+  const sameText = (a: string | null, b: string | null) =>
+    a !== null && b !== null && normText(a) === normText(b);
+  return (
+    !sameText(rawDef(candidate, lang), rawDef(target, lang)) &&
+    !sameText(defOf(candidate, lang), defOf(target, lang))
+  );
+}
+
+/**
  * 依單字池實際擁有的釋義決定本輪語言。
  * 英文釋義湊不到 MIN_DEF_POOL 個時整輪退回中文（呼叫端據此不發英文模式加成）。
  */
@@ -161,8 +202,8 @@ export function resolveDefLanguage(
 
 /**
  * 從 correct + 干擾項組出 4 選 1。
- * 干擾項會去重（忽略大小寫/前後空白）並排除與正解相同者，避免出現重複選項、
- * 或與正解只差大小寫的「看起來一樣卻算錯」選項。
+ * 干擾項會去重（忽略大小寫/空白/標點）並排除與正解相同者，避免出現重複選項、
+ * 或與正解只差大小寫、標點的「看起來一樣卻算錯」選項。
  */
 function makeOptions(
   correct: string,
@@ -170,12 +211,12 @@ function makeOptions(
   fallbacks: string[],
   padLabel: (n: number) => string,
 ): { options: string[]; correctIndex: number } {
-  const seen = new Set<string>([normOpt(correct)]);
+  const seen = new Set<string>([normText(correct)]);
   const wrong: string[] = [];
 
   const tryPush = (candidate: string) => {
     if (wrong.length >= 3 || !candidate) return;
-    const key = normOpt(candidate);
+    const key = normText(candidate);
     if (seen.has(key)) return;
     seen.add(key);
     wrong.push(candidate);
@@ -205,9 +246,25 @@ export function scrambleWord(word: string): string[] {
   return scrambled;
 }
 
-/** 一律用小寫、去空白比對拼字答案 */
+/**
+ * 拼字答案比對：忽略大小寫與多餘空白，彎引號一律視為直引號
+ * （iOS 鍵盤預設打出 ’，"don’t" 不該被判錯）。
+ */
 function normalizeSpell(value: string): string {
-  return value.trim().toLowerCase();
+  return value
+    .replace(/[‘’‛′`´]/g, "'")
+    .replace(/[“”″]/g, '"')
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+/**
+ * 能不能拆成字母塊來拼：片語（"ice cream"）會拆出一塊看不見的空白，
+ * 縮寫（"don't"）會拆出一塊撇號，都不適合，改出別的題型。
+ */
+function canSpellWithTiles(word: string): boolean {
+  return !/[\s'‘’‛′`´]/.test(word.trim());
 }
 
 /** 句子排序比對：忽略大小寫與多餘空白 */
@@ -232,7 +289,8 @@ function buildOne(
     const q: SpellQuestion = {
       ...base,
       kind,
-      letters: scrambleWord(word.word),
+      // 一律小寫：大寫字母會直接標出字首（作答比對本來就不分大小寫）
+      letters: scrambleWord(word.word.trim().toLowerCase()),
       hint: def,
     };
     return q;
@@ -310,12 +368,16 @@ function buildOne(
     return q;
   }
 
+  // 選字／選釋義題共用：不會變成第二個正解的字（同釋義、同義字都濾掉）。
+  // 濾完不夠 3 個時由 makeOptions 用備援選項補滿，和單字池太小時一樣。
+  const distractorWords = pool.filter((w) => isValidDistractor(w, word, lang));
+
   if (kind === "cloze" || kind === "listenCloze") {
     // 呼叫端已確認例句用得到這個字（?? 只是型別上的保險）；選項是原形單字，不管句中字形
     const example = word.example ?? "";
     const { options, correctIndex } = makeOptions(
       word.word,
-      pool.map((w) => w.word),
+      distractorWords.map((w) => w.word),
       FALLBACK_WORDS,
       padLabel,
     );
@@ -336,7 +398,7 @@ function buildOne(
     // 看釋義選英文單字
     const { options, correctIndex } = makeOptions(
       word.word,
-      pool.map((w) => w.word),
+      distractorWords.map((w) => w.word),
       FALLBACK_WORDS,
       padLabel,
     );
@@ -353,7 +415,7 @@ function buildOne(
   // meaning / listen / emoji 都是「選釋義」
   const { options, correctIndex } = makeOptions(
     def,
-    pool
+    distractorWords
       .map((w) => defOf(w, lang))
       .filter((d): d is string => d !== null),
     lang === "en" ? FALLBACK_DEFS_EN : FALLBACK_DEFS,
@@ -404,8 +466,18 @@ function resolveKinds(
 /**
  * 這個字缺資料、出不了該題型時改出的題型（回傳原題型 = 可以出）。
  * 退回的題型都不需要額外資料（不會再遞迴退回），新增退回規則時要維持這點。
+ * 唯一的例外是字母塊拼字：片語／縮寫拼不了，spell → reverse、dictation → listen。
  */
 function kindForWord(kind: QuizKind, word: GameWord): QuizKind {
+  const resolved = dataKindForWord(kind, word);
+  // 字母塊拼字放最後判斷：order 缺例句時會退回 spell，那裡也要擋
+  if (canSpellWithTiles(word.word)) return resolved;
+  if (resolved === "spell") return "reverse";
+  if (resolved === "dictation") return "listen";
+  return resolved;
+}
+
+function dataKindForWord(kind: QuizKind, word: GameWord): QuizKind {
   switch (kind) {
     // prepareGamePool 對沒有 emoji 的字塞了預設值，拿它出題無解
     case "emoji":
@@ -428,7 +500,7 @@ function kindForWord(kind: QuizKind, word: GameWord): QuizKind {
 
 /**
  * 依關卡設定，從單字池建出一整份題目。
- * 單字缺該題型需要的資料（emoji、例句、同反義字、詞性）時改出其他題型，見 kindForWord。
+ * 單字缺該題型需要的資料（emoji、例句、同反義字、詞性）或拼不成字母塊時改出其他題型，見 kindForWord。
  * defLanguage 決定整輪釋義語言，單字池會先濾成只剩該語言可用的字。
  * wordOffset 讓中途重建的題目（多階段魔王換階段）接著用後面的字，不從頭重複。
  */

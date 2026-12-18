@@ -169,3 +169,118 @@ describe("gacha pending reveal recovery", () => {
     expect(readGachaPendingReveal("player-1", storage)).toBeNull();
   });
 });
+
+describe("gacha pending reveal pity and refund", () => {
+  function begin(outcome: Parameters<typeof beginGachaPendingReveal>[2]) {
+    const storage = createMemoryStorage();
+    const guard = beginGachaRevealGuard(
+      "player-1",
+      BASELINE,
+      localStorage,
+      Date.now(),
+      "pity-draw",
+    );
+    if (!guard) throw new Error("guard was not created");
+    const submitting = beginGachaPendingReveal(
+      "player-1",
+      guard,
+      outcome,
+      storage,
+    );
+    if (!submitting) throw new Error("pending reveal was not created");
+    return { storage, submitting };
+  }
+
+  it("restores the guaranteed character a missed pull was upgraded to", () => {
+    const { storage, submitting } = begin({
+      kind: "miss",
+      pityCharacterId: "keroppi",
+    });
+    const result = {
+      kind: "character" as const,
+      characterId: "keroppi" as const,
+      isNew: true,
+      ownedCount: 1,
+      totalDraws: 5,
+    };
+
+    const committed = commitGachaPendingReveal(
+      submitting,
+      {
+        coinsAfter: 150,
+        save: {
+          ...BASELINE,
+          totalDraws: 5,
+          ownedCounts: { kuromi: 1, keroppi: 1 },
+        },
+        result,
+      },
+      storage,
+    );
+
+    expect(committed?.status).toBe("committed");
+    expect(
+      readGachaPendingReveal("player-1", storage)?.committedAttempt?.result,
+    ).toEqual(result);
+  });
+
+  it("rejects a character that is not the recorded fallback", () => {
+    const { storage, submitting } = begin({
+      kind: "miss",
+      pityCharacterId: "keroppi",
+    });
+
+    expect(
+      commitGachaPendingReveal(
+        submitting,
+        {
+          coinsAfter: 150,
+          save: {
+            ...BASELINE,
+            totalDraws: 5,
+            ownedCounts: { kuromi: 2 },
+          },
+          result: {
+            kind: "character",
+            characterId: "kuromi",
+            isNew: false,
+            ownedCount: 2,
+            totalDraws: 5,
+          },
+        },
+        storage,
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps the duplicate refund on a restored result", () => {
+    const { storage, submitting } = begin({
+      kind: "character",
+      characterId: "kuromi",
+    });
+
+    commitGachaPendingReveal(
+      submitting,
+      {
+        coinsAfter: 170,
+        save: { ...BASELINE, totalDraws: 5, ownedCounts: { kuromi: 2 } },
+        result: {
+          kind: "character",
+          characterId: "kuromi",
+          isNew: false,
+          ownedCount: 2,
+          totalDraws: 5,
+          refundedCoins: 20,
+        },
+      },
+      storage,
+    );
+
+    expect(
+      readGachaPendingReveal("player-1", storage)?.committedAttempt,
+    ).toMatchObject({
+      coinsAfter: 170,
+      result: { kind: "character", refundedCoins: 20 },
+    });
+  });
+});

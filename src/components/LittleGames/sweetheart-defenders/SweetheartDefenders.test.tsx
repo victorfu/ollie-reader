@@ -119,6 +119,7 @@ vi.mock("./ui/BattleScreen", () => ({
 }));
 
 import SweetheartDefenders from "./SweetheartDefenders";
+import { SETTLEMENT_TIMEOUT_MS } from "./constants";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -261,6 +262,129 @@ describe("battle settlement lifecycle", () => {
     });
     expect(host.querySelector('[data-testid="coins"]')?.textContent).toBe("25");
     expect(host.textContent).toContain("獎勵同步完成");
+  });
+});
+
+/**
+ * 雲端寫入沒有上限：連線卡住時 recordResult 永遠不會回來，以前「再玩一次」、
+ * 「回選單」和上面的返回鍵會一起鎖死，小孩只能看著「結算中」。
+ */
+describe("a settlement that never comes back", () => {
+  function click(label: string) {
+    const button = [...host.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === label,
+    );
+    if (!button) throw new Error(`Missing ${label}`);
+    act(() => button.click());
+  }
+
+  function stallSettlement() {
+    let resolve!: (result: {
+      coinsEarned: number;
+      deferred: boolean;
+      recoveryRequestId?: number;
+    }) => void;
+    campaignMocks.recordResult.mockReturnValueOnce(
+      new Promise((resolvePromise) => {
+        resolve = resolvePromise;
+      }),
+    );
+    act(() => root.render(<SweetheartDefenders />));
+    click("選擇關卡");
+    click("開始戰鬥");
+    click("完成");
+    return resolve;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stays locked while the write is merely slow", () => {
+    stallSettlement();
+
+    act(() => {
+      vi.advanceTimersByTime(SETTLEMENT_TIMEOUT_MS - 1);
+    });
+
+    expect(battleState.props?.isSettling).toBe(true);
+  });
+
+  it("unlocks after the timeout and says the reward will sync later", () => {
+    stallSettlement();
+
+    act(() => {
+      vi.advanceTimersByTime(SETTLEMENT_TIMEOUT_MS);
+    });
+
+    expect(battleState.props?.isSettling).toBe(false);
+    expect(host.textContent).toContain("獎勵將在恢復連線後同步");
+    // 沒有入帳就不能顯示成已經拿到。
+    expect(host.querySelector('[data-testid="coins"]')?.textContent).toBe("0");
+    click("離開");
+    expect(host.textContent).toContain("選擇關卡");
+  });
+
+  it("only asks the save hook to record the run once", () => {
+    stallSettlement();
+    act(() => {
+      vi.advanceTimersByTime(SETTLEMENT_TIMEOUT_MS * 3);
+    });
+
+    // 逾時只是放開畫面，不會再送一次結算——重送才是重複發幣的來源。
+    expect(campaignMocks.recordResult).toHaveBeenCalledTimes(1);
+  });
+
+  it("still shows the reward if the write lands while the dialog is open", async () => {
+    const resolve = stallSettlement();
+    act(() => {
+      vi.advanceTimersByTime(SETTLEMENT_TIMEOUT_MS);
+    });
+
+    await act(async () => {
+      resolve({ coinsEarned: 25, deferred: false });
+      await Promise.resolve();
+    });
+
+    expect(host.querySelector('[data-testid="coins"]')?.textContent).toBe("25");
+    expect(host.textContent).not.toContain("獎勵將在恢復連線後同步");
+    expect(battleState.props?.isSettling).toBe(false);
+  });
+
+  it("drops a late result once the player has started another run", async () => {
+    const resolve = stallSettlement();
+    act(() => {
+      vi.advanceTimersByTime(SETTLEMENT_TIMEOUT_MS);
+    });
+    click("重試");
+
+    await act(async () => {
+      resolve({ coinsEarned: 25, deferred: false });
+      await Promise.resolve();
+    });
+
+    // 新的一場還沒打完，不能冒出上一場的代幣。
+    expect(host.querySelector('[data-testid="coins"]')?.textContent).toBe("0");
+    expect(battleState.props?.isSettling).toBe(false);
+  });
+
+  it("does not fire the timeout for a settlement that finished in time", async () => {
+    const resolve = stallSettlement();
+    await act(async () => {
+      resolve({ coinsEarned: 25, deferred: false });
+      await Promise.resolve();
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(SETTLEMENT_TIMEOUT_MS * 2);
+    });
+
+    expect(host.querySelector('[data-testid="coins"]')?.textContent).toBe("25");
+    expect(host.textContent).not.toContain("獎勵將在恢復連線後同步");
   });
 });
 

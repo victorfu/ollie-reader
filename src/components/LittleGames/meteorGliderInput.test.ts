@@ -6,6 +6,7 @@ import {
   isDashKey,
   isTutorialFinaleOver,
   shouldCountTutorialDash,
+  shouldDashOnButtonClick,
 } from "./meteorGliderInput";
 
 describe("Meteor Glider input", () => {
@@ -43,5 +44,18 @@ describe("Meteor Glider input", () => {
     expect(isTutorialFinaleOver(0)).toBe(false);
     expect(isTutorialFinaleOver(TUTORIAL_FINALE_SECONDS - 0.1)).toBe(false);
     expect(isTutorialFinaleOver(TUTORIAL_FINALE_SECONDS)).toBe(true);
+  });
+});
+
+describe("Meteor Glider dash button", () => {
+  it("lets pointerdown own pointer taps so a click cannot dash twice", () => {
+    // Browsers report the pointer-generated click with detail >= 1.
+    expect(shouldDashOnButtonClick(1)).toBe(false);
+    expect(shouldDashOnButtonClick(2)).toBe(false);
+  });
+
+  it("still dashes for keyboard activation of the focused button", () => {
+    // Enter / Space synthesize a click with detail 0.
+    expect(shouldDashOnButtonClick(0)).toBe(true);
   });
 });

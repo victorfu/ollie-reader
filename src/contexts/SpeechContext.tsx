@@ -302,6 +302,26 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
     ],
   );
 
+  const speakWithBrowser = useCallback(
+    (text: string, generation: number) => {
+      if (!speechSupported) return;
+      const voice = pickEnglishVoice();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = voice?.lang || "en-US";
+      utterance.voice = voice || null;
+      utterance.rate = speechRate;
+      utterance.onend = () => {
+        if (isCurrentOperation(generation)) setIsSpeaking(false);
+      };
+      utterance.onerror = () => {
+        if (isCurrentOperation(generation)) setIsSpeaking(false);
+      };
+      setIsSpeaking(true);
+      window.speechSynthesis.speak(utterance);
+    },
+    [pickEnglishVoice, speechRate, speechSupported, isCurrentOperation],
+  );
+
   const speak = useCallback(
     (text: string) => {
       if (!text.trim()) return;
@@ -313,33 +333,15 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       if (ttsMode === "api") {
         speakWithAPI(text, generation).catch((err) => {
           console.error("TTS API error:", err);
+          // 雲端語音失敗（斷線、額度用完）時改用系統語音，不然聽力題只剩選項沒有聲音。
+          // speakWithAPI 對已取消／被取代的請求不會丟錯；這裡再確認一次是不是最新的一次。
+          if (isCurrentOperation(generation)) speakWithBrowser(text, generation);
         });
       } else {
-        if (!speechSupported) return;
-        const voice = pickEnglishVoice();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = voice?.lang || "en-US";
-        utterance.voice = voice || null;
-        utterance.rate = speechRate;
-        utterance.onend = () => {
-          if (isCurrentOperation(generation)) setIsSpeaking(false);
-        };
-        utterance.onerror = () => {
-          if (isCurrentOperation(generation)) setIsSpeaking(false);
-        };
-        setIsSpeaking(true);
-        window.speechSynthesis.speak(utterance);
+        speakWithBrowser(text, generation);
       }
     },
-    [
-      pickEnglishVoice,
-      speechRate,
-      speechSupported,
-      ttsMode,
-      stopSpeaking,
-      speakWithAPI,
-      isCurrentOperation,
-    ],
+    [ttsMode, stopSpeaking, speakWithAPI, speakWithBrowser, isCurrentOperation],
   );
 
   // Async version of speak that returns a Promise resolving when speech ends

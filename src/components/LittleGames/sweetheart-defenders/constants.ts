@@ -68,3 +68,12 @@ export const TWO_STAR_CAKE_RATIO = 0.7;
  * 五隻剛好塞得進 TowerPanel 一排，也逼玩家在八種打法裡做選擇。
  */
 export const MAX_SQUAD_SIZE = 5;
+
+/**
+ * 結算畫面最多等雲端多久（毫秒）。
+ *
+ * 進度在送雲端之前就已經寫進本機了，所以等不到也不會掉進度：時間一到就放開
+ * 「再玩一次」與「回選單」，代幣交給之後的同步補上。沒有這個上限的話，連線
+ * 卡住時小孩會被永遠鎖在「結算中」。
+ */
+export const SETTLEMENT_TIMEOUT_MS = 9000;

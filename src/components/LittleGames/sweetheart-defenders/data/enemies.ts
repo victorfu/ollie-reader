@@ -120,6 +120,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     shape: "dome",
     palette: { body: "#f7c873", shade: "#cf9333", accent: "#ffeec2" },
     boss: true,
+    // 小兵的賞金有上限，見 SUMMON_BOUNTY_CAP_RATIO。
     // 這隻要走約 60 秒才到櫃檯，所以召喚間隔拉長——4.5 秒一次會在牠橫越地圖的
     // 途中丟出快 40 隻小兵，還在學怎麼蓋塔的玩家會直接被埋掉。
     summon: { kind: "gumdrop", count: 2, everyMs: 7000 },
@@ -155,6 +156,15 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     summon: { kind: "marshmallow", count: 4, everyMs: 5000 },
   },
 };
+
+/**
+ * 一隻 Boss 召喚出來的小兵，加起來最多值牠自己賞金的幾倍。
+ *
+ * 沒有上限的話，把 Boss 拖慢（以前還能用催眠塔整個定住）讓牠一直生小兵，
+ * 就是一台無限的糖霜提款機。2 倍是量出來的：十二關用預設班底正常打，結果跟
+ * 不設上限完全一樣；1 倍會讓店門小徑少一截收入，少帶一隻爆裂就守不住。
+ */
+export const SUMMON_BOUNTY_CAP_RATIO = 2;
 
 export function getEnemy(kind: EnemyKind): EnemySpec {
   return ENEMIES[kind];

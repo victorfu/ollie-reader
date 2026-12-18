@@ -75,11 +75,72 @@ export const ULTIMATE_BASE = {
  * 充能。
  *
  * 兩條路一起加：時間讓不造成傷害的應援塔也充得起來，傷害讓認真在打的塔充得
- * 更快。同一個角色放好幾座塔時充能會加總，滿了之後那幾座一起放招——放越多
- * 越快也越猛，對小朋友來說是看得懂的獎勵。
+ * 更快。
+ *
+ * 時間那一條以**角色**為單位，同一個角色放幾座塔都只算一次；傷害那一條與
+ * 絕招的威力則照 DUPLICATE_FALLOFF 遞減（見下）。以前兩邊都跟塔數成正比，
+ * 「同一隻便宜角色鋪滿 19 個塔位」會讓絕招又快又猛（塔數的平方），一分半鐘
+ * 就能三星打完最後一關。
  */
 export const CHARGE_TIME_MS = 26_000;
 export const CHARGE_PER_DAMAGE = 1 / 900;
+
+/**
+ * 同一個角色的第 2、3、4… 座塔，在絕招上只算前一座的一半。
+ *
+ * 用在兩個地方：
+ * - 傷害充能：這個角色傷害最高的那座塔算全額，第二名算 0.5，第三名 0.25…
+ * - 絕招威力：等級最高的那座放全額，其餘依序 0.5、0.25…
+ *
+ * 等比數列的總和永遠小於 2，所以不管放幾座，充能速度與絕招總威力都到不了
+ * 「兩座塔」的份量——多放同一隻仍然有回報（1 → 1.5 → 1.75），但鋪滿全場不再
+ * 是最佳解。
+ */
+export const DUPLICATE_FALLOFF = 0.5;
+
+/** rank 0 是這個角色最強的那座塔。 */
+export function duplicateWeight(rank: number): number {
+  return DUPLICATE_FALLOFF ** rank;
+}
+
+/**
+ * 需要場上有怪才放得出去的絕招。
+ *
+ * 彈幕與大合唱是替自己人加速，沒有怪也不算白放（塔在準備階段不會倒數）；
+ * 其餘六招都是對怪生效的，場上沒怪時按下去等於把充能丟掉。
+ */
+export const ULTIMATE_NEEDS_TARGETS: Record<TowerArchetype, boolean> = {
+  rapid: false,
+  syrup: true,
+  vine: true,
+  sniper: true,
+  lullaby: true,
+  burst: true,
+  cannon: true,
+  cheer: false,
+};
+
+export type UltimateStatus = "ready" | "charging" | "notOnField" | "noTargets";
+
+/**
+ * 一顆絕招鈕現在按不按得下去，按不下去是為什麼。
+ *
+ * 模擬層（要不要扣充能）與絕招列（按鈕亮不亮）共用這一條判斷，兩邊才不會
+ * 出現「按鈕在發光，按下去卻什麼都沒發生、充能還不見了」。
+ */
+export function ultimateStatusFor(params: {
+  archetype: TowerArchetype;
+  onField: boolean;
+  charge: number;
+  hasEnemies: boolean;
+}): UltimateStatus {
+  if (!params.onField) return "notOnField";
+  if (params.charge < 1) return "charging";
+  if (ULTIMATE_NEEDS_TARGETS[params.archetype] && !params.hasEnemies) {
+    return "noTargets";
+  }
+  return "ready";
+}
 
 /**
  * 隊伍大絕招「甜心總動員」。
@@ -101,8 +162,17 @@ export const TEAM_ULTIMATE_BASE = {
    * 每一位「上場的隊員」對每隻怪造成的傷害。全隊五人到齊就是 5 倍——
    * 「帶滿隊伍、全部放上場」要看得到回報。跟烤箱口一樣不吃護甲與元素克制：
    * 這是全員撲上去圍毆，不是某座塔在射擊。
+   *
+   * 這是「第 1 波、hpScale 1」的基準值，實際傷害會再乘上 simulation 的
+   * getThreatScale（關卡 hpScale × 雜兵的波次血量成長）。以前是不縮放的 26
+   *（滿隊固定 130）：第一關能秒掉幾乎所有東西，到後段第 10 波最弱的軟糖就
+   * 有 200 多血，三格量表換來的只是搔癢。
+   *
+   * 改成跟著雜兵的曲線走之後基準值降到 16：滿隊 80，在每一關每一波都清得掉
+   * 軟糖、棉花糖、汽水泡、幽靈（基礎血 26–60），清不掉棒棒糖（95）與巧克力
+   * 壯漢（150）；最後一波的 Boss 滿隊一發只掉 5% 上下。
    */
-  damagePerMember: 26,
+  damagePerMember: 16,
   /** 被圍毆嚇到，全場小小定住一下。刻意遠短於「全體睡著」（2500ms），不搶戲。 */
   stunMs: 1000,
 } as const;

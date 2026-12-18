@@ -42,6 +42,7 @@ function snapshot(phase: HudSnapshot["phase"]): HudSnapshot {
     towers: [],
     ultimateCharge: {},
     teamCharge: 0,
+    hasEnemies: false,
   };
 }
 

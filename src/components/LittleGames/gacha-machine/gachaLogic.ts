@@ -18,6 +18,12 @@ export const DEFAULT_MISS_RATE = DEFAULT_GACHA_MISS_RATE_PERCENT / 100;
 /** 每抽一次消耗的代幣（在「單字大冒險」/games/spirit 闖關賺取） */
 export const GACHA_DRAW_COST = 50;
 
+/** 連續抽到這麼多顆空膠囊後，下一抽保證有角色（保底） */
+export const GACHA_PITY_EMPTY_STREAK = 2;
+
+/** 抽到已擁有的角色時，同一筆交易退還的代幣 */
+export const GACHA_DUPLICATE_REFUND = 20;
+
 export const EMPTY_GACHA_SAVE: GachaSaveV1 = Object.freeze({
   schemaVersion: 1,
   resetVersion: 0,
@@ -117,7 +123,15 @@ export function assertGachaOutcome(
   if (!isRecord(outcome)) {
     throw new Error("Invalid gacha outcome.");
   }
-  if (outcome.kind === "miss") return;
+  if (outcome.kind === "miss") {
+    if (
+      outcome.pityCharacterId === undefined ||
+      isGachaCharacterId(outcome.pityCharacterId)
+    ) {
+      return;
+    }
+    throw new Error("Invalid gacha outcome.");
+  }
   if (
     outcome.kind === "character"
     && isGachaCharacterId(outcome.characterId)
@@ -151,6 +165,75 @@ export function pickGachaOutcome(
     kind: "character",
     characterId: GACHA_CHARACTER_IDS[characterIndex],
   };
+}
+
+/**
+ * Picks a pull for the machine. A miss also carries the character the player
+ * receives if the empty-streak pity turns out to apply; a 100% miss rate means
+ * wins are deliberately disabled, so no fallback is offered.
+ */
+export function pickGachaPull(
+  rng: GachaRng = Math.random,
+  missRate: number = DEFAULT_MISS_RATE,
+): GachaOutcome {
+  const outcome = pickGachaOutcome(rng, missRate);
+  if (outcome.kind !== "miss" || missRate >= 1) return outcome;
+  const fallback = pickGachaOutcome(rng, 0);
+  return fallback.kind === "character"
+    ? { kind: "miss", pityCharacterId: fallback.characterId }
+    : outcome;
+}
+
+/** Stored consecutive-empty count; documents written before pity have none. */
+export function normalizeGachaEmptyStreak(value: unknown): number {
+  return toNonNegativeInteger(value);
+}
+
+/**
+ * Applies the pity rule using the streak read inside the pull transaction:
+ * after GACHA_PITY_EMPTY_STREAK straight empties, a miss becomes its fallback.
+ */
+export function resolveGachaOutcome(
+  outcome: GachaOutcome,
+  emptyStreak: number,
+): GachaOutcome {
+  assertGachaOutcome(outcome);
+  if (outcome.kind === "character") {
+    return { kind: "character", characterId: outcome.characterId };
+  }
+  if (
+    outcome.pityCharacterId !== undefined &&
+    normalizeGachaEmptyStreak(emptyStreak) >= GACHA_PITY_EMPTY_STREAK
+  ) {
+    return { kind: "character", characterId: outcome.pityCharacterId };
+  }
+  return { kind: "miss" };
+}
+
+/** The streak to store after a pull that resolved to `resolved`. */
+export function nextGachaEmptyStreak(
+  emptyStreak: number,
+  resolved: GachaOutcome,
+): number {
+  return resolved.kind === "miss"
+    ? normalizeGachaEmptyStreak(emptyStreak) + 1
+    : 0;
+}
+
+/**
+ * Duplicate refund recorded on a stored character result. Receipts written
+ * before refunds existed have none; a first meeting is never refunded.
+ */
+export function parseGachaRefundedCoins(
+  result: Record<string, unknown>,
+): number {
+  const refundedCoins = result.refundedCoins;
+  return result.isNew === false &&
+    typeof refundedCoins === "number" &&
+    Number.isSafeInteger(refundedCoins) &&
+    refundedCoins > 0
+    ? refundedCoins
+    : 0;
 }
 
 export function canTransitionGachaPhase(
@@ -211,6 +294,7 @@ export function applyGachaAttempt(
       isNew: previousCount === 0,
       ownedCount,
       totalDraws,
+      ...(previousCount > 0 ? { refundedCoins: GACHA_DUPLICATE_REFUND } : {}),
     },
   };
 }

@@ -6,6 +6,8 @@ import { T } from "../common/T";
 interface DailyBonusModalProps {
   bonus: DailyBonusResult;
   onClaim: () => void;
+  /** 這次先不領：關掉提示但不入帳，下次進遊戲會再問 */
+  onDismiss: () => void;
   isClaiming?: boolean;
   error?: string | null;
 }
@@ -13,6 +15,7 @@ interface DailyBonusModalProps {
 export function DailyBonusModal({
   bonus,
   onClaim,
+  onDismiss,
   isClaiming = false,
   error = null,
 }: DailyBonusModalProps) {
@@ -77,6 +80,14 @@ export function DailyBonusModal({
               }
             />
           </motion.button>
+          {/* 離線時領取可能失敗或一直卡住：一定要有不領也能離開的路 */}
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="btn btn-ghost w-full mt-2 min-h-11 active:scale-[0.98]"
+          >
+            <T k="adventure.daily.later" />
+          </button>
         </div>
       </motion.div>
     </motion.div>

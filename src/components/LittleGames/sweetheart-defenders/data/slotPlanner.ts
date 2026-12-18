@@ -45,6 +45,16 @@ export function planSlots(paths: Vec2[][], plan: SlotPlan): TowerSlot[] {
     if (point) accepted.push(point);
   }
 
+  // 螺旋這類路線中段太擠，理想位置附近可能整段都站不了人。少掉的塔位改到
+  // 整條路上找空位補齊，關卡要幾個就給幾個——少給的話「後面的關卡塔位比較多」
+  // 這條難度假設會默默失效（蜂蜜漩渦曾經要 18 個只拿到 15 個）。
+  // 補位一律排在後面，原本排得出來的塔位座標與 id 都不會變。
+  while (accepted.length < plan.count) {
+    const point = findRoomiestSpot(compiled, paths, accepted, totalArc);
+    if (!point) break;
+    accepted.push(point);
+  }
+
   return accepted.map((point, index) => ({
     id: `s${index + 1}`,
     x: Math.round(point.x),
@@ -78,6 +88,41 @@ function findSpot(
   }
 
   return null;
+}
+
+/**
+ * 整條路掃一遍，挑「離其他塔位最遠」的那個可用位置。
+ *
+ * 補位用：挑最空曠的地方，補上去的塔位才不會跟既有的擠成一團。掃描順序與
+ * 比較都是固定的，所以結果仍然是確定的。
+ */
+function findRoomiestSpot(
+  compiled: CompiledPath[],
+  paths: Vec2[][],
+  accepted: Vec2[],
+  totalArc: number,
+): Vec2 | null {
+  let best: Vec2 | null = null;
+  let bestRoom = -Infinity;
+
+  for (let arc = 0; arc <= totalArc; arc += SEARCH_STEP) {
+    for (const side of [-1, 1] as const) {
+      const candidate = pointBesidePath(compiled, arc, side);
+      if (!candidate || !isUsable(candidate, paths, accepted)) continue;
+
+      const room = Math.min(
+        ...accepted.map((other) =>
+          Math.hypot(other.x - candidate.x, other.y - candidate.y),
+        ),
+      );
+      if (room > bestRoom) {
+        bestRoom = room;
+        best = candidate;
+      }
+    }
+  }
+
+  return best;
 }
 
 /**

@@ -36,3 +36,13 @@ export const TUTORIAL_FINALE_SECONDS = 1.6;
 export function isTutorialFinaleOver(finaleSeconds: number): boolean {
   return finaleSeconds >= TUTORIAL_FINALE_SECONDS;
 }
+
+/**
+ * The Dash button fires on pointerdown so a second finger can dash while the
+ * first keeps steering. The click that follows a pointer tap (detail >= 1)
+ * must then be ignored; keyboard activation (Enter/Space) arrives as a click
+ * with detail 0 and still has to dash.
+ */
+export function shouldDashOnButtonClick(clickDetail: number): boolean {
+  return clickDetail === 0;
+}

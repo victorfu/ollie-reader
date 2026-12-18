@@ -10,11 +10,19 @@ import { advanceSpin, applySpin, releaseSpin, turnSpin } from "./logic/spin";
 // jsdom has no WebGL; the 3D scene is replaced by a plain element that
 // exposes the props the page hands it.
 let sceneProps: CompanionSceneProps | null = null;
+const scene = vi.hoisted(() => ({ crash: false, clearCache: vi.fn() }));
 vi.mock("./CompanionScene", () => ({
   default: (props: CompanionSceneProps) => {
+    if (scene.crash) throw new Error("model failed to load");
     sceneProps = props;
     return <div data-scene="" />;
   },
+}));
+vi.mock("./useCinnamorollRig", () => ({
+  clearCinnamorollModelCache: scene.clearCache,
+}));
+vi.mock("../../../utils/logger", () => ({
+  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 const auth = vi.hoisted(() => ({ user: null as { uid: string } | null }));
@@ -46,9 +54,9 @@ vi.mock("./companionWardrobeStorage", async (importOriginal) => ({
 let container: HTMLDivElement;
 let root: Root;
 
-function setWebGL(available: boolean) {
+function setWebGL(available: boolean, context: object = {}) {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-    () => (available ? ({} as RenderingContext) : null),
+    () => (available ? (context as RenderingContext) : null),
   );
 }
 
@@ -76,6 +84,8 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
     .IS_REACT_ACT_ENVIRONMENT = true;
   sceneProps = null;
+  scene.crash = false;
+  scene.clearCache.mockReset();
   auth.user = null;
   cloud.onWardrobe = null;
   cloud.onBalance = null;
@@ -339,6 +349,83 @@ describe("CompanionPage", () => {
     expect(container.querySelector("[data-scene]")).toBeNull();
 
     await act(async () => button("重新載入").click());
+    expect(container.querySelector("[data-scene]")).not.toBeNull();
+  });
+
+  it("replaces the spinner and play buttons with a retry when the scene fails", async () => {
+    setWebGL(true);
+    scene.crash = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onExit = await renderPage();
+
+    expect(container.textContent).toContain("大耳狗暫時出不來");
+    expect(container.textContent).not.toContain("大耳狗準備中");
+    expect(container.querySelector("footer")).toBeNull();
+    expect(() => button("商店")).toThrow();
+    expect(button("再試一次")).toBeInstanceOf(HTMLButtonElement);
+
+    scene.crash = false;
+    await act(async () => button("再試一次").click());
+
+    expect(scene.clearCache).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-scene]")).not.toBeNull();
+    expect(container.textContent).not.toContain("大耳狗暫時出不來");
+    expect(container.textContent).toContain("大耳狗準備中");
+    expect(button("商店")).toBeInstanceOf(HTMLButtonElement);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it("still offers the way back when the scene fails", async () => {
+    setWebGL(true);
+    scene.crash = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onExit = await renderPage();
+
+    const backButtons = [...container.querySelectorAll("button")].filter(
+      (candidate) => candidate.textContent?.includes("返回"),
+    );
+    act(() => backButtons[backButtons.length - 1].click());
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the panel on a tap outside it but not on a tap inside", async () => {
+    setWebGL(true);
+    await renderPage();
+    act(() => button("換裝").click());
+    const dialog = container.querySelector("dialog")!;
+    dialog.getBoundingClientRect = () =>
+      ({ left: 0, right: 400, top: 440, bottom: 800 }) as DOMRect;
+
+    // The dialog's own padding is inside the panel.
+    act(() => {
+      dialog.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, clientX: 8, clientY: 450 }),
+      );
+    });
+    expect(container.querySelector("dialog")).not.toBeNull();
+
+    act(() => button("藍蝴蝶結").click());
+    expect(container.querySelector("dialog")).not.toBeNull();
+
+    // The backdrop reports the dialog as its target, outside the panel's box.
+    act(() => {
+      dialog.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, clientX: 200, clientY: 120 }),
+      );
+    });
+    expect(container.querySelector("dialog")).toBeNull();
+  });
+
+  it("releases the throwaway WebGL context used for detection", async () => {
+    const loseContext = vi.fn();
+    const getExtension = vi.fn((name: string) =>
+      name === "WEBGL_lose_context" ? { loseContext } : null,
+    );
+    setWebGL(true, { getExtension });
+    await renderPage();
+
+    expect(getExtension).toHaveBeenCalledWith("WEBGL_lose_context");
+    expect(loseContext).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[data-scene]")).not.toBeNull();
   });
 });

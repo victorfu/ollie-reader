@@ -1,3 +1,4 @@
+import { useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { T } from "../common/T";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -8,10 +9,15 @@ import {
   isDashKey,
   isTutorialFinaleOver,
   shouldCountTutorialDash,
+  shouldDashOnButtonClick,
 } from "./meteorGliderInput";
 import {
   advanceMeteorHorizontalMotion,
+  advanceMeteorStarY,
+  decayMeteorShake,
   getMeteorDashStartDirection,
+  getMeteorFuelFallSpeed,
+  getMeteorShakeOffset,
 } from "./meteorGliderPhysics";
 import {
   getBestScore as readBestScore,
@@ -152,6 +158,11 @@ export default function MeteorGlider({ onExit, onPlayBunny }: MeteorGliderProps)
   useEffect(() => {
     tRef.current = t;
   }, [t]);
+  const shouldReduceMotion = useReducedMotion();
+  const reduceMotionRef = useRef(false);
+  useEffect(() => {
+    reduceMotionRef.current = Boolean(shouldReduceMotion);
+  }, [shouldReduceMotion]);
   const [dashFuelUI, setDashFuelUI] = useState(FUEL_MAX);
   const [dashCooldownUI, setDashCooldownUI] = useState(0);
   const [tutorialDone, setTutorialDone] = useState(false);
@@ -311,9 +322,10 @@ export default function MeteorGlider({ onExit, onPlayBunny }: MeteorGliderProps)
   const renderGame = (ctx: CanvasRenderingContext2D, data: GameData) => {
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
-    const shakeX = (Math.random() - 0.5) * data.shake;
-    const shakeY = (Math.random() - 0.5) * data.shake;
-    data.shake = Math.max(0, data.shake - 0.5);
+    // 尊重「減少動態效果」：偏好開啟時畫面不震動
+    const reduceMotion = reduceMotionRef.current;
+    const shakeX = getMeteorShakeOffset(data.shake, reduceMotion);
+    const shakeY = getMeteorShakeOffset(data.shake, reduceMotion);
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
@@ -330,8 +342,6 @@ export default function MeteorGlider({ onExit, onPlayBunny }: MeteorGliderProps)
       ctx.beginPath();
       ctx.arc(star.x, star.y, 1.2 * star.scale, 0, Math.PI * 2);
       ctx.fill();
-      star.y += star.speed * 0.016;
-      if (star.y > HEIGHT) star.y = 0;
     });
 
     ctx.strokeStyle = "rgba(255,255,255,0.06)";
@@ -414,7 +424,8 @@ export default function MeteorGlider({ onExit, onPlayBunny }: MeteorGliderProps)
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.fillStyle = isFinale ? "#8af9d0" : "#ffffff";
-      ctx.fillText(text, bx, by + 3);
+      // 文字過長時壓縮在橫幅內，不溢出畫面
+      ctx.fillText(text, bx, by + 3, bw - 28);
       // 步驟進度點
       for (let i = 0; i < TUTORIAL_STEPS; i++) {
         ctx.beginPath();
@@ -519,6 +530,11 @@ export default function MeteorGlider({ onExit, onPlayBunny }: MeteorGliderProps)
   const updateGame = (data: GameData, delta: number) => {
     const tut = data.tutorial;
     data.timeAlive += delta;
+    // 純裝飾效果也用實際經過時間推進，不同更新率的螢幕看起來才一致
+    data.shake = decayMeteorShake(data.shake, delta);
+    data.stars.forEach((star) => {
+      star.y = advanceMeteorStarY(star.y, star.speed, delta, HEIGHT);
+    });
     data.spawnTimer -= delta;
     data.fuelTimer -= delta;
     data.windTimer -= delta;
@@ -614,8 +630,9 @@ export default function MeteorGlider({ onExit, onPlayBunny }: MeteorGliderProps)
     });
     data.meteors = data.meteors.filter((m) => m.y < HEIGHT + m.radius + 10 && m.x > -60 && m.x < WIDTH + 60);
 
+    const fuelFallSpeed = getMeteorFuelFallSpeed(data.timeAlive, Boolean(tut));
     data.fuels.forEach((f) => {
-      f.y += (150 + data.timeAlive * 8) * delta;
+      f.y += fuelFallSpeed * delta;
       f.pulse += delta;
     });
     data.fuels = data.fuels.filter((f) => f.y < HEIGHT + f.size + 8);
@@ -1061,10 +1078,19 @@ export default function MeteorGlider({ onExit, onPlayBunny }: MeteorGliderProps)
               </div>
             </div>
 
-            <div className="pointer-events-auto absolute inset-x-0 bottom-4 flex items-center justify-center gap-3">
+            {/* 外層不攔截觸控，按鈕左右兩側仍可按住畫面轉向 */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex items-center justify-center gap-3">
               <button
-                onClick={dashButton}
-                className="rounded-full bg-amber-400 text-slate-900 px-6 py-3 text-sm font-semibold shadow-lg transition hover:-translate-y-0.5"
+                type="button"
+                // pointerdown：一指按住轉向時，第二指點下去也能立刻衝刺
+                onPointerDown={(e) => {
+                  if (e.button === 0) dashButton();
+                }}
+                // 鍵盤 Enter/Space 觸發的 click（detail 為 0）仍要能衝刺
+                onClick={(e) => {
+                  if (shouldDashOnButtonClick(e.detail)) dashButton();
+                }}
+                className="pointer-events-auto min-h-11 touch-none select-none rounded-full bg-amber-400 text-slate-900 px-6 py-3 text-sm font-semibold shadow-lg transition hover:-translate-y-0.5"
               >
                 <T k="arcade.meteor.dash" />
               </button>

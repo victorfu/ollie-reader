@@ -4,6 +4,7 @@ import * as THREE from "three";
 import type { CompanionRuntime } from "./logic/companionRuntime";
 import {
   createPointerTracker,
+  isTurnPress,
   type TrackerEvent,
 } from "./logic/pointerTracker";
 import { releaseSpin, turnSpin } from "./logic/spin";
@@ -30,6 +31,11 @@ export function usePetInteraction(
     const tracker = createPointerTracker();
     let gestureVersion = runtime.gestureVersion;
     let activePointer: number | null = null;
+    // A turn drag only needs pointer positions, so its moves skip the raycast.
+    let turnDrag = false;
+    // Other moves are probed at most once per animation frame (latest wins).
+    let queuedMove: PointerEvent | null = null;
+    let moveFrame: number | null = null;
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const center = new THREE.Vector3();
@@ -60,19 +66,16 @@ export function usePetInteraction(
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
       );
 
-    /** Where the pointer is relative to the head, in screen terms. */
-    const probe = (event: PointerEvent) => {
+    /**
+     * The head's size on screen and the cursor offset from its centre. Cheap
+     * projection maths only; it never touches the meshes' geometry.
+     */
+    const measure = (event: PointerEvent) => {
       const head = headHitRef.current;
       const rect = element.getBoundingClientRect();
       if (!head || rect.width === 0) return null;
       toNdc(event, rect);
-      raycaster.setFromCamera(ndc, camera);
       head.updateWorldMatrix(true, false);
-      Object.values(hits).forEach((mesh) => mesh.updateWorldMatrix(true, false));
-      const nearest = raycaster.intersectObjects([head, ...Object.values(hits)], false)[0];
-      const hit = nearest?.object === head ? nearest : undefined;
-      const part = (Object.entries(hits).find(([, mesh]) => mesh === nearest?.object)?.[0]) as CompanionAction | undefined;
-
       head.getWorldPosition(center);
       head.getWorldScale(edge);
       // The head is wide and short; average so strokes feel the same both ways.
@@ -84,6 +87,25 @@ export function usePetInteraction(
         1,
         (Math.abs(edge.y - center.y) * rect.height) / 2,
       );
+      return {
+        head,
+        headRadiusPx,
+        // Cursor offset from the head center in head radii (y up).
+        lookX: (ndc.x - center.x) * (rect.width / 2) / headRadiusPx / 2,
+        lookY: (ndc.y - center.y) * (rect.height / 2) / headRadiusPx / 2,
+      };
+    };
+
+    /** Where the pointer is relative to the head, in screen terms. */
+    const probe = (event: PointerEvent) => {
+      const measured = measure(event);
+      if (!measured) return null;
+      const { head, headRadiusPx, lookX, lookY } = measured;
+      raycaster.setFromCamera(ndc, camera);
+      Object.values(hits).forEach((mesh) => mesh.updateWorldMatrix(true, false));
+      const nearest = raycaster.intersectObjects([head, ...Object.values(hits)], false)[0];
+      const hit = nearest?.object === head ? nearest : undefined;
+      const part = (Object.entries(hits).find(([, mesh]) => mesh === nearest?.object)?.[0]) as CompanionAction | undefined;
 
       if (hit) {
         local.copy(hit.point);
@@ -103,16 +125,52 @@ export function usePetInteraction(
           part,
           petting: runtime.petting,
         },
-        // Cursor offset from the head center in head radii (y up).
-        lookX: (ndc.x - center.x) * (rect.width / 2) / headRadiusPx / 2,
-        lookY: (ndc.y - center.y) * (rect.height / 2) / headRadiusPx / 2,
+        lookX,
+        lookY,
       };
     };
 
+    const follow = (lookX: number, lookY: number) => {
+      runtime.look.x = THREE.MathUtils.clamp(lookX, -1, 1);
+      runtime.look.y = THREE.MathUtils.clamp(lookY, -1, 1);
+      runtime.look.active = true;
+    };
+
+    const applyMove = (event: PointerEvent) => {
+      const result = probe(event);
+      if (!result) return;
+      send(tracker.move(result.sample));
+      if (event.pointerType === "mouse") {
+        follow(result.lookX, result.lookY);
+        if (!element.hasPointerCapture(event.pointerId)) {
+          element.style.cursor = result.sample.onHead ? "pointer" : "grab";
+        }
+      }
+    };
+
+    /** Applies the queued move now, so later events see it in order. */
+    const flushMove = () => {
+      if (moveFrame !== null) {
+        window.cancelAnimationFrame(moveFrame);
+        moveFrame = null;
+      }
+      const event = queuedMove;
+      queuedMove = null;
+      if (event) applyMove(event);
+    };
+
+    const dropQueuedMove = () => {
+      if (moveFrame !== null) window.cancelAnimationFrame(moveFrame);
+      moveFrame = null;
+      queuedMove = null;
+    };
+
     const onDown = (event: PointerEvent) => {
+      flushMove();
       if (gestureVersion !== runtime.gestureVersion) {
         send(tracker.reset(performance.now()));
         activePointer = null;
+        turnDrag = false;
         gestureVersion = runtime.gestureVersion;
       }
       if (activePointer !== null) return;
@@ -122,6 +180,7 @@ export function usePetInteraction(
       const { capture, events } = tracker.down(result.sample);
       if (capture) {
         activePointer = event.pointerId;
+        turnDrag = isTurnPress(result.sample);
         try {
           element.setPointerCapture(event.pointerId);
         } catch {
@@ -135,38 +194,56 @@ export function usePetInteraction(
 
     const onMove = (event: PointerEvent) => {
       if (gestureVersion !== runtime.gestureVersion) {
+        flushMove();
         send(tracker.reset(performance.now()));
         activePointer = null;
+        turnDrag = false;
         gestureVersion = runtime.gestureVersion;
       }
       if (activePointer !== null && event.pointerId !== activePointer) return;
-      const result = probe(event);
-      if (!result) return;
-      send(tracker.move(result.sample));
-      if (event.pointerType === "mouse") {
-        runtime.look.x = THREE.MathUtils.clamp(result.lookX, -1, 1);
-        runtime.look.y = THREE.MathUtils.clamp(result.lookY, -1, 1);
-        runtime.look.active = true;
-        if (!element.hasPointerCapture(event.pointerId)) {
-          element.style.cursor = result.sample.onHead ? "pointer" : "grab";
-        }
+      if (turnDrag && activePointer !== null) {
+        // Turning must track every move, and what lies under the pointer
+        // cannot change it, so no raycast is needed.
+        const measured = event.pointerType === "mouse" ? measure(event) : null;
+        send(tracker.move({
+          pointerId: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          onHead: false,
+          now: performance.now(),
+          headRadiusPx: measured?.headRadiusPx ?? 1,
+          petting: runtime.petting,
+        }));
+        if (measured) follow(measured.lookX, measured.lookY);
+        return;
       }
+      queuedMove = event;
+      moveFrame ??= window.requestAnimationFrame(() => {
+        moveFrame = null;
+        flushMove();
+      });
     };
 
     const onEnd = (event: PointerEvent) => {
       if (event.pointerId !== activePointer) return;
+      flushMove();
+      turnDrag = false;
       send(tracker.end(event.pointerId, performance.now(), event.type !== "pointerup" || gestureVersion !== runtime.gestureVersion));
       activePointer = null;
       if (event.pointerType === "mouse") element.style.cursor = "";
     };
 
     const onLeave = (event: PointerEvent) => {
+      // A queued move must not switch following back on after the cursor left.
+      flushMove();
       if (event.pointerType === "mouse") runtime.look.active = false;
     };
 
     const releaseAll = () => {
+      dropQueuedMove();
       send(tracker.reset(performance.now()));
       activePointer = null;
+      turnDrag = false;
       runtime.look.active = false;
     };
     const onVisibility = () => {

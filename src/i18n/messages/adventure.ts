@@ -23,6 +23,12 @@ export const adventureZh = {
   "adventure.error.resetElsewhereNotSaved": "遊戲進度已在其他分頁重設，本輪結果未寫入。",
   "adventure.error.settlement": "本輪進度與代幣尚未完成結算，請確認連線後重試。",
   "adventure.error.dailyBonus": "每日代幣尚未入帳，請確認連線後重試。",
+  "adventure.vocabularyFailed": "生字本載入失敗，關卡會先用練習單字。",
+  "adventure.vocabularyRetry": "重新載入生字本",
+  "adventure.quitUnsaved.title": "獎勵還沒有存好",
+  "adventure.quitUnsaved.message": "這一輪的獎勵還沒有存好，現在離開就拿不到了。還是要離開嗎？",
+  "adventure.quitUnsaved.confirm": "還是離開",
+  "adventure.quitUnsaved.cancel": "留下來",
 
   // Home
   "adventure.home.title": "單字大冒險",
@@ -49,6 +55,7 @@ export const adventureZh = {
   "adventure.daily.claiming": "入帳中…",
   "adventure.daily.retry": "重新領取",
   "adventure.daily.claim": "開心收下！",
+  "adventure.daily.later": "晚點再領",
 
   // Stage map
   "adventure.map.back": "返回",
@@ -63,6 +70,7 @@ export const adventureZh = {
   "adventure.map.chapterLocked": "擊敗「{stage}」解鎖{chapter}！",
   "adventure.map.current": "當前",
   "adventure.map.coins": "+{coins} 代幣",
+  "adventure.map.replayCoins": "重玩 +{coins} 代幣",
   "adventure.map.requiredLevel": "需要 Lv.{level} 解鎖",
   "adventure.map.hint": "點擊可遊玩的關卡開始挑戰",
 
@@ -152,6 +160,7 @@ export const adventureZh = {
   "adventure.reward.bossTitle": "你打敗魔王了！",
   "adventure.reward.stageTitle": "關卡完成！",
   "adventure.reward.englishBonus": "英文模式 ×{multiplier}",
+  "adventure.reward.replay": "重玩獎勵",
   "adventure.reward.syncFailed": "扭蛋代幣尚未入帳，請確認連線後再挑戰一次。",
   "adventure.reward.levelUp": "升級了！",
   "adventure.reward.levelChange": "等級 {from} → {to}",
@@ -195,6 +204,12 @@ export const adventureEn: Record<keyof typeof adventureZh, string> = {
   "adventure.error.resetElsewhereNotSaved": "Your game progress was reset in another tab, so this round’s results weren’t saved.",
   "adventure.error.settlement": "This round’s progress and tokens aren’t saved yet. Check your connection and try again.",
   "adventure.error.dailyBonus": "Your daily tokens haven’t arrived yet. Check your connection and try again.",
+  "adventure.vocabularyFailed": "Couldn’t load your word book, so stages will use practice words for now.",
+  "adventure.vocabularyRetry": "Reload word book",
+  "adventure.quitUnsaved.title": "Rewards not saved yet",
+  "adventure.quitUnsaved.message": "Your rewards have not been saved yet. If you leave now, you will lose them. Leave anyway?",
+  "adventure.quitUnsaved.confirm": "Leave anyway",
+  "adventure.quitUnsaved.cancel": "Stay",
 
   // Home
   "adventure.home.title": "Word Adventure",
@@ -221,6 +236,7 @@ export const adventureEn: Record<keyof typeof adventureZh, string> = {
   "adventure.daily.claiming": "Adding tokens…",
   "adventure.daily.retry": "Try again",
   "adventure.daily.claim": "Yay, thank you!",
+  "adventure.daily.later": "Later",
 
   // Stage map
   "adventure.map.back": "Back",
@@ -235,6 +251,7 @@ export const adventureEn: Record<keyof typeof adventureZh, string> = {
   "adventure.map.chapterLocked": "Beat “{stage}” to unlock {chapter}!",
   "adventure.map.current": "Now",
   "adventure.map.coins": "+{coins} tokens",
+  "adventure.map.replayCoins": "Replay +{coins} tokens",
   "adventure.map.requiredLevel": "Unlocks at Lv.{level}",
   "adventure.map.hint": "Tap an open stage to start",
 
@@ -324,6 +341,7 @@ export const adventureEn: Record<keyof typeof adventureZh, string> = {
   "adventure.reward.bossTitle": "You beat the boss!",
   "adventure.reward.stageTitle": "Stage cleared!",
   "adventure.reward.englishBonus": "English mode ×{multiplier}",
+  "adventure.reward.replay": "Replay reward",
   "adventure.reward.syncFailed": "Your gacha tokens haven’t arrived yet. Check your connection and play the stage again.",
   "adventure.reward.levelUp": "Level up!",
   "adventure.reward.levelChange": "Level {from} → {to}",

@@ -11,6 +11,7 @@ import { readSquadCache, sanitizeSquad, writeSquadCache } from "./squad";
 import { readScreenSession, writeScreenSession } from "./screenSession";
 import { useAudioSettings } from "./useAudioSettings";
 import { playMusic, playSfx, stopMusic } from "./audio";
+import { SETTLEMENT_TIMEOUT_MS } from "./constants";
 import type { MessageKey } from "../../../i18n/translate";
 import { T } from "../../common/T";
 
@@ -77,21 +78,30 @@ function SweetheartSession({
   >(null);
   const settlementIdRef = useRef(0);
   const settlementPendingRef = useRef(false);
+  const settlementTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSettlementTimer = useCallback(() => {
+    if (settlementTimerRef.current === null) return;
+    clearTimeout(settlementTimerRef.current);
+    settlementTimerRef.current = null;
+  }, []);
 
   useEffect(
     () => () => {
       settlementIdRef.current += 1;
       settlementPendingRef.current = false;
+      clearSettlementTimer();
     },
-    [],
+    [clearSettlementTimer],
   );
 
   const backToTitle = useCallback(() => {
     if (settlementPendingRef.current) return;
     settlementIdRef.current += 1;
+    clearSettlementTimer();
     setDeferredRecoveryRequestId(null);
     setScreen({ kind: "title" });
-  }, []);
+  }, [clearSettlementTimer]);
 
   useEffect(() => {
     writeScreenSession(uid, screen.kind === "title" ? null : screen.levelId);
@@ -117,6 +127,7 @@ function SweetheartSession({
       if (!isLevelUnlocked(levelId, save.levelStars)) return;
       settlementIdRef.current += 1;
       settlementPendingRef.current = false;
+      clearSettlementTimer();
       setIsSettling(false);
       setSettlementError(null);
       setDeferredRecoveryRequestId(null);
@@ -126,13 +137,14 @@ function SweetheartSession({
       writeSquadCache(uid, squadIds);
       setScreen({ kind: "battle", levelId, squadIds, runId: 0 });
     },
-    [uid, save.levelStars],
+    [uid, save.levelStars, clearSettlementTimer],
   );
 
   // runId 換掉會讓 BattleScreen 整個重建，戰鬥狀態自然歸零。
   const retry = useCallback(() => {
     if (settlementPendingRef.current) return;
     settlementIdRef.current += 1;
+    clearSettlementTimer();
     setLastCoinsEarned(0);
     setSettlementError(null);
     setDeferredRecoveryRequestId(null);
@@ -141,7 +153,7 @@ function SweetheartSession({
         ? { ...current, runId: current.runId + 1 }
         : current,
     );
-  }, []);
+  }, [clearSettlementTimer]);
 
   const level =
     screen.kind === "battle" || screen.kind === "squad"
@@ -230,14 +242,31 @@ function SweetheartSession({
           setSettlementError(null);
           setDeferredRecoveryRequestId(null);
           setLastCoinsEarned(0);
+
+          // 雲端寫入沒有上限，連線卡住時這個 promise 可能永遠不回來。時間到就
+          // 放開畫面：recordResult 在送雲端之前已經把星數寫進本機，所以進度
+          // 不會掉；代幣交給之後的同步。這裡**不重送**結算——同一筆結果只交給
+          // recordResult 一次，領獎紀錄與代幣又在同一筆 transaction 裡，所以
+          // 晚到的寫入最多入帳一次，不會重複發幣。
+          clearSettlementTimer();
+          settlementTimerRef.current = setTimeout(() => {
+            settlementTimerRef.current = null;
+            if (settlementIdRef.current !== settlementId) return;
+            settlementPendingRef.current = false;
+            setIsSettling(false);
+            setSettlementError("defenders.settle.deferred");
+          }, SETTLEMENT_TIMEOUT_MS);
+
           void recordResult(level.id, outcome)
             .then(({ coinsEarned, deferred, recoveryRequestId }) => {
               if (settlementIdRef.current !== settlementId) return;
+              // 逾時之後才回來、而玩家還停在結算視窗：照實補上結果，
+              // 並收掉逾時那句「稍後同步」。
               setLastCoinsEarned(coinsEarned);
-              if (deferred) {
-                setSettlementError("defenders.settle.deferred");
-                setDeferredRecoveryRequestId(recoveryRequestId ?? null);
-              }
+              setSettlementError(deferred ? "defenders.settle.deferred" : null);
+              setDeferredRecoveryRequestId(
+                deferred ? (recoveryRequestId ?? null) : null,
+              );
             })
             .catch(() => {
               if (settlementIdRef.current !== settlementId) return;
@@ -245,6 +274,7 @@ function SweetheartSession({
             })
             .finally(() => {
               if (settlementIdRef.current !== settlementId) return;
+              clearSettlementTimer();
               settlementPendingRef.current = false;
               setIsSettling(false);
             });

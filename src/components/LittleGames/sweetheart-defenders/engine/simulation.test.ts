@@ -8,7 +8,12 @@ import {
 import { getPlaceCost } from "./economy";
 import { getCharacter, DEFAULT_ROSTER_IDS } from "../data/characters";
 import { LEVELS } from "../data/levels";
-import { FIRST_PREP_MS, MAX_CAKES, STEP_MS } from "../constants";
+import {
+  FIRST_PREP_MS,
+  MAX_CAKES,
+  MAX_SQUAD_SIZE,
+  STEP_MS,
+} from "../constants";
 import { TRAIT_BASE } from "../data/traits";
 import { nextRandom } from "./rng";
 import type { BattleState, Command, LevelSpec } from "../types";
@@ -480,8 +485,8 @@ describe("full 10-wave run on 店門小徑", () => {
     "kuromi",
   ];
 
-  /** 小孩隨便放：每個塔位換一隻沒玩過的。 */
-  const NAIVE_BUILD = DEFAULT_ROSTER_IDS;
+  /** 小孩隨便選：預設班底照順序拿到隊伍上限為止，不挑。 */
+  const NAIVE_BUILD = DEFAULT_ROSTER_IDS.slice(0, MAX_SQUAD_SIZE);
 
   type PlaythroughResult = {
     state: BattleState;

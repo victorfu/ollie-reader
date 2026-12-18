@@ -204,7 +204,10 @@ describe("adventure settlement transactions", () => {
         2,
       ),
     ).resolves.toEqual({
-      tokenBalance: 65,
+      // 第 1 關早就破了（存檔在第 5 關）：重玩，答題代幣 25 → 12
+      tokensAwarded: 12,
+      isReplay: true,
+      tokenBalance: 52,
       progress: {
         level: 2,
         exp: 140,
@@ -214,7 +217,7 @@ describe("adventure settlement transactions", () => {
         highestCombo: 4,
         totalBossDefeated: 2,
         resetVersion: 2,
-        coins: 65,
+        coins: 52,
       },
       didLevelUp: true,
       isNewHighScore: false,
@@ -227,7 +230,7 @@ describe("adventure settlement transactions", () => {
         currentStageIndex: 5,
         totalQuizCompleted: 8,
         highestCombo: 4,
-        coins: 65,
+        coins: 52,
         unlockedSpiritIds: deleteMarker,
         evolvedSpiritIds: deleteMarker,
         elementProgress: deleteMarker,
@@ -237,10 +240,213 @@ describe("adventure settlement transactions", () => {
       progressRef,
       expect.objectContaining({
         adventureSettlementReceipts: [
-          settlementReceipt("run-a", 2, true, false),
+          {
+            ...settlementReceipt("run-a", 2, true, false),
+            tokensAwarded: 12,
+            isReplay: true,
+          },
         ],
       }),
     );
+  });
+
+  it("pays a reduced token reward when the stage was already cleared", async () => {
+    const transaction = settlementTransaction(
+      storedProgress({ currentStageIndex: 5, resetVersion: 2, coins: 40 }),
+    );
+    firestoreMocks.runTransaction.mockImplementation((_db, callback) =>
+      callback(transaction),
+    );
+
+    const result = await saveProgressWithTokenReward(
+      "player-1",
+      {
+        settlementId: "replay-a",
+        outcome: "victory",
+        stageIndex: 1,
+        expGained: 50,
+        maxCombo: 5,
+        bossDefeated: false,
+        clearTokens: 20,
+      },
+      75,
+      2,
+    );
+
+    // 55 答題代幣 → 27、20 過關代幣 → 5；經驗值照給
+    expect(result.isReplay).toBe(true);
+    expect(result.tokensAwarded).toBe(32);
+    expect(result.tokenBalance).toBe(72);
+    expect(result.progress.exp).toBe(50);
+    expect(transaction.update).toHaveBeenCalledWith(
+      progressRef,
+      expect.objectContaining({
+        coins: 72,
+        adventureSettlementReceipts: [
+          {
+            ...settlementReceipt("replay-a", 2, false, true),
+            tokensAwarded: 32,
+            isReplay: true,
+          },
+        ],
+      }),
+    );
+  });
+
+  it("pays the full reward the first time a stage is cleared", async () => {
+    const transaction = settlementTransaction(
+      storedProgress({ currentStageIndex: 1, resetVersion: 2, coins: 40 }),
+    );
+    firestoreMocks.runTransaction.mockImplementation((_db, callback) =>
+      callback(transaction),
+    );
+
+    const result = await saveProgressWithTokenReward(
+      "player-1",
+      {
+        settlementId: "first-a",
+        outcome: "victory",
+        stageIndex: 1,
+        expGained: 50,
+        maxCombo: 5,
+        bossDefeated: false,
+        clearTokens: 20,
+      },
+      75,
+      2,
+    );
+
+    expect(result.isReplay).toBe(false);
+    expect(result.tokensAwarded).toBe(75);
+    expect(result.tokenBalance).toBe(115);
+    expect(result.progress.currentStageIndex).toBe(2);
+  });
+
+  it("decides a replay from the stored progress, not from the caller", async () => {
+    // 另一個分頁已經先破了這關：這次結算在 transaction 裡才看得到
+    const transaction = settlementTransaction(
+      storedProgress({ currentStageIndex: 2, resetVersion: 0, coins: 0 }),
+    );
+    firestoreMocks.runTransaction.mockImplementation((_db, callback) =>
+      callback(transaction),
+    );
+
+    const result = await saveProgressWithTokenReward(
+      "player-1",
+      {
+        settlementId: "raced",
+        outcome: "victory",
+        stageIndex: 1,
+        expGained: 50,
+        maxCombo: 1,
+        bossDefeated: false,
+        clearTokens: 20,
+      },
+      75,
+      0,
+    );
+
+    expect(result.isReplay).toBe(true);
+    expect(result.tokenBalance).toBe(32);
+  });
+
+  it("halves the answer tokens of a lost replay", async () => {
+    const transaction = settlementTransaction(
+      storedProgress({ currentStageIndex: 5, resetVersion: 0, coins: 10 }),
+    );
+    firestoreMocks.runTransaction.mockImplementation((_db, callback) =>
+      callback(transaction),
+    );
+
+    const result = await saveProgressWithTokenReward(
+      "player-1",
+      { settlementId: "lost-replay", outcome: "defeat", stageIndex: 1 },
+      21,
+      0,
+    );
+
+    expect(result.isReplay).toBe(true);
+    expect(result.tokensAwarded).toBe(10);
+    expect(result.tokenBalance).toBe(20);
+  });
+
+  it("keeps the answer tokens of a lost first attempt", async () => {
+    const transaction = settlementTransaction(
+      storedProgress({ currentStageIndex: 1, resetVersion: 0, coins: 10 }),
+    );
+    firestoreMocks.runTransaction.mockImplementation((_db, callback) =>
+      callback(transaction),
+    );
+
+    const result = await saveProgressWithTokenReward(
+      "player-1",
+      { settlementId: "lost-first", outcome: "defeat", stageIndex: 1 },
+      21,
+      0,
+    );
+
+    expect(result.isReplay).toBe(false);
+    expect(result.tokensAwarded).toBe(21);
+    expect(result.tokenBalance).toBe(31);
+  });
+
+  it("reports the amount a committed replay actually paid when retried", async () => {
+    const transaction = settlementTransaction(
+      storedProgress({
+        currentStageIndex: 5,
+        resetVersion: 2,
+        coins: 72,
+        adventureSettlementReceipts: [
+          {
+            ...settlementReceipt("replay-a", 2),
+            tokensAwarded: 32,
+            isReplay: true,
+          },
+        ],
+      }),
+    );
+    firestoreMocks.runTransaction.mockImplementation((_db, callback) =>
+      callback(transaction),
+    );
+
+    const result = await saveProgressWithTokenReward(
+      "player-1",
+      {
+        settlementId: "replay-a",
+        outcome: "victory",
+        stageIndex: 1,
+        expGained: 50,
+        maxCombo: 5,
+        bossDefeated: false,
+        clearTokens: 20,
+      },
+      75,
+      2,
+    );
+
+    expect(result.tokensAwarded).toBe(32);
+    expect(result.isReplay).toBe(true);
+    expect(result.tokenBalance).toBe(72);
+    expect(transaction.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects a clear bonus larger than the whole reward", async () => {
+    await expect(
+      saveProgressWithTokenReward(
+        "player-1",
+        {
+          settlementId: "bad",
+          outcome: "victory",
+          stageIndex: 1,
+          expGained: 50,
+          maxCombo: 5,
+          bossDefeated: false,
+          clearTokens: 80,
+        },
+        75,
+        0,
+      ),
+    ).rejects.toThrow(RangeError);
   });
 
   it("replays a receipt without applying rewards twice", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPointerTracker } from "./pointerTracker";
+import { createPointerTracker, isTurnPress } from "./pointerTracker";
 
 const HEAD_RADIUS_PX = 100;
 
@@ -202,5 +202,20 @@ describe("head taps without a petting mode", () => {
     expect(tracker.end(1, 20, true)).toEqual([]);
     tracker.down(head());
     expect(tracker.reset(30)).toEqual([]);
+  });
+});
+
+describe("isTurnPress", () => {
+  const press = (onHead: boolean, petting: boolean, part?: "leftEar" | "belly") =>
+    ({ pointerId: 1, x: 0, y: 0, onHead, now: 0, headRadiusPx: HEAD_RADIUS_PX, petting, part });
+
+  it("matches the mode the tracker picks for a press", () => {
+    expect(isTurnPress(press(false, false))).toBe(true);
+    expect(isTurnPress(press(true, false))).toBe(true);
+    expect(isTurnPress(press(false, true))).toBe(true);
+    expect(isTurnPress(press(false, true, "belly"))).toBe(true);
+    // Petting mode: head presses pet and ear presses stroke the ear.
+    expect(isTurnPress(press(true, true))).toBe(false);
+    expect(isTurnPress(press(false, true, "leftEar"))).toBe(false);
   });
 });

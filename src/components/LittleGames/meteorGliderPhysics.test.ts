@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  METEOR_FUEL_BASE_SPEED,
+  METEOR_FUEL_MAX_SPEED_BONUS,
+  METEOR_SHAKE_DECAY_PER_SECOND,
   advanceMeteorHorizontalMotion,
+  decayMeteorShake,
+  getMeteorFuelFallSpeed,
+  getMeteorShakeOffset,
+  advanceMeteorStarY,
   getMeteorDashStartDirection,
 } from "./meteorGliderPhysics";
 
@@ -281,4 +288,74 @@ describe("Meteor Glider horizontal physics", () => {
       expect(result.dashStartupSecondsRemaining).toBe(0);
     },
   );
+});
+
+describe("Meteor Glider fuel fall speed", () => {
+  it("starts gentle and speeds up with time alive", () => {
+    expect(getMeteorFuelFallSpeed(0, false)).toBe(METEOR_FUEL_BASE_SPEED);
+    expect(getMeteorFuelFallSpeed(10, false)).toBe(METEOR_FUEL_BASE_SPEED + 80);
+  });
+
+  it("caps the late-run bonus so fuel stays catchable", () => {
+    const cap = METEOR_FUEL_BASE_SPEED + METEOR_FUEL_MAX_SPEED_BONUS;
+    expect(METEOR_FUEL_MAX_SPEED_BONUS).toBeLessThanOrEqual(200);
+    expect(getMeteorFuelFallSpeed(60, false)).toBe(cap);
+    expect(getMeteorFuelFallSpeed(100_000, false)).toBe(cap);
+  });
+
+  it("uses a fixed gentle speed in the tutorial however long it takes", () => {
+    expect(getMeteorFuelFallSpeed(0, true)).toBe(METEOR_FUEL_BASE_SPEED);
+    expect(getMeteorFuelFallSpeed(600, true)).toBe(METEOR_FUEL_BASE_SPEED);
+  });
+
+  it("ignores invalid elapsed time", () => {
+    expect(getMeteorFuelFallSpeed(Number.NaN, false)).toBe(
+      METEOR_FUEL_BASE_SPEED,
+    );
+    expect(getMeteorFuelFallSpeed(-5, false)).toBe(METEOR_FUEL_BASE_SPEED);
+  });
+});
+
+describe("Meteor Glider frame-rate independent cosmetics", () => {
+  it("decays screen shake by the same amount per second at any refresh rate", () => {
+    for (const refreshRate of REFRESH_RATES) {
+      let shake = 18;
+      for (let frame = 0; frame < refreshRate / 2; frame++) {
+        shake = decayMeteorShake(shake, 1 / refreshRate);
+      }
+      expect(shake).toBeCloseTo(18 - METEOR_SHAKE_DECAY_PER_SECOND / 2, 6);
+    }
+  });
+
+  it("matches the legacy 0.5-per-frame decay at 60 Hz and never goes negative", () => {
+    expect(decayMeteorShake(8, 1 / 60)).toBeCloseTo(7.5);
+    expect(decayMeteorShake(0.1, 1)).toBe(0);
+    expect(decayMeteorShake(8, Number.NaN)).toBe(8);
+    expect(decayMeteorShake(8, 0)).toBe(8);
+  });
+
+  it("moves background stars by speed times delta and wraps at the bottom", () => {
+    for (const refreshRate of REFRESH_RATES) {
+      let y = 100;
+      for (let frame = 0; frame < refreshRate; frame++) {
+        y = advanceMeteorStarY(y, 30, 1 / refreshRate, 720);
+      }
+      expect(y).toBeCloseTo(130, 6);
+    }
+    expect(advanceMeteorStarY(719, 30, 0.1, 720)).toBe(0);
+    expect(advanceMeteorStarY(100, 30, 0, 720)).toBe(100);
+  });
+});
+
+describe("Meteor Glider screen shake offset", () => {
+  it("offsets by up to half the shake strength in either direction", () => {
+    expect(getMeteorShakeOffset(18, false, () => 1)).toBe(9);
+    expect(getMeteorShakeOffset(18, false, () => 0)).toBe(-9);
+    expect(getMeteorShakeOffset(0, false, () => 1)).toBe(0);
+  });
+
+  it("stays still when the user prefers reduced motion", () => {
+    expect(getMeteorShakeOffset(18, true, () => 1)).toBe(0);
+    expect(getMeteorShakeOffset(18, true, () => 0)).toBe(0);
+  });
 });

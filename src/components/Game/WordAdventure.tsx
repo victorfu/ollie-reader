@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Gamepad2 } from "lucide-react";
 import { useAdventure } from "../../hooks/useAdventure";
 import { useAdventureDefLanguage } from "../../hooks/useAdventureDefLanguage";
@@ -11,6 +11,7 @@ import { QuizGame } from "./QuizGame";
 import { RewardModal } from "./RewardModal";
 import { DailyBonusModal } from "./DailyBonusModal";
 import { BossBattle } from "./BossBattle";
+import { ConfirmModal } from "../common/ConfirmModal";
 import { T } from "../common/T";
 
 export function WordAdventure() {
@@ -41,25 +42,71 @@ export function WordAdventure() {
     tickTimer,
     claimReward,
     claimDailyBonus,
+    dismissDailyBonus,
     retrySettlement,
     clearTokenSyncError,
     quitQuiz,
     goHome,
   } = useAdventure();
 
-  const { words, loadVocabulary } = useVocabulary();
+  const {
+    words,
+    loadVocabulary,
+    error: vocabularyError,
+  } = useVocabulary();
   const { speechSupported } = useSpeechState();
   const { defLanguage, updateDefLanguage } = useAdventureDefLanguage();
 
-  // 載入詞彙用於遊戲
+  // 載入詞彙用於遊戲。記下「哪一次載入已經結束」而不是單純的 boolean：
+  // 換帳號（loadVocabulary 換新）或按重試時，不必在 effect 裡先把旗標清掉。
+  const [vocabularyAttempt, setVocabularyAttempt] = useState(0);
+  const [settledVocabularyLoad, setSettledVocabularyLoad] = useState<{
+    loader: typeof loadVocabulary;
+    attempt: number;
+  } | null>(null);
   useEffect(() => {
-    loadVocabulary({ limit: 100 });
-  }, [loadVocabulary]);
+    let cancelled = false;
+    const settle = () => {
+      if (cancelled) return;
+      setSettledVocabularyLoad({
+        loader: loadVocabulary,
+        attempt: vocabularyAttempt,
+      });
+    };
+    void loadVocabulary({ limit: 100 }).then(settle, settle);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadVocabulary, vocabularyAttempt]);
+  // 生字本還沒載完就開始的話，題目池會拿到空清單而默默換成備援單字
+  const vocabularyReady =
+    settledVocabularyLoad?.loader === loadVocabulary &&
+    settledVocabularyLoad.attempt === vocabularyAttempt;
 
-  // 處理關卡選擇
+  // 處理關卡選擇。ref 擋掉連點：每點一次都會重新準備題目池（單字不足時還會呼叫 AI）
+  const startingStageRef = useRef(false);
   const handleSelectStage = async (stageIndex: number) => {
-    await startQuiz(stageIndex, words, speechSupported, defLanguage);
+    if (!vocabularyReady || startingStageRef.current) return;
+    startingStageRef.current = true;
+    try {
+      await startQuiz(stageIndex, words, speechSupported, defLanguage);
+    } finally {
+      startingStageRef.current = false;
+    }
   };
+
+  // 結算失敗後離開會丟掉這一輪的獎勵：先問過再走
+  const [isQuitConfirmOpen, setIsQuitConfirmOpen] = useState(false);
+  const handleQuit = () => {
+    if (canRetrySettlement) setIsQuitConfirmOpen(true);
+    else quitQuiz();
+  };
+  const isPlaying = gameView === "quiz" || gameView === "boss";
+  const needsQuitConfirm = canRetrySettlement && isPlaying;
+  // 重試成功或這一輪已結束：把確認框的狀態一併收掉，免得下次結算失敗時自己跳出來
+  if (isQuitConfirmOpen && !needsQuitConfirm) setIsQuitConfirmOpen(false);
+  // 每日獎勵只在主畫面／關卡地圖出現；答題中跳出來會擋住題目，倒數卻還在跑
+  const canOfferDailyBonus = gameView === "home" || gameView === "map";
 
   // 載入中
   if (isLoading && !progress) {
@@ -165,11 +212,43 @@ export function WordAdventure() {
         <RewardModal reward={pendingReward} onClaim={claimReward} />
       )}
 
+      {vocabularyReady && vocabularyError && !isPlaying ? (
+        <div
+          className="mx-auto mb-4 flex max-w-3xl items-center justify-between gap-3 rounded-[10px] border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning"
+          role="alert"
+        >
+          <span>
+            <T k="adventure.vocabularyFailed" />
+          </span>
+          <button
+            type="button"
+            onClick={() => setVocabularyAttempt((attempt) => attempt + 1)}
+            className="btn btn-ghost btn-sm min-h-11 shrink-0"
+          >
+            <T k="adventure.vocabularyRetry" />
+          </button>
+        </div>
+      ) : null}
+
+      <ConfirmModal
+        isOpen={isQuitConfirmOpen && needsQuitConfirm}
+        title={<T k="adventure.quitUnsaved.title" />}
+        message={<T k="adventure.quitUnsaved.message" />}
+        confirmText={<T k="adventure.quitUnsaved.confirm" />}
+        cancelText={<T k="adventure.quitUnsaved.cancel" />}
+        onCancel={() => setIsQuitConfirmOpen(false)}
+        onConfirm={() => {
+          setIsQuitConfirmOpen(false);
+          quitQuiz();
+        }}
+      />
+
       {/* 每日獎勵彈窗 */}
-      {pendingDailyBonus && (
+      {pendingDailyBonus && canOfferDailyBonus && (
         <DailyBonusModal
           bonus={pendingDailyBonus}
           onClaim={claimDailyBonus}
+          onDismiss={dismissDailyBonus}
           isClaiming={isClaimingDailyBonus}
           error={dailyBonusError}
         />
@@ -192,6 +271,7 @@ export function WordAdventure() {
           isStageCompleted={isStageCompleted}
           isStagePlayable={isStagePlayable}
           coinMultiplier={coinMultiplierForDefLanguage(defLanguage)}
+          isBusy={!vocabularyReady || isLoading}
           onSelectStage={handleSelectStage}
           onBack={goHome}
         />
@@ -205,7 +285,7 @@ export function WordAdventure() {
           onSubmitAnswer={submitAnswer}
           onAdvanceQuestion={advanceQuestion}
           onTickTimer={tickTimer}
-          onQuit={quitQuiz}
+          onQuit={handleQuit}
           isSettling={isSettling}
         />
       )}
@@ -219,7 +299,7 @@ export function WordAdventure() {
           onSubmitAnswer={submitAnswer}
           onAdvanceQuestion={advanceQuestion}
           onTickTimer={tickTimer}
-          onQuit={quitQuiz}
+          onQuit={handleQuit}
           isSettling={isSettling}
         />
       )}

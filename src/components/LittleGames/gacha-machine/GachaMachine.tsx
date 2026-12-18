@@ -34,7 +34,7 @@ import {
   GACHA_DRAW_COST,
   applyGachaAttempt,
   canTransitionGachaPhase,
-  pickGachaOutcome,
+  pickGachaPull,
   transitionGachaPhase,
 } from "./gachaLogic";
 import {
@@ -212,6 +212,33 @@ function getStatusMessage(
     case "revealed":
       return "gacha.status.revealed";
   }
+}
+
+/**
+ * A result recomputed against another tab's guarded baseline must still show
+ * the refund the pull transaction actually paid, not a locally derived one.
+ */
+function withCommittedRefund(
+  attempt: AppliedGachaAttempt,
+  committedResult: GachaDrawResult,
+): AppliedGachaAttempt {
+  if (attempt.result.kind !== "character") return attempt;
+  const { kind, characterId, isNew, ownedCount, totalDraws } = attempt.result;
+  const refundedCoins =
+    committedResult.kind === "character"
+      ? committedResult.refundedCoins
+      : undefined;
+  return {
+    ...attempt,
+    result: {
+      kind,
+      characterId,
+      isNew,
+      ownedCount,
+      totalDraws,
+      ...(refundedCoins ? { refundedCoins } : {}),
+    },
+  };
 }
 
 export default function GachaMachine(props: GachaMachineProps) {
@@ -467,6 +494,17 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
         !pendingRecord.committedAttempt
       ) {
         return false;
+      }
+
+      // This effect also re-runs on a connectivity flip. A capsule the player
+      // already opened must stay open instead of snapping back to the tray.
+      if (
+        phaseRef.current === "revealed" &&
+        (pendingRevealRecordRef.current?.guardToken ===
+          pendingRecord.guardToken ||
+          ownRevealGuardRef.current?.token === pendingRecord.guardToken)
+      ) {
+        return true;
       }
 
       ownRevealGuardRef.current = guard;
@@ -751,14 +789,17 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
         externalGuards,
       );
       const ownVisibleAttempt = guardedBaseline
-        ? applyGachaAttempt(
-            guardedBaseline,
-            pending.result.kind === "miss"
-              ? { kind: "miss" }
-              : {
-                  kind: "character",
-                  characterId: pending.result.characterId,
-                },
+        ? withCommittedRefund(
+            applyGachaAttempt(
+              guardedBaseline,
+              pending.result.kind === "miss"
+                ? { kind: "miss" }
+                : {
+                    kind: "character",
+                    characterId: pending.result.characterId,
+                  },
+            ),
+            pending.result,
           )
         : pending;
       const retainCommittedSave = isGachaSaveGuarded(
@@ -1132,7 +1173,9 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
     }
 
     const uid = user.uid;
-    const outcome = pickGachaOutcome(Math.random, missRatePercent / 100);
+    // A miss carries its pity fallback; the transaction decides whether the
+    // stored empty streak turns it into that character.
+    const outcome = pickGachaPull(Math.random, missRatePercent / 100);
     const expectedResetVersion = saveRef.current.resetVersion;
     const attemptToken = ++drawAttemptTokenRef.current;
     drawInFlightRef.current = true;
@@ -1292,6 +1335,36 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
             ? "gacha.error.drawFailed"
             : "gacha.error.drawOffline",
         );
+        if (navigator.onLine) {
+          // The transaction may have committed even though its reply was
+          // lost. Re-read the server so a paid capsule and the real balance
+          // surface instead of an idle machine showing the old tokens.
+          refreshCoinBalance(uid);
+          try {
+            const cloudState = await loadGachaMachineState(uid);
+            if (
+              activeUidRef.current !== uid ||
+              drawAttemptTokenRef.current !== attemptToken
+            ) {
+              return;
+            }
+            // Keep a newer save another tab published during this attempt.
+            const bufferedBeforeReload = bufferedSaveRef.current;
+            applyIncomingMachineState(cloudState);
+            if (bufferedBeforeReload && !cloudState.pendingReveal) {
+              applyIncomingSave(bufferedBeforeReload);
+            }
+            setSyncStatus("cloud");
+            if (cloudState.pendingReveal?.attemptId === drawGuard.token) {
+              setActionError(null);
+            }
+          } catch (syncFailure) {
+            logger.error(
+              "Failed to reload gacha after an unconfirmed draw",
+              syncFailure,
+            );
+          }
+        }
       }
     } finally {
       if (
@@ -1331,6 +1404,15 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
         setCloudPendingReveal(null);
         clearOwnRevealGuard();
         applyBufferedSave();
+        // The dialog may have been closed back to the tray before this
+        // acknowledge landed. Nothing is left to open, so free the machine.
+        if (phaseRef.current === "capsuleReady") {
+          phaseRef.current = "idle";
+          setPhase("idle");
+          setActionNotice((notice) =>
+            notice === "gacha.notice.reopen" ? null : notice,
+          );
+        }
       }
       setActionError(null);
     } catch (error) {
@@ -1389,6 +1471,9 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
     setDrawResult(null);
   };
 
+  // Resetting would throw away a capsule that was already paid for.
+  const hasUnopenedCapsule = hasPendingCapsule || cloudPendingReveal !== null;
+
   const handleRetrySync = () => {
     if (!user?.uid || !isOnline) return;
     refreshCoinBalance(user.uid);
@@ -1410,7 +1495,14 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
   };
 
   const handleRequestCollectionReset = () => {
-    if (!user?.uid || !isOnline || syncStatus !== "cloud") return;
+    if (
+      !user?.uid ||
+      !isOnline ||
+      syncStatus !== "cloud" ||
+      hasUnopenedCapsule
+    ) {
+      return;
+    }
     resetSubmissionStartedRef.current = false;
     setResetError(null);
     setIsResetConfirmOpen(true);
@@ -1421,7 +1513,8 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
       !user?.uid ||
       !isOnline ||
       syncStatus !== "cloud" ||
-      isResettingCollection
+      isResettingCollection ||
+      hasUnopenedCapsule
     ) {
       return;
     }
@@ -1453,6 +1546,27 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
       window.requestAnimationFrame(() => collectionTabRef.current?.focus());
     } catch (error) {
       logger.error("Failed to reset gacha collection", error);
+      if (isGachaPendingRevealConflictError(error)) {
+        // A paid capsule is still unopened (possibly on another device); the
+        // collection was left untouched. Bring the capsule here to be opened.
+        if (activeUidRef.current !== uid) return;
+        resetSubmissionStartedRef.current = false;
+        setIsResetConfirmOpen(false);
+        setResetError(null);
+        setActionError("gacha.error.resetPendingCapsule");
+        try {
+          const cloudState = await loadGachaMachineState(uid);
+          if (activeUidRef.current !== uid) return;
+          applyIncomingMachineState(cloudState);
+          setSyncStatus("cloud");
+        } catch (syncFailure) {
+          logger.error(
+            "Failed to load the unopened gacha capsule after a refused reset",
+            syncFailure,
+          );
+        }
+        return;
+      }
       setResetError(
         navigator.onLine
           ? "gacha.error.resetFailed"
@@ -1472,7 +1586,8 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
   const canResetCollection =
     isOnline &&
     syncStatus === "cloud" &&
-    !isResettingCollection;
+    !isResettingCollection &&
+    !hasUnopenedCapsule;
   const hasEnoughCoins =
     coinBalance !== null && coinBalance >= GACHA_DRAW_COST;
   const hitRatePercent = 100 - missRatePercent;
@@ -1702,6 +1817,12 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
                 <T k={actionNotice} params={messageParams} />
               </div>
             ) : null}
+            {actionError ? (
+              <div className="mx-auto mb-4 flex max-w-6xl items-start gap-2 rounded-[12px] border border-error/25 bg-error/10 px-4 py-3 text-sm text-error" role="alert">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                <T k={actionError} params={messageParams} />
+              </div>
+            ) : null}
             {syncError ? (
               <div className="mx-auto mb-4 flex max-w-6xl flex-col gap-3 rounded-[12px] border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-200" role="alert">
                 <span className="flex items-start gap-2">
@@ -1742,6 +1863,7 @@ function GachaMachineSession({ onExit, auth }: GachaMachineSessionProps) {
                 syncLabel={syncLabel}
                 hasPendingCapsule={hasPendingCapsule}
                 canResetCollection={canResetCollection}
+                resetBlockedByCapsule={hasUnopenedCapsule}
                 showAllEntries={showAllGachaEntries}
                 onOpenPendingCapsule={() => setView("machine")}
                 onRequestReset={handleRequestCollectionReset}

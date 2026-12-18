@@ -99,9 +99,13 @@ function makeEnemy(kind: EnemyKind, overrides: Partial<LiveEnemy> = {}): LiveEne
     remaining: 500,
     x: 200,
     y: 150,
+    slows: [],
     slowMs: 0,
     slowFactor: 0,
     stunMs: 0,
+    stunImmuneMs: 0,
+    noReward: false,
+    summonBounty: 0,
     dotDps: 0,
     dotMs: 0,
     dotColor: "#7ac77a",
@@ -158,6 +162,132 @@ describe("renderBattle", () => {
     };
 
     expect(() => renderBattle(ctx, state, LEVEL, emptyView())).not.toThrow();
+  });
+
+  /**
+   * prefers-reduced-motion：受擊閃白與大範圍的擴散閃光不畫。
+   * 彩帶與按鈕的跳動本來就有顧到，畫布裡的這些以前沒有。
+   */
+  describe("reduced motion", () => {
+    function fillStylesUsed(
+      view: ReturnType<typeof emptyView> & { reducedMotion?: boolean },
+      state: BattleState,
+    ) {
+      const ctx = createRecordingContext();
+      const fills: string[] = [];
+      const fill = ctx.fill as unknown as (...args: unknown[]) => void;
+      ctx.fill = ((...args: unknown[]) => {
+        fills.push(String(ctx.fillStyle));
+        fill(...args);
+      }) as typeof ctx.fill;
+      renderBattle(ctx, state, LEVEL, view);
+      return { fills, ctx };
+    }
+
+    it("skips the white hit flash", () => {
+      const state: BattleState = {
+        ...createBattle(LEVEL, 1),
+        enemies: [makeEnemy("gumdrop", { flashMs: 60 })],
+      };
+
+      const normal = fillStylesUsed(emptyView(), state);
+      const reduced = fillStylesUsed(
+        { ...emptyView(), reducedMotion: true },
+        state,
+      );
+
+      // 白色也用在別的地方（眼睛的反光等），所以比的是「少了閃白那一筆」。
+      const whites = (fills: string[]) =>
+        fills.filter((style) => style === "#ffffff").length;
+      expect(whites(reduced.fills)).toBe(whites(normal.fills) - 1);
+      expect(reduced.fills).toHaveLength(normal.fills.length - 1);
+    });
+
+    it("does not flood the screen with a big expanding flash", () => {
+      const flash = "#abcdef";
+      const state: BattleState = {
+        ...createBattle(LEVEL, 1),
+        effects: [
+          {
+            uid: 1,
+            kind: "splash",
+            x: 640,
+            y: 360,
+            radius: 400,
+            ageMs: 150,
+            lifeMs: 300,
+            color: flash,
+          },
+        ],
+      };
+
+      const normal = fillStylesUsed(emptyView(), state);
+      const reduced = fillStylesUsed(
+        { ...emptyView(), reducedMotion: true },
+        state,
+      );
+
+      expect(normal.fills).toContain(flash);
+      // 大範圍的實心閃光不畫，改成一圈不會動的細線，還是看得出「這裡放了招」。
+      expect(reduced.fills).not.toContain(flash);
+      expect(reduced.ctx.arcArgs.some((args) => args[2] === 400)).toBe(true);
+    });
+
+    it("keeps rings at a fixed size instead of sweeping them outwards", () => {
+      const ring = (ageMs: number) => {
+        const state: BattleState = {
+          ...createBattle(LEVEL, 1),
+          effects: [
+            {
+              uid: 1,
+              kind: "heal",
+              x: 640,
+              y: 360,
+              radius: 734,
+              ageMs,
+              lifeMs: 400,
+              color: "#ff6f9f",
+            },
+          ],
+        };
+        const { ctx } = fillStylesUsed(
+          { ...emptyView(), reducedMotion: true },
+          state,
+        );
+        return ctx.arcArgs.filter(
+          (args) => args[0] === 640 && args[1] === 360,
+        );
+      };
+
+      // 隊伍大絕招的光環原本會從畫面中心掃到角落。
+      expect(ring(50)).toEqual(ring(300));
+    });
+
+    it("still draws small local effects", () => {
+      const pop = "#123456";
+      const state: BattleState = {
+        ...createBattle(LEVEL, 1),
+        effects: [
+          {
+            uid: 1,
+            kind: "splash",
+            x: 300,
+            y: 300,
+            radius: 40,
+            ageMs: 100,
+            lifeMs: 300,
+            color: pop,
+          },
+        ],
+      };
+
+      const reduced = fillStylesUsed(
+        { ...emptyView(), reducedMotion: true },
+        state,
+      );
+
+      expect(reduced.fills).toContain(pop);
+    });
   });
 
   it("draws towers, projectiles and effects after a live battle step", () => {

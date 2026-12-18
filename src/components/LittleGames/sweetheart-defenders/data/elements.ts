@@ -193,3 +193,15 @@ export const ARCHETYPE_BASE: Record<
 /** 減速與暈眩的持續時間。 */
 export const SLOW_DURATION_MS = 1200;
 export const STUN_DURATION_MS = 1000;
+
+/**
+ * Boss 的抗暈。
+ *
+ * Boss 身上的暈眩只剩原本的一半時間；醒來之後有一段免疫期，期間任何暈眩都
+ * 無效，還在暈的時候也不能再疊、再延長。沒有這條的話，鋪滿催眠塔可以把 Boss
+ * 永遠定在原地——馬卡龍女王的護盾補得比催眠塔的輸出快，那一波就永遠打不完。
+ *
+ * 以「全體睡著」絕招來算：暈 1.25 秒、免疫 4 秒，Boss 最多有 24% 的時間站著。
+ */
+export const BOSS_STUN_DURATION_RATIO = 0.5;
+export const BOSS_STUN_IMMUNITY_MS = 4000;

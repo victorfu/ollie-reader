@@ -107,6 +107,9 @@ vi.mock("./GachaRevealDialog", () => ({
         data-owned-count={
           result?.kind === "character" ? result.ownedCount : undefined
         }
+        data-refunded-coins={
+          result?.kind === "character" ? result.refundedCoins : undefined
+        }
         onClick={onClose}
       >
         {result?.kind}
@@ -328,7 +331,7 @@ describe("GachaMachine page states", () => {
 
     expect(storageMocks.recordGachaAttempt).toHaveBeenCalledWith(
       "player-1",
-      { kind: "miss" },
+      { kind: "miss", pityCharacterId: "chococat" },
       0,
       expect.any(String),
     );
@@ -2979,4 +2982,399 @@ it("refreshes coins once for a new cross-tab receipt and blocks draws until it s
   await act(async () => finishRefresh(0));
   expect(container.querySelector('[aria-label="代幣餘額 0"]')).toBeTruthy();
   expect(buttonWithText("投入 50 代幣").disabled).toBe(true);
+});
+
+describe("GachaMachine reveal resilience", () => {
+  const MISS_ATTEMPT: CommittedGachaAttempt = {
+    coinsAfter: 450,
+    save: {
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 1,
+      ownedCounts: {},
+    },
+    result: { kind: "miss", totalDraws: 1 },
+  };
+
+  function capsuleButton(): HTMLButtonElement | null {
+    return container.querySelector<HTMLButtonElement>(
+      'button[aria-label="膠囊已經出來，點擊開獎"]',
+    );
+  }
+
+  async function turnHandle(): Promise<void> {
+    act(() => buttonWithText("投入 50 代幣").click());
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="轉動扭蛋機把手"]')
+        ?.click();
+      await Promise.resolve();
+    });
+  }
+
+  async function goOffline(): Promise<void> {
+    await act(async () => {
+      setOnline(false);
+      window.dispatchEvent(new Event("offline"));
+      await Promise.resolve();
+    });
+  }
+
+  async function goOnline(): Promise<void> {
+    await act(async () => {
+      setOnline(true);
+      window.dispatchEvent(new Event("online"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  it("keeps the opened capsule on screen when the connection drops mid-acknowledge", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    storageMocks.recordGachaAttempt.mockResolvedValue(MISS_ATTEMPT);
+    storageMocks.acknowledgeGachaPendingReveal.mockReturnValue(
+      new Promise<boolean>(() => undefined),
+    );
+    await renderAt("/games/gacha");
+    await turnHandle();
+    act(() => capsuleButton()?.click());
+    await flushRevealAcknowledgement();
+    expect(storageMocks.acknowledgeGachaPendingReveal).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="reveal-dialog"]')).not.toBeNull();
+
+    await goOffline();
+
+    expect(container.querySelector('[data-testid="reveal-dialog"]')).not.toBeNull();
+    expect(capsuleButton()).toBeNull();
+    randomSpy.mockRestore();
+  });
+
+  it("returns to a playable machine when the acknowledge lands after a connection blip", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    storageMocks.recordGachaAttempt.mockResolvedValue(MISS_ATTEMPT);
+    let finishAck!: (acknowledged: boolean) => void;
+    storageMocks.acknowledgeGachaPendingReveal.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        finishAck = resolve;
+      }),
+    );
+    storageMocks.loadPlayerCoins.mockResolvedValue(450);
+    await renderAt("/games/gacha");
+    await turnHandle();
+    act(() => capsuleButton()?.click());
+    await flushRevealAcknowledgement();
+
+    await goOffline();
+    await act(async () => {
+      finishAck(true);
+      await Promise.resolve();
+    });
+    storageMocks.loadGachaCloud.mockResolvedValue(MISS_ATTEMPT.save);
+    await goOnline();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="reveal-dialog"]')
+        ?.click();
+    });
+
+    expect(capsuleButton()).toBeNull();
+    expect(buttonWithText("投入 50 代幣").disabled).toBe(false);
+    randomSpy.mockRestore();
+  });
+
+  it("does not strand the machine when the dialog closes before the acknowledge starts", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    storageMocks.recordGachaAttempt.mockResolvedValue(MISS_ATTEMPT);
+    storageMocks.loadPlayerCoins.mockResolvedValue(450);
+    await renderAt("/games/gacha");
+    await turnHandle();
+    act(() => capsuleButton()?.click());
+    // Closed within the same tick, before the deferred acknowledge is sent.
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="reveal-dialog"]')
+        ?.click();
+    });
+    await flushRevealAcknowledgement();
+
+    expect(storageMocks.acknowledgeGachaPendingReveal).toHaveBeenCalledTimes(1);
+    expect(capsuleButton()).toBeNull();
+    expect(buttonWithText("投入 50 代幣").disabled).toBe(false);
+    randomSpy.mockRestore();
+  });
+});
+
+describe("GachaMachine ambiguous pull failure", () => {
+  async function turnHandle(): Promise<void> {
+    act(() => buttonWithText("投入 50 代幣").click());
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="轉動扭蛋機把手"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  it("surfaces the capsule and balance of a pull that committed but lost its reply", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    const committed: CommittedGachaAttempt = {
+      coinsAfter: 450,
+      save: {
+        schemaVersion: 1,
+        resetVersion: 0,
+        totalDraws: 1,
+        ownedCounts: {},
+      },
+      result: { kind: "miss", totalDraws: 1 },
+    };
+    storageMocks.recordGachaAttempt.mockRejectedValue(new Error("deadline"));
+    await renderAt("/games/gacha");
+    storageMocks.loadGachaMachineState.mockImplementation(async () => ({
+      save: committed.save,
+      pendingReveal: cloudPendingReveal(
+        storageMocks.recordGachaAttempt.mock.calls[0][3] as string,
+        committed,
+      ),
+    }));
+    storageMocks.loadPlayerCoins.mockResolvedValue(450);
+
+    await turnHandle();
+
+    expect(
+      container.querySelector('button[aria-label="膠囊已經出來，點擊開獎"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="代幣餘額 450"]')).toBeTruthy();
+    expect(container.textContent).not.toContain("沒有扣除");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    randomSpy.mockRestore();
+  });
+
+  it("keeps the failure message and refreshes the balance when nothing was committed", async () => {
+    storageMocks.recordGachaAttempt.mockRejectedValue(new Error("deadline"));
+    await renderAt("/games/gacha");
+    const loadsBefore = storageMocks.loadGachaMachineState.mock.calls.length;
+    const coinLoadsBefore = storageMocks.loadPlayerCoins.mock.calls.length;
+
+    await turnHandle();
+
+    expect(storageMocks.loadGachaMachineState.mock.calls.length).toBe(
+      loadsBefore + 1,
+    );
+    expect(storageMocks.loadPlayerCoins.mock.calls.length).toBeGreaterThan(
+      coinLoadsBefore,
+    );
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(
+      container.querySelector('button[aria-label="膠囊已經出來，點擊開獎"]'),
+    ).toBeNull();
+    expect(buttonWithText("投入 50 代幣").disabled).toBe(false);
+  });
+});
+
+describe("GachaMachine reset with an unopened capsule", () => {
+  const MISS_ATTEMPT: CommittedGachaAttempt = {
+    coinsAfter: 450,
+    save: {
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 1,
+      ownedCounts: {},
+    },
+    result: { kind: "miss", totalDraws: 1 },
+  };
+
+  it("blocks clearing the collection until the paid capsule is opened", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    storageMocks.recordGachaAttempt.mockResolvedValue(MISS_ATTEMPT);
+    await renderAt("/games/gacha");
+    act(() => buttonWithText("投入 50 代幣").click());
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="轉動扭蛋機把手"]')
+        ?.click();
+      await Promise.resolve();
+    });
+
+    act(() => buttonWithText("圖鑑").click());
+
+    expect(buttonWithText("清空圖鑑").disabled).toBe(true);
+    expect(container.textContent).toContain("先打開它才能清空圖鑑");
+    act(() => buttonWithText("清空圖鑑").click());
+    expect(container.querySelector("dialog[open]")).toBeNull();
+    randomSpy.mockRestore();
+  });
+
+  it("allows clearing again without the hint when no capsule is waiting", async () => {
+    await renderAt("/games/gacha?view=collection");
+
+    expect(buttonWithText("清空圖鑑").disabled).toBe(false);
+    expect(container.textContent).not.toContain("先打開它才能清空圖鑑");
+  });
+
+  it("shows why the reset was refused when another device holds an unopened capsule", async () => {
+    storageMocks.resetGachaCollection.mockRejectedValue({
+      code: "GACHA_PENDING_REVEAL_CONFLICT",
+      attemptId: "other-device-attempt",
+    });
+    storageMocks.isGachaPendingRevealConflictError.mockReturnValue(true);
+    await renderAt("/games/gacha?view=collection");
+    storageMocks.loadGachaMachineState.mockResolvedValue({
+      save: MISS_ATTEMPT.save,
+      pendingReveal: cloudPendingReveal("other-device-attempt", MISS_ATTEMPT),
+    });
+
+    act(() => buttonWithText("清空圖鑑").click());
+    const dialog = container.querySelector<HTMLDialogElement>("dialog[open]");
+    const confirmButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "清空圖鑑",
+    );
+    await act(async () => {
+      confirmButton?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector("dialog[open]")).toBeNull();
+    // The refusal is an action error, shown in the collection view too.
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "圖鑑沒有清空",
+    );
+    expect(container.textContent).toContain("還有一顆待開啟膠囊");
+    expect(buttonWithText("清空圖鑑").disabled).toBe(true);
+  });
+});
+
+describe("GachaMachine pity and duplicate refund", () => {
+  async function turnHandle(): Promise<void> {
+    act(() => buttonWithText("投入 50 代幣").click());
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="轉動扭蛋機把手"]')
+        ?.click();
+      await Promise.resolve();
+    });
+  }
+
+  it("sends a pity fallback with a missed pull", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    storageMocks.recordGachaAttempt.mockRejectedValue(new Error("stop here"));
+    await renderAt("/games/gacha");
+
+    await turnHandle();
+
+    expect(storageMocks.recordGachaAttempt).toHaveBeenCalledWith(
+      "player-1",
+      { kind: "miss", pityCharacterId: "keroppi" },
+      0,
+      expect.any(String),
+    );
+    randomSpy.mockRestore();
+  });
+
+  it("sends no fallback when the parent set the empty rate to 100%", async () => {
+    localStorage.setItem(GACHA_MISS_RATE_STORAGE_KEY, "100");
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    storageMocks.recordGachaAttempt.mockRejectedValue(new Error("stop here"));
+    await renderAt("/games/gacha");
+
+    await turnHandle();
+
+    expect(storageMocks.recordGachaAttempt).toHaveBeenCalledWith(
+      "player-1",
+      { kind: "miss" },
+      0,
+      expect.any(String),
+    );
+    randomSpy.mockRestore();
+  });
+
+  it("reveals the guaranteed character a missed pull was upgraded to", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    storageMocks.recordGachaAttempt.mockResolvedValue({
+      coinsAfter: 450,
+      save: {
+        schemaVersion: 1,
+        resetVersion: 0,
+        totalDraws: 1,
+        ownedCounts: { keroppi: 1 },
+      },
+      result: {
+        kind: "character",
+        characterId: "keroppi",
+        isNew: true,
+        ownedCount: 1,
+        totalDraws: 1,
+      },
+    });
+    await renderAt("/games/gacha");
+    await turnHandle();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="膠囊已經出來，點擊開獎"]')
+        ?.click();
+    });
+
+    const dialog = container.querySelector('[data-testid="reveal-dialog"]');
+    expect(dialog?.textContent).toBe("character");
+    expect(dialog?.getAttribute("data-is-new")).toBe("true");
+    // The upgraded result must also survive a reload through the local record.
+    expect(
+      JSON.parse(
+        sessionStorage.getItem(
+          "ollie-gacha-machine-pending-reveal-v1:player-1",
+        ) ?? "null",
+      ),
+    ).toMatchObject({
+      status: "committed",
+      committedAttempt: { result: { characterId: "keroppi" } },
+    });
+    randomSpy.mockRestore();
+  });
+
+  it("shows the duplicate refund and the refunded balance", async () => {
+    const owned: GachaSaveV1 = {
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 1,
+      ownedCounts: { "hello-kitty": 1 },
+    };
+    storageMocks.readGachaCache.mockReturnValue(owned);
+    storageMocks.loadGachaCloud.mockResolvedValue(owned);
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    storageMocks.recordGachaAttempt.mockResolvedValue({
+      coinsAfter: 470,
+      save: { ...owned, totalDraws: 2, ownedCounts: { "hello-kitty": 2 } },
+      result: {
+        kind: "character",
+        characterId: "hello-kitty",
+        isNew: false,
+        ownedCount: 2,
+        totalDraws: 2,
+        refundedCoins: 20,
+      },
+    });
+    await renderAt("/games/gacha");
+    await turnHandle();
+
+    expect(container.querySelector('[aria-label="代幣餘額 470"]')).toBeTruthy();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="膠囊已經出來，點擊開獎"]')
+        ?.click();
+    });
+
+    expect(
+      container
+        .querySelector('[data-testid="reveal-dialog"]')
+        ?.getAttribute("data-refunded-coins"),
+    ).toBe("20");
+    randomSpy.mockRestore();
+  });
 });

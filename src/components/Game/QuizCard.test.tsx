@@ -77,6 +77,18 @@ describe("QuizCard new question kinds", () => {
     expect(container.textContent).toContain("cat");
   });
 
+  it("celebrates a right answer without confetti for reduced motion", async () => {
+    const confetti = (await import("canvas-confetti")).default;
+    vi.mocked(confetti).mockClear();
+    renderCard(
+      { kind: "typing", word: "apple", hint: "蘋果" },
+      { isAnswered: true, lastAnswerCorrect: true },
+    );
+    expect(confetti).toHaveBeenCalledWith(
+      expect.objectContaining({ disableForReducedMotion: true }),
+    );
+  });
+
   it("typing submits what the player typed", () => {
     const onAnswer = vi.fn();
     renderCard({ kind: "typing", word: "apple", hint: "蘋果" }, { onAnswer });

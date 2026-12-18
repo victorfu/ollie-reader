@@ -7,6 +7,7 @@ import type { AudioControls } from "../useAudioSettings";
 import { BattleScreen } from "./BattleScreen";
 import { celebrateClear } from "../render/celebrate";
 import { playSfx } from "../audio";
+import { stepSimulation } from "../engine/simulation";
 
 vi.mock("../audio", () => ({
   playMusic: vi.fn(),
@@ -114,6 +115,94 @@ describe("BattleScreen result reporting", () => {
       />,
     );
   }
+
+  function renderWithExit(onExit: () => void) {
+    root.render(
+      <BattleScreen
+        level={LEVELS[0]}
+        availableCharacters={[]}
+        audio={AUDIO}
+        coinsEarned={0}
+        isSettling={false}
+        settlementError={null}
+        onExit={onExit}
+        onRetry={vi.fn()}
+        onFinished={vi.fn()}
+      />,
+    );
+  }
+
+  function clickButton(match: (button: HTMLButtonElement) => boolean) {
+    const button = [...container.querySelectorAll("button")].find(match);
+    if (!button) throw new Error("找不到按鈕");
+    act(() => button.click());
+  }
+
+  const clickBack = () =>
+    clickButton((button) => button.getAttribute("aria-label") === "回到選單");
+  const clickText = (text: string) =>
+    clickButton((button) => button.textContent === text);
+
+  /**
+   * 返回鍵就在畫面左上角，小孩很容易誤觸；以前一按整場直接沒了。
+   */
+  describe("leaving a battle in progress", () => {
+    it("asks first instead of throwing the battle away", () => {
+      const onExit = vi.fn();
+      act(() => renderWithExit(onExit));
+
+      clickBack();
+
+      expect(onExit).not.toHaveBeenCalled();
+      expect(container.querySelector('[role="alertdialog"]')).not.toBeNull();
+    });
+
+    it("freezes the simulation while the question is on screen", () => {
+      act(() => renderWithExit(vi.fn()));
+      clickBack();
+
+      act(() => flushFrames(performance.now() + 100));
+      act(() => flushFrames(performance.now() + 200));
+
+      // 怪不能趁小孩在想的時候繼續偷蛋糕。
+      expect(stepSimulation).not.toHaveBeenCalled();
+    });
+
+    it("carries on from where it was when the player stays", () => {
+      const onExit = vi.fn();
+      act(() => renderWithExit(onExit));
+      clickBack();
+
+      clickText("繼續玩");
+      act(() => flushFrames(performance.now() + 100));
+
+      expect(onExit).not.toHaveBeenCalled();
+      expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(stepSimulation).toHaveBeenCalled();
+    });
+
+    it("leaves once the player confirms", () => {
+      const onExit = vi.fn();
+      act(() => renderWithExit(onExit));
+      clickBack();
+
+      clickText("離開");
+
+      expect(onExit).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not ask again once the battle is over", () => {
+      const onExit = vi.fn();
+      act(() => renderWithExit(onExit));
+      // 這個檔案的 stepSimulation 一步就通關。
+      act(() => flushFrames(performance.now() + 100));
+
+      clickBack();
+
+      expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(onExit).toHaveBeenCalledTimes(1);
+    });
+  });
 
   it("uses the latest callback but reports UI, rewards and celebration only once", () => {
     const first = vi.fn();

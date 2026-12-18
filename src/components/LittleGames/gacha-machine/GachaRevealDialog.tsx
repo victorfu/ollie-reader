@@ -107,6 +107,10 @@ export function GachaRevealDialog({
       ? getGachaCharacter(result.characterId)
       : null;
   const isMiss = result?.kind === "miss";
+  const refundedCoins =
+    result?.kind === "character" && !result.isNew
+      ? (result.refundedCoins ?? 0)
+      : 0;
 
   return (
     <dialog
@@ -233,6 +237,14 @@ export function GachaRevealDialog({
                 <T k="gacha.reveal.repeatBody" />
               )}
             </p>
+            {refundedCoins > 0 ? (
+              <p
+                data-testid="gacha-refund"
+                className="mx-auto mt-2 max-w-xs text-sm font-semibold text-amber-700 dark:text-amber-200"
+              >
+                <T k="gacha.reveal.refund" params={{ n: refundedCoins }} />
+              </p>
+            ) : null}
 
             <div className="mt-6 grid grid-cols-2 gap-3">
               <button

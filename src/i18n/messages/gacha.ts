@@ -118,6 +118,7 @@ export const gachaZh = {
   "gacha.error.retrySync": "雲端圖鑑仍然無法連線，請稍後再試。",
   "gacha.error.resetFailed": "無法清空雲端圖鑑，原有收藏完全沒有變更。請再試一次。",
   "gacha.error.resetOffline": "連線已中斷，原有收藏完全沒有變更。重新連線後再試一次。",
+  "gacha.error.resetPendingCapsule": "還有一顆已付款的膠囊沒打開，圖鑑沒有清空。先打開膠囊再試一次。",
 
   // Collection
   "gacha.collection.title": "我的角色圖鑑",
@@ -140,6 +141,7 @@ export const gachaZh = {
   "gacha.collection.manageTitle": "圖鑑管理",
   "gacha.collection.manageBody": "清空會移除全部角色、相遇次數、抽取與空膠囊統計，並同步到其他裝置。這個動作無法復原。",
   "gacha.collection.manageOffline": "離線時只能查看快取，重新連線後才能清空圖鑑。",
+  "gacha.collection.managePendingCapsule": "還有一顆膠囊沒打開，先打開它才能清空圖鑑。",
 
   // Character picture dialog
   "gacha.dialog.closeCharacter": "關閉角色圖片",
@@ -158,6 +160,7 @@ export const gachaZh = {
   "gacha.reveal.emptyBody": "這次沒有遇見角色，但抽取次數已經安全同步。再試一次，下一顆也許就有驚喜！",
   "gacha.reveal.newBody": "恭喜獲得新角色！已經幫你放進雲端圖鑑，可以隨時回來看看。",
   "gacha.reveal.repeatBody": "這位好朋友又來找你了，圖鑑中的相遇次數已經更新。",
+  "gacha.reveal.refund": "已經是好朋友了，退還 {n} 代幣。",
   "gacha.reveal.viewCollection": "查看圖鑑",
   "gacha.reveal.again": "再扭一次",
 
@@ -171,6 +174,7 @@ export const gachaZh = {
   "gacha.companion.contextLostTitle": "3D 畫面中斷了",
   "gacha.companion.contextLostBody": "顯示卡暫時休息了一下，重新載入就好。",
   "gacha.companion.reload": "重新載入",
+  "gacha.companion.retry": "再試一次",
   "gacha.companion.badge": "大耳狗 3D 夥伴",
   "gacha.companion.credit": "模型出處",
   "gacha.companion.creditPrefix": "3D 模型：",
@@ -342,6 +346,7 @@ export const gachaEn: Record<keyof typeof gachaZh, string> = {
   "gacha.error.retrySync": "Still can’t reach your collection. Please try again later.",
   "gacha.error.resetFailed": "Couldn’t clear your collection, and nothing was changed. Please try again.",
   "gacha.error.resetOffline": "You lost your connection, and your collection wasn’t changed. Try again once you’re back online.",
+  "gacha.error.resetPendingCapsule": "A paid capsule is still waiting, so your collection wasn’t cleared. Open the capsule first, then try again.",
 
   // Collection
   "gacha.collection.title": "My Character Collection",
@@ -364,6 +369,7 @@ export const gachaEn: Record<keyof typeof gachaZh, string> = {
   "gacha.collection.manageTitle": "Manage collection",
   "gacha.collection.manageBody": "Clearing removes every character, meet count, and spin and empty-capsule stats, and syncs the change to your other devices. This can’t be undone.",
   "gacha.collection.manageOffline": "While you’re offline you can only view your saved copy. Go online to clear the collection.",
+  "gacha.collection.managePendingCapsule": "Open your waiting capsule first, then you can clear the collection.",
 
   // Character picture dialog
   "gacha.dialog.closeCharacter": "Close character picture",
@@ -382,6 +388,7 @@ export const gachaEn: Record<keyof typeof gachaZh, string> = {
   "gacha.reveal.emptyBody": "No character this time, but your spin was saved. Try again, the next one might be a surprise!",
   "gacha.reveal.newBody": "You got a new character! It’s in your collection now, so come back and see it anytime.",
   "gacha.reveal.repeatBody": "This friend came to see you again! Your meet count has been updated.",
+  "gacha.reveal.refund": "Already a friend — {n} tokens back.",
   "gacha.reveal.viewCollection": "View collection",
   "gacha.reveal.again": "Spin again",
 
@@ -395,6 +402,7 @@ export const gachaEn: Record<keyof typeof gachaZh, string> = {
   "gacha.companion.contextLostTitle": "The 3D scene stopped",
   "gacha.companion.contextLostBody": "The graphics card took a little break. Just reload!",
   "gacha.companion.reload": "Reload",
+  "gacha.companion.retry": "Try again",
   "gacha.companion.badge": "Cinnamoroll 3D Buddy",
   "gacha.companion.credit": "Model credits",
   "gacha.companion.creditPrefix": "3D model: ",

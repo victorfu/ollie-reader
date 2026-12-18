@@ -1,4 +1,4 @@
-import { normalizeGachaSave } from "./gachaLogic";
+import { normalizeGachaSave, parseGachaRefundedCoins } from "./gachaLogic";
 import {
   isGachaCharacterId,
   type CommittedGachaAttempt,
@@ -43,7 +43,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseOutcome(value: unknown): GachaOutcome | null {
   if (!isRecord(value)) return null;
-  if (value.kind === "miss") return { kind: "miss" };
+  if (value.kind === "miss") {
+    return isGachaCharacterId(value.pityCharacterId)
+      ? { kind: "miss", pityCharacterId: value.pityCharacterId }
+      : { kind: "miss" };
+  }
   if (value.kind === "character" && isGachaCharacterId(value.characterId)) {
     return { kind: "character", characterId: value.characterId };
   }
@@ -76,8 +80,7 @@ function parseCommittedAttempt(
     return null;
   }
 
-  if (outcome.kind === "miss") {
-    if (result.kind !== "miss") return null;
+  if (outcome.kind === "miss" && result.kind === "miss") {
     return {
       save,
       result: { kind: "miss", totalDraws: save.totalDraws },
@@ -85,26 +88,35 @@ function parseCommittedAttempt(
     };
   }
 
+  // A missed pull may only come back as a character through the empty-streak
+  // pity, and then only as the fallback recorded before the transaction.
+  const characterId =
+    outcome.kind === "character"
+      ? outcome.characterId
+      : outcome.pityCharacterId;
   if (
+    characterId === undefined ||
     result.kind !== "character" ||
-    result.characterId !== outcome.characterId ||
+    result.characterId !== characterId ||
     typeof result.isNew !== "boolean" ||
     typeof result.ownedCount !== "number" ||
     !Number.isSafeInteger(result.ownedCount) ||
     result.ownedCount <= 0 ||
-    save.ownedCounts[outcome.characterId] !== result.ownedCount
+    save.ownedCounts[characterId] !== result.ownedCount
   ) {
     return null;
   }
 
+  const refundedCoins = parseGachaRefundedCoins(result);
   return {
     save,
     result: {
       kind: "character",
-      characterId: outcome.characterId,
+      characterId,
       isNew: result.isNew,
       ownedCount: result.ownedCount,
       totalDraws: save.totalDraws,
+      ...(refundedCoins > 0 ? { refundedCoins } : {}),
     },
     coinsAfter: value.coinsAfter,
   };

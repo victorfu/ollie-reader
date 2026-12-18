@@ -110,6 +110,8 @@ interface UseAdventureReturn {
   tickTimer: () => void;
   claimReward: () => Promise<void>;
   claimDailyBonus: () => Promise<void>;
+  /** 這次先不領（例如離線領不到）：關掉提示，下次進遊戲再問 */
+  dismissDailyBonus: () => void;
   retrySettlement: () => Promise<void>;
   clearTokenSyncError: () => void;
   quitQuiz: () => void;
@@ -124,7 +126,11 @@ interface PendingSettlement {
   outcome: "victory" | "defeat";
   stageIndex: number;
   maxCombo: number;
+  // 全額（首次通關的金額）。重玩要打幾折由結算 transaction 依存檔決定，
+  // 實際入帳金額以結算結果的 tokensAwarded 為準。
   coinsGained: number;
+  // coinsGained 當中屬於過關代幣的部分（落敗為 0）
+  clearCoins: number;
   defLanguage: DefLanguage;
   expectedResetVersion: number;
 }
@@ -568,10 +574,12 @@ export function useAdventure(): UseAdventureReturn {
                 expGained: stage.rewardExp,
                 maxCombo: request.maxCombo,
                 bossDefeated: stage.isBoss,
+                clearTokens: request.clearCoins,
               }
             : {
                 settlementId: request.settlementId,
                 outcome: "defeat",
+                stageIndex: request.stageIndex,
               },
           request.coinsGained,
           request.expectedResetVersion,
@@ -614,7 +622,9 @@ export function useAdventure(): UseAdventureReturn {
             expGained: stage.rewardExp,
             newLevel: result.didLevelUp ? result.progress.level : undefined,
             isNewHighScore: result.isNewHighScore,
-            coinsGained: request.coinsGained,
+            // 顯示實際入帳的金額（重玩會比全額少），不是送出的請求金額
+            coinsGained: result.tokensAwarded,
+            isReplay: result.isReplay,
             defLanguage: request.defLanguage,
             isBossVictory: stage.isBoss,
           });
@@ -719,6 +729,13 @@ export function useAdventure(): UseAdventureReturn {
 
       quizEndedRef.current = true;
       const defLanguage = activeDefLanguageRef.current;
+      const clearCoins = isVictory
+        ? coinsForStageClear(
+            stage.rewardCoins,
+            stage.isBoss,
+            coinMultiplierForDefLanguage(defLanguage),
+          )
+        : 0;
       const request: PendingSettlement = {
         settlementId: globalThis.crypto.randomUUID(),
         uid,
@@ -727,15 +744,8 @@ export function useAdventure(): UseAdventureReturn {
         outcome: isVictory ? "victory" : "defeat",
         stageIndex,
         maxCombo,
-        coinsGained:
-          coinsEarnedRef.current +
-          (isVictory
-            ? coinsForStageClear(
-                stage.rewardCoins,
-                stage.isBoss,
-                coinMultiplierForDefLanguage(defLanguage),
-              )
-            : 0),
+        coinsGained: coinsEarnedRef.current + clearCoins,
+        clearCoins,
         defLanguage,
         expectedResetVersion: runResetVersionRef.current,
       };
@@ -1039,6 +1049,12 @@ export function useAdventure(): UseAdventureReturn {
     }
   }, [ownsAccount, pendingDailyBonus, user?.uid]);
 
+  // 不領、不寫入：lastDailyClaimDate 沒動，下次 initializeGame 預覽仍會是可領
+  const dismissDailyBonus = useCallback(() => {
+    setPendingDailyBonus(null);
+    setDailyBonusError(null);
+  }, []);
+
   const clearTokenSyncError = useCallback(() => {
     setTokenSyncError(null);
   }, []);
@@ -1093,6 +1109,7 @@ export function useAdventure(): UseAdventureReturn {
     tickTimer,
     claimReward,
     claimDailyBonus,
+    dismissDailyBonus,
     retrySettlement,
     clearTokenSyncError,
     quitQuiz,

@@ -45,6 +45,8 @@ export type Enemy = {
   isCharging?: boolean; // 是否正在衝刺
   chargeTimer?: number; // 衝刺/暫停計時器
   pauseTimer?: number; // spiked 暫停計時器
+  // 巡邏邊界（世界座標）：碰到邊界就折返，用來把敵人留在自己的區段
+  patrol?: { minX: number; maxX: number };
 };
 export type Coin = { x: number; y: number; r: number; taken: boolean };
 export type Flag = { x: number; y: number; h: number };
@@ -100,6 +102,8 @@ export type Level = {
   tutorial?: boolean; // 教學關：不扣生命、旗子改為完成教學
   triggers?: TutorialTrigger[];
   gates?: TutorialGate[];
+  // 檢查點的 x（世界座標，立在實心地面上）；失去生命後從最後抵達的檢查點重生
+  checkpoints?: number[];
 };
 export type MushroomProgress = {
   version: 1;

@@ -59,6 +59,7 @@ export const defendersZh = {
   "defenders.character.fromGacha": "扭蛋抽到的",
   "defenders.character.move": "招式",
   "defenders.character.trait": "特性",
+  "defenders.character.ultimate": "絕招",
   "defenders.character.lockedHint": "去「人氣角色扭蛋機」抽抽看，抽到就能放上塔位。",
   "defenders.character.rangeAria": "射程 {n} / {max}",
   "defenders.character.powerAria": "攻擊力 {n} / {max}",
@@ -147,6 +148,14 @@ export const defendersZh = {
   "defenders.ult.ready": "{character} 的絕招「{name}」已就緒",
   "defenders.ult.charging": "{character} 的絕招「{name}」充能 {percent}%",
   "defenders.ult.notOnField": "{character} 還沒上場",
+  "defenders.ult.noTargets": "{character} 的絕招「{name}」充滿了，等怪出現就能放",
+  "defenders.ult.teamNoTargets": "隊伍大絕招「{name}」充滿了，等怪出現就能放",
+
+  // Leaving a battle
+  "defenders.exit.title": "要離開這一關嗎？",
+  "defenders.exit.detail": "現在離開的話，這一場打到哪裡不會留下來。",
+  "defenders.exit.stay": "繼續玩",
+  "defenders.exit.leave": "離開",
 
   // Tower panel
   "defenders.tower.pick": "選一隻角色站上這個位置",
@@ -240,6 +249,7 @@ export const defendersEn: Record<keyof typeof defendersZh, string> = {
   "defenders.character.fromGacha": "From the gacha machine",
   "defenders.character.move": "Move",
   "defenders.character.trait": "Trait",
+  "defenders.character.ultimate": "Super move",
   "defenders.character.lockedHint": "Try the Character Gacha Machine! Once you get this one, you can put it on a tower spot.",
   "defenders.character.rangeAria": "Range {n} of {max}",
   "defenders.character.powerAria": "Attack {n} of {max}",
@@ -328,6 +338,14 @@ export const defendersEn: Record<keyof typeof defendersZh, string> = {
   "defenders.ult.ready": "{character}’s super move “{name}” is ready",
   "defenders.ult.charging": "{character}’s super move “{name}” is {percent}% charged",
   "defenders.ult.notOnField": "{character} isn’t on the field yet",
+  "defenders.ult.noTargets": "{character}’s super move “{name}” is charged. It can be used once monsters show up",
+  "defenders.ult.teamNoTargets": "Team super move “{name}” is charged. It can be used once monsters show up",
+
+  // Leaving a battle
+  "defenders.exit.title": "Leave this level?",
+  "defenders.exit.detail": "If you leave now, this battle won’t be saved.",
+  "defenders.exit.stay": "Keep Playing",
+  "defenders.exit.leave": "Leave",
 
   // Tower panel
   "defenders.tower.pick": "Pick a character for this spot",

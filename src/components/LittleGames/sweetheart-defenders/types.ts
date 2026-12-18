@@ -280,6 +280,8 @@ export type LevelSpec = {
 
 // === 戰鬥中的即時狀態 ===
 
+export type SlowLayer = { factor: number; ms: number };
+
 export type LiveEnemy = {
   uid: number;
   kind: EnemyKind;
@@ -296,11 +298,28 @@ export type LiveEnemy = {
   remaining: number;
   x: number;
   y: number;
-  /** 減速殘餘時間（毫秒），0 表示沒被減速 */
+  /**
+   * 身上每一層還沒過期的減速，各自倒數。
+   *
+   * 強度與時間必須綁在同一層：以前只存「最長的時間」和「最強的比例」兩個數字，
+   * 四秒的強力減速會被一直刷新的弱減速無限續期。
+   */
+  slows: SlowLayer[];
+  /** 還有任何一層減速時，最長那層的殘餘時間（毫秒）；由 slows 推導 */
   slowMs: number;
+  /** 目前生效的減速比例 = 還沒過期的最強那一層；由 slows 推導 */
   slowFactor: number;
   /** 暈眩殘餘時間（毫秒） */
   stunMs: number;
+  /** Boss 專用：醒來之後還有多久不能再被暈（毫秒） */
+  stunImmuneMs: number;
+  /**
+   * 打倒不給糖霜。Boss 召喚的小兵超過賞金上限之後會帶這個旗標，
+   * 免得把 Boss 拖著當提款機（見 collectBossSummons）。
+   */
+  noReward: boolean;
+  /** Boss 專用：牠召喚的小兵到目前為止總共「答應要給」多少糖霜 */
+  summonBounty: number;
   /** 持續傷害：每秒扣多少血，還會扣多久 */
   dotDps: number;
   dotMs: number;
@@ -400,8 +419,8 @@ export type BattleState = {
   /**
    * 每個角色的絕招充能（0–1，滿 1 就能放）。
    *
-   * 以角色而不是以塔為單位：同一個角色放了三座塔，三座的充能加總在一起，
-   * 滿了之後三座同時放招。畫面底下的絕招列直接讀這裡。
+   * 以角色而不是以塔為單位：同一個角色放了三座塔也只有一條量表，滿了之後
+   * 三座同時放招（威力照 duplicateWeight 遞減）。畫面底下的絕招列直接讀這裡。
    */
   ultimateCharge: Record<string, number>;
   /**
@@ -432,7 +451,7 @@ export type Command =
   | { kind: "sellTower"; slotId: string }
   | { kind: "startWave" }
   | { kind: "setSpeed"; multiplier: 1 | 2 }
-  /** 放這個角色的絕招。充能未滿時會被忽略。 */
+  /** 放這個角色的絕招。充能未滿、或需要對象但場上沒有怪時會被忽略（不扣充能）。 */
   | { kind: "castUltimate"; characterId: string }
   /** 放隊伍大絕招，全隊攻擊地圖上所有敵人。充能未滿或場上沒有怪時會被忽略。 */
   | { kind: "castTeamUltimate" };

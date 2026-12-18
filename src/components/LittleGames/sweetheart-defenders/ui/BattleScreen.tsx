@@ -35,6 +35,7 @@ import type {
   TowerCharacter,
 } from "../types";
 import type { AudioControls } from "../useAudioSettings";
+import { ExitConfirmDialog } from "./ExitConfirmDialog";
 import { Hud } from "./Hud";
 import { ResultDialog } from "./ResultDialog";
 import { TowerPanel } from "./TowerPanel";
@@ -66,6 +67,8 @@ export type HudSnapshot = {
   ultimateCharge: Record<string, number>;
   /** 隊伍大絕招充能（0–1） */
   teamCharge: number;
+  /** 場上有沒有怪。需要對象的絕招在沒有怪時按不下去。 */
+  hasEnemies: boolean;
 };
 
 function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
@@ -87,6 +90,7 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
     })),
     ultimateCharge: { ...state.ultimateCharge },
     teamCharge: state.teamCharge,
+    hasEnemies: state.enemies.length > 0,
   };
 }
 
@@ -99,6 +103,7 @@ function sameSnapshot(a: HudSnapshot, b: HudSnapshot): boolean {
     a.prepSeconds === b.prepSeconds &&
     a.kills === b.kills &&
     a.speed === b.speed &&
+    a.hasEnemies === b.hasEnemies &&
     a.towers.length === b.towers.length &&
     // 充能每幀都在動，但畫面只需要更新到能看出進度就好——切成 20 段比對，
     // 不然這條快照比對永遠不相等，等於每幀都重繪整個 React 樹。
@@ -176,6 +181,8 @@ export function BattleScreen({
   );
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   const [paused, setPaused] = useState(false);
+  // 戰鬥中按返回鍵先問一句；問的期間模擬停住。
+  const [confirmingExit, setConfirmingExit] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [previewCharacterId, setPreviewPetId] = useState<string | null>(null);
 
@@ -202,9 +209,23 @@ export function BattleScreen({
   }, [selectedSlotId, previewCharacterId]);
 
   // 迴圈跑在 rAF 裡，不能靠 props 重新綁定；用 ref 把暫停狀態遞進去。
+  // 離開確認視窗開著也算暫停——怪不能趁小孩在想的時候繼續偷蛋糕。
   useEffect(() => {
-    pausedRef.current = paused;
-  }, [paused]);
+    pausedRef.current = paused || confirmingExit;
+  }, [paused, confirmingExit]);
+
+  // 使用者要求減少動態時，畫布裡的閃白與大範圍閃光也要收斂（見 ViewState）。
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!query) return;
+
+    const apply = () => {
+      viewRef.current.reducedMotion = query.matches;
+    };
+    apply();
+    query.addEventListener?.("change", apply);
+    return () => query.removeEventListener?.("change", apply);
+  }, []);
 
   // rAF 迴圈不應因呼叫端換了一個 inline callback 就拆掉重建；迴圈只在真正結算
   // 時讀最新版本即可。
@@ -410,6 +431,17 @@ export function BattleScreen({
     setPreviewPetId(null);
   }, []);
 
+  // 還在打的時候按返回鍵要先確認；已經結算了就直接走，沒有東西會被丟掉。
+  const requestExit = useCallback(() => {
+    if (outcome || battle.phase === "cleared" || battle.phase === "lost") {
+      onExit();
+      return;
+    }
+    setConfirmingExit(true);
+  }, [battle, onExit, outcome]);
+
+  const stayInBattle = useCallback(() => setConfirmingExit(false), []);
+
   const selectedTower = hud.towers.find(
     (tower) => tower.slotId === selectedSlotId,
   );
@@ -428,7 +460,7 @@ export function BattleScreen({
           enqueue({ kind: "setSpeed", multiplier: hud.speed === 1 ? 2 : 1 })
         }
         onTogglePause={() => setPaused((current) => !current)}
-        onExit={onExit}
+        onExit={requestExit}
         exitDisabled={isSettling}
       />
 
@@ -451,13 +483,16 @@ export function BattleScreen({
           />
         </div>
 
-        {/* 絕招列永遠在底部同一個位置；塔位面板開起來時讓位，免得疊在一起。 */}
-        {!outcome && !selectedSlotId && (
+        {/* 絕招列永遠在底部同一個位置；塔位面板開起來時讓位（隱藏但不卸載，
+            見 UltimateBar 的 hidden），免得疊在一起。 */}
+        {!outcome && (
           <UltimateBar
             squad={availableCharacters}
             placed={placedCharacterIds}
             charge={hud.ultimateCharge}
             teamCharge={hud.teamCharge}
+            hasEnemies={hud.hasEnemies}
+            hidden={selectedSlotId !== null}
             onCast={(characterId) => {
               playSfx("upgrade");
               enqueue({ kind: "castUltimate", characterId });
@@ -495,6 +530,10 @@ export function BattleScreen({
           />
         )}
       </div>
+
+      {confirmingExit && !outcome && (
+        <ExitConfirmDialog onStay={stayInBattle} onLeave={onExit} />
+      )}
 
       {outcome && (
         <ResultDialog

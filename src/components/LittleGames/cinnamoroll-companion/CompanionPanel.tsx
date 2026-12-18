@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Coins, X } from "lucide-react";
 import type { CompanionAction, CompanionAccessory, CompanionSlot } from "../../../types/companion";
 import { ACTIONS } from "./logic/actions";
@@ -62,8 +62,17 @@ export function CompanionPanel({ panel, view, shop, message, onClose, onAction, 
   </div>;
   const status = shopStatus(shop);
   const canBuy = status === null && shop.buying === null;
+  // The backdrop reports the dialog itself as the target, as does its own
+  // padding, so only a tap outside the panel's box closes it.
+  const closeOnBackdrop = (event: MouseEvent<HTMLDialogElement>) => {
+    if (event.target !== event.currentTarget) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const inside = event.clientX >= box.left && event.clientX <= box.right
+      && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) onClose();
+  };
 
-  return <dialog ref={dialog} onCancel={onClose} aria-labelledby="companion-panel-title"
+  return <dialog ref={dialog} onCancel={onClose} onClick={closeOnBackdrop} aria-labelledby="companion-panel-title"
     className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[45dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-border-hairline bg-background p-4 text-foreground shadow-xl backdrop:bg-black/15 sm:mx-auto sm:max-w-lg sm:rounded-t-2xl">
     <div className="flex items-center justify-between gap-3">
       <h2 id="companion-panel-title" className="text-lg font-semibold"><T k={TITLES[panel]} /></h2>

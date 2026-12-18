@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { TitleScreen } from "./TitleScreen";
 import { CHARACTERS } from "../data/characters";
 import { LEVELS } from "../data/levels";
+import { planSlots } from "../data/slotPlanner";
 import type { AudioControls } from "../useAudioSettings";
 
 /**
@@ -114,18 +115,20 @@ describe("the character dex sits in the corner as a popup", () => {
       LEVELS.map((level) => [level.id, 3]),
     ) as Record<string, 3>;
     const dom = renderTitle(allUnlocked);
-    const honeyCard = [...dom.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("蜂蜜漩渦"),
-    );
-    const chocolateCard = [...dom.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("巧克力噴泉"),
-    );
 
-    expect(honeyCard).toBeDefined();
-    expect(honeyCard!.textContent).toContain("15 個塔位");
-    expect(honeyCard!.textContent).not.toContain("18 個塔位");
-    expect(chocolateCard).toBeDefined();
-    expect(chocolateCard!.textContent).toContain("17 個塔位");
-    expect(chocolateCard!.textContent).not.toContain("18 個塔位");
+    // 卡片上的數字要是玩家進關後真的看得到的塔位數。蜂蜜漩渦與巧克力噴泉
+    // 以前 planner 會少給（15、17），現在補齊到關卡要求的 18 個。
+    for (const level of LEVELS) {
+      const card = [...dom.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes(level.nameZh),
+      );
+      const actual = planSlots(level.paths, level.slotPlan).length;
+
+      expect(card, level.nameZh).toBeDefined();
+      expect(card!.textContent).toContain(`${actual} 個塔位`);
+    }
+
+    expect(planSlots(LEVELS[7].paths, LEVELS[7].slotPlan)).toHaveLength(18);
+    expect(planSlots(LEVELS[8].paths, LEVELS[8].slotPlan)).toHaveLength(18);
   });
 });

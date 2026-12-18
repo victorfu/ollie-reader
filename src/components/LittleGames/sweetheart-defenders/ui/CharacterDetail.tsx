@@ -6,6 +6,7 @@ import {
 } from "../data/elements";
 import { DEFAULT_ROSTER_IDS } from "../data/characters";
 import { TRAIT_BASE } from "../data/traits";
+import { ULTIMATES } from "../data/ultimates";
 import { getTowerStats, getTrait } from "../engine/combat";
 import { RARITY_TIERS } from "../constants";
 import { getPlaceCost } from "../engine/economy";
@@ -130,6 +131,7 @@ export function CharacterDetail({ character, unlocked = true }: Props) {
   const element = character.elements[0];
   const archetype = ARCHETYPE_BY_ELEMENT[element];
   const trait = getTrait(character);
+  const ultimate = ULTIMATES[archetype];
   const stats = getTowerStats(character, 1);
   const { t } = useLanguage();
 
@@ -206,6 +208,20 @@ export function CharacterDetail({ character, unlocked = true }: Props) {
                 </span>
                 {" · "}
                 <T k={`defenders.traitDesc.${trait}`} />
+              </p>
+              {/* 絕招的說明以前只在絕招鈕的 title 提示裡，觸控裝置叫不出來。
+                  這裡是圖鑑與選隊畫面都點得到的地方。名稱與說明沿用
+                  data/ultimates.ts 的既有文字。 */}
+              <p className="mt-1 text-sm leading-snug text-slate-600">
+                <span className="font-semibold text-slate-700">
+                  <T k="defenders.character.ultimate" />
+                </span>
+                {" · "}
+                <span className="font-medium text-[#e0457d]">
+                  {ultimate.nameZh}
+                </span>
+                {"："}
+                {ultimate.descZh}
               </p>
 
               <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">

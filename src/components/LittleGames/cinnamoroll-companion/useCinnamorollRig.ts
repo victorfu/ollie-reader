@@ -14,3 +14,11 @@ export function useCinnamorollRig(): BuiltRig {
   useEffect(() => () => built.dispose(), [built]);
   return built;
 }
+
+/**
+ * Forgets the loaded (or failed) model so the next mount downloads it again.
+ * A rejected download otherwise stays cached and fails every remount.
+ */
+export function clearCinnamorollModelCache(): void {
+  useLoader.clear(GLTFLoader, modelUrl);
+}

@@ -147,7 +147,7 @@ describe("charging", () => {
     expect(chargeAfter(true)).toBeGreaterThan(chargeAfter(false));
   });
 
-  it("stacks the charge of every tower using the same character", () => {
+  it("never charges slower for adding a second tower of the same character", () => {
     const shooter = characterFor("rapid");
 
     const chargeWith = (slotCount: 1 | 2) => {
@@ -166,8 +166,10 @@ describe("charging", () => {
       return state.ultimateCharge[shooter.id] ?? 0;
     };
 
-    // 放兩座就充兩倍快——「多帶同一個角色」要看得到回報。
-    expect(chargeWith(2)).toBeGreaterThan(chargeWith(1));
+    // 多放一座不會拖慢充能，但也不再是「放兩座就充兩倍快」——時間充能以角色
+    // 為單位，傷害充能照名次遞減（細節在 fairness.test.ts）。
+    expect(chargeWith(2)).toBeGreaterThanOrEqual(chargeWith(1));
+    expect(chargeWith(2)).toBeLessThan(chargeWith(1) * 1.5);
   });
 });
 

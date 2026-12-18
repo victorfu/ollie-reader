@@ -1,10 +1,13 @@
 import { FIRST_PREP_MS, HEIGHT, MAX_CAKES, PREP_MS, WIDTH } from "../constants";
 import {
+  ARCHETYPE_BY_ELEMENT,
+  BOSS_STUN_DURATION_RATIO,
+  BOSS_STUN_IMMUNITY_MS,
   ELEMENT_COLOR,
   SLOW_DURATION_MS,
   STUN_DURATION_MS,
 } from "../data/elements";
-import { getEnemy } from "../data/enemies";
+import { SUMMON_BOUNTY_CAP_RATIO, getEnemy } from "../data/enemies";
 import { getCharacter } from "../data/characters";
 import { DOT_COLOR, TRAIT_BASE } from "../data/traits";
 import { planSlots } from "../data/slotPlanner";
@@ -14,6 +17,9 @@ import {
   TEAM_CHARGE_PER_CAST,
   TEAM_ULTIMATE_BASE,
   ULTIMATE_BASE,
+  duplicateWeight,
+  ultimateStatusFor,
+  type UltimateStatus,
 } from "../data/ultimates";
 import { computeDamage, getTowerStats } from "./combat";
 import {
@@ -31,7 +37,7 @@ import {
 } from "./path";
 import { nextRandom } from "./rng";
 import { findEnemiesInRadius, findTarget } from "./targeting";
-import { buildSpawnQueue, getEnemyHp } from "./waves";
+import { buildSpawnQueue, getEnemyHp, getWaveHpScale } from "./waves";
 import type {
   AttackStyle,
   BattleState,
@@ -68,9 +74,25 @@ const CHEER_PULSE_MS = 1300;
 
 /** 糖霜池：站在裡面的塔射程加成。 */
 export const SUGAR_POOL_RANGE_BONUS = 0.2;
-/** 烤箱口：噴火間隔與每次的傷害。 */
+/**
+ * 烤箱口：噴火間隔與每次的傷害。
+ *
+ * 傷害是「第 1 波、hpScale 1」的基準值，實際會乘上 getThreatScale——
+ * 跟隊伍大絕招同一條規則，不然它到後段也只是搔癢。
+ */
 export const OVEN_VENT_INTERVAL_MS = 6000;
 export const OVEN_VENT_DAMAGE = 26;
+
+/**
+ * 不看塔數值的固定傷害（隊伍大絕招、烤箱口）要乘的倍率。
+ *
+ * 就是雜兵血量的那條曲線：關卡的 hpScale × 波次成長。敵人變硬多少，這些
+ * 固定傷害就跟著變大多少，所以它們「打掉雜兵幾成血」在每一關每一波都一樣。
+ * 刻意用雜兵而不是 Boss 的成長率——Boss 長得慢，照這條算也只會多痛一點點。
+ */
+export function getThreatScale(level: CompiledLevel, waveIndex: number): number {
+  return (level.spec.hpScale ?? 1) * getWaveHpScale(waveIndex);
+}
 
 /**
  * 關卡的執行期形式：路徑先算好累積長度，塔位放進 Map，
@@ -336,9 +358,13 @@ function createEnemy(
     remaining: 0,
     x: 0,
     y: 0,
+    slows: [],
     slowMs: 0,
     slowFactor: 0,
     stunMs: 0,
+    stunImmuneMs: 0,
+    noReward: false,
+    summonBounty: 0,
     dotDps: 0,
     dotMs: 0,
     dotColor: DOT_COLOR.toxin,
@@ -380,9 +406,19 @@ function updateEnemies(
   for (const enemy of state.enemies) {
     const spec = getEnemy(enemy.kind);
 
-    enemy.slowMs = Math.max(0, enemy.slowMs - dtMs);
+    tickSlows(enemy, dtMs);
+
+    // 這一步開始時還在暈，就算整步都在暈——Boss 的技能倒數要跟著停。
+    const stunned = enemy.stunMs > 0;
     enemy.stunMs = Math.max(0, enemy.stunMs - dtMs);
-    if (enemy.slowMs === 0) enemy.slowFactor = 0;
+    if (spec.boss) {
+      if (stunned) {
+        // 剛醒來的那一刻開始算免疫期。
+        if (enemy.stunMs === 0) enemy.stunImmuneMs = BOSS_STUN_IMMUNITY_MS;
+      } else {
+        enemy.stunImmuneMs = Math.max(0, enemy.stunImmuneMs - dtMs);
+      }
+    }
 
     // 持續傷害無視護甲——毒和火已經在身上了。
     if (enemy.dotMs > 0) {
@@ -408,7 +444,14 @@ function updateEnemies(
       continue;
     }
 
-    collectBossSummons(state, level, enemy, arrivals);
+    if (stunned) {
+      // 睡著的 Boss 不會召喚也不會上盾，而且倒數整個往後延——不然一醒來就
+      // 把睡著期間欠的技能一次補齊，等於沒暈過。
+      enemy.nextSummonMs += dtMs;
+      enemy.nextShieldMs += dtMs;
+    } else {
+      collectBossSummons(state, level, enemy, arrivals);
+    }
     survivors.push(enemy);
   }
 
@@ -439,7 +482,25 @@ function collectBossSummons(
     for (let index = 0; index < spec.summon.count; index += 1) {
       // 從 Boss 身後一點點冒出來，才不會整群疊在同一個座標上。
       const behind = Math.max(0, enemy.distance - 18 - index * 14);
-      into.push(createEnemy(state, level, spec.summon.kind, enemy.pathIndex, behind));
+      const minion = createEnemy(
+        state,
+        level,
+        spec.summon.kind,
+        enemy.pathIndex,
+        behind,
+      );
+      // 小兵的賞金有上限（SUMMON_BOUNTY_CAP_RATIO）：正常打幾乎碰不到，收入跟
+      // 以前一樣；但把 Boss 拖慢、養著讓牠一直生，超過的部分一毛都拿不到。
+      const reward = getEnemy(minion.kind).reward;
+      if (
+        enemy.summonBounty + reward <=
+        spec.reward * SUMMON_BOUNTY_CAP_RATIO
+      ) {
+        enemy.summonBounty += reward;
+      } else {
+        minion.noReward = true;
+      }
+      into.push(minion);
     }
   }
 
@@ -461,13 +522,18 @@ function updateTowers(
   state.choirMs = Math.max(0, state.choirMs - dtMs);
   const choirBonus = state.choirMs > 0 ? ULTIMATE_BASE.cheer.speedBonus : 0;
 
+  // 時間充能以角色為單位：同一個角色放幾座塔都只算一次。
+  for (const characterId of new Set(
+    state.towers.map((tower) => tower.characterId),
+  )) {
+    chargeUltimate(state, characterId, dtMs / CHARGE_TIME_MS);
+  }
+
   for (const tower of state.towers) {
     const pet = getCharacter(tower.characterId);
     const slot = level.slotById.get(tower.slotId);
     if (!pet || !slot) continue;
 
-    // 每座塔都替自己的角色充能。同角色多座塔會加總，所以放越多充得越快。
-    chargeUltimate(state, tower.characterId, dtMs / CHARGE_TIME_MS);
     tower.frenzyMs = Math.max(0, tower.frenzyMs - dtMs);
 
     // 糖霜池只加射程，不動其他數值——站進去打得更遠，但不會變強。
@@ -514,35 +580,65 @@ function updateTowers(
 // === 絕招 ===
 
 /**
+ * 這個角色的絕招現在放不放得出去。
+ *
+ * castUltimate 與畫面上的絕招列共用同一條判斷（ultimateStatusFor），所以
+ * 「按鈕亮著」跟「按下去真的會放」永遠一致。
+ */
+export function getUltimateStatus(
+  state: BattleState,
+  characterId: string,
+): UltimateStatus {
+  const pet = getCharacter(characterId);
+  const onField =
+    pet !== undefined &&
+    state.towers.some((tower) => tower.characterId === characterId);
+  if (!pet || !onField) return "notOnField";
+
+  return ultimateStatusFor({
+    archetype: ARCHETYPE_BY_ELEMENT[pet.elements[0]],
+    onField,
+    charge: state.ultimateCharge[characterId] ?? 0,
+    hasEnemies: state.enemies.length > 0,
+  });
+}
+
+/**
  * 放一個角色的絕招。
  *
- * 充能是以角色為單位算的，所以同一個角色的每一座塔都會一起發動——放三座就
- * 三發，這是「多放幾隻同一個角色」的回報。充能沒滿就整個忽略（畫面上那顆
- * 按鈕本來就是暗的，所以不需要另外的失敗回饋）。
+ * 充能是以角色為單位算的，所以同一個角色的每一座塔都會一起發動。等級最高的
+ * 那座放全額，其餘依 duplicateWeight 遞減（1、0.5、0.25…）——多放同一隻仍然
+ * 有回報，但加總永遠不到兩座塔的份量。
+ *
+ * 放不出去就整個忽略，**而且不扣充能**：充能沒滿、角色不在場上，或是這招
+ * 需要對象但場上沒有怪（小朋友最容易在波次空檔手癢亂按發光的按鈕）。
  */
 function castUltimate(
   state: BattleState,
   level: CompiledLevel,
   characterId: string,
-): void {
-  if ((state.ultimateCharge[characterId] ?? 0) < 1) return;
+): UltimateStatus {
+  const status = getUltimateStatus(state, characterId);
+  if (status !== "ready") return status;
 
-  const towers = state.towers.filter(
-    (tower) => tower.characterId === characterId,
-  );
-  if (towers.length === 0) return;
+  const towers = state.towers
+    .filter((tower) => tower.characterId === characterId)
+    // sort 是穩定的：同等級照放下去的順序，結果是確定的。
+    .sort((a, b) => b.level - a.level);
 
   state.ultimateCharge[characterId] = 0;
   // 放角色絕招是隊伍大絕招唯一的充能來源——按小顆的，大顆的就往前漲一格。
   state.teamCharge = Math.min(1, state.teamCharge + TEAM_CHARGE_PER_CAST);
 
-  for (const tower of towers) {
+  towers.forEach((tower, rank) => {
     const pet = getCharacter(tower.characterId);
     const slot = level.slotById.get(tower.slotId);
-    if (!pet || !slot) continue;
+    if (!pet || !slot) return;
 
-    fireUltimate(state, level, tower, pet, slot);
-  }
+    fireUltimate(state, level, tower, pet, slot, duplicateWeight(rank));
+  });
+
+  return status;
 }
 
 function fireUltimate(
@@ -551,6 +647,11 @@ function fireUltimate(
   tower: LiveTower,
   pet: TowerCharacter,
   slot: Vec2,
+  /**
+   * 這座塔在同角色裡排第幾（duplicateWeight）。傷害型的招乘在傷害上，
+   * 控場與加速型的招乘在持續時間上。
+   */
+  weight: number,
 ): void {
   const stats = getTowerStatsAtSlot(
     level,
@@ -564,7 +665,10 @@ function fireUltimate(
 
   switch (stats.archetype) {
     case "rapid": {
-      tower.frenzyMs = ULTIMATE_BASE.rapid.durationMs;
+      tower.frenzyMs = Math.max(
+        tower.frenzyMs,
+        ULTIMATE_BASE.rapid.durationMs * weight,
+      );
       addEffect(state, "heal", slot, stats.range, color);
       return;
     }
@@ -574,11 +678,10 @@ function fireUltimate(
       addEffect(state, "splash", slot, reach, color);
 
       for (const enemy of findEnemiesInRadius(slot, reach, state.enemies)) {
-        if (getEnemy(enemy.kind).slowImmune) continue;
-        enemy.slowMs = Math.max(enemy.slowMs, ULTIMATE_BASE.syrup.durationMs);
-        enemy.slowFactor = Math.max(
-          enemy.slowFactor,
+        applySlow(
+          enemy,
           ULTIMATE_BASE.syrup.slowFactor,
+          ULTIMATE_BASE.syrup.durationMs * weight,
         );
       }
       return;
@@ -589,7 +692,7 @@ function fireUltimate(
       for (const enemy of findEnemiesInRadius(slot, stats.range, state.enemies)) {
         applyDot(
           enemy,
-          ULTIMATE_BASE.vine.dps * stats.traitPower,
+          ULTIMATE_BASE.vine.dps * stats.traitPower * weight,
           ULTIMATE_BASE.vine.durationMs,
           DOT_COLOR.toxin,
         );
@@ -613,7 +716,7 @@ function fireUltimate(
         target,
         stats,
         secondaryElements,
-        ULTIMATE_BASE.sniper.damageMultiplier,
+        ULTIMATE_BASE.sniper.damageMultiplier * weight,
         false,
       );
       return;
@@ -622,7 +725,7 @@ function fireUltimate(
     case "lullaby": {
       addEffect(state, "heal", slot, stats.range, color);
       for (const enemy of findEnemiesInRadius(slot, stats.range, state.enemies)) {
-        enemy.stunMs = Math.max(enemy.stunMs, ULTIMATE_BASE.lullaby.stunMs);
+        applyStun(enemy, ULTIMATE_BASE.lullaby.stunMs * weight);
       }
       return;
     }
@@ -650,7 +753,7 @@ function fireUltimate(
             caught[index],
             stats,
             secondaryElements,
-            ULTIMATE_BASE.burst.damageMultiplier,
+            ULTIMATE_BASE.burst.damageMultiplier * weight,
             false,
           );
         }
@@ -675,7 +778,7 @@ function fireUltimate(
           enemy,
           stats,
           secondaryElements,
-          ULTIMATE_BASE.cannon.damageMultiplier,
+          ULTIMATE_BASE.cannon.damageMultiplier * weight,
           false,
         );
       }
@@ -708,7 +811,10 @@ function castTeamUltimate(state: BattleState, level: CompiledLevel): void {
   if (members.size === 0) return;
 
   state.teamCharge = 0;
-  const damage = TEAM_ULTIMATE_BASE.damagePerMember * members.size;
+  const damage =
+    TEAM_ULTIMATE_BASE.damagePerMember *
+    members.size *
+    getThreatScale(level, state.waveIndex);
 
   // 從地圖中心炸開一圈大光環，宣告「這是全隊的招」，不屬於任何一座塔。
   addEffect(
@@ -724,7 +830,7 @@ function castTeamUltimate(state: BattleState, level: CompiledLevel): void {
   for (let index = caught.length - 1; index >= 0; index -= 1) {
     const enemy = caught[index];
     enemy.flashMs = FLASH_MS;
-    enemy.stunMs = Math.max(enemy.stunMs, TEAM_ULTIMATE_BASE.stunMs);
+    applyStun(enemy, TEAM_ULTIMATE_BASE.stunMs);
     addEffect(state, "splash", enemy, 34, "#ff6f9f");
 
     // 護盾照樣先擋——無視護甲不等於無視護盾，盾就是拿來吃這一下的。
@@ -771,6 +877,7 @@ function updateZones(
 
     state.zoneTimers[index] = OVEN_VENT_INTERVAL_MS;
     addEffect(state, "splash", zone, zone.radius, DOT_COLOR.scorch);
+    const damage = OVEN_VENT_DAMAGE * getThreatScale(level, state.waveIndex);
 
     // 逆向走訪：擊殺會就地從陣列移除，正向跑會漏掉後一隻。
     const caught = findEnemiesInRadius(zone, zone.radius, state.enemies);
@@ -778,9 +885,9 @@ function updateZones(
       const enemy = caught[i];
       // 地形傷害不吃護甲也不吃元素克制——它不是塔，只是很燙。
       enemy.flashMs = FLASH_MS;
-      const absorbed = Math.min(enemy.shieldHp, OVEN_VENT_DAMAGE);
+      const absorbed = Math.min(enemy.shieldHp, damage);
       enemy.shieldHp -= absorbed;
-      enemy.hp -= OVEN_VENT_DAMAGE - absorbed;
+      enemy.hp -= damage - absorbed;
 
       if (enemy.hp <= 0) killEnemy(state, level, enemy);
     }
@@ -897,7 +1004,7 @@ function fireTower(
   }
 
   if (stats.stunChance > 0 && nextRandom(state) < stats.stunChance) {
-    target.stunMs = Math.max(target.stunMs, STUN_DURATION_MS);
+    applyStun(target, STUN_DURATION_MS);
   }
 
   applyTrait(state, level, tower, stats, secondaryElements, target, slot, color);
@@ -1085,7 +1192,7 @@ function applyTrait(
 
     case "daze":
       if (nextRandom(state) < TRAIT_BASE.daze.chance * stats.traitPower) {
-        target.stunMs = Math.max(target.stunMs, TRAIT_BASE.daze.durationMs);
+        applyStun(target, TRAIT_BASE.daze.durationMs);
       }
       return;
 
@@ -1145,10 +1252,67 @@ function nearestUnhit(
   return best;
 }
 
+/**
+ * 加一層減速。
+ *
+ * 每一層的強度與時間綁在一起、各自倒數，實際生效的是「還沒過期的最強那層」。
+ * 以前只記「最長的時間」和「最強的比例」兩個數字，而比例要等時間歸零才重設，
+ * 所以四秒的強力減速只要旁邊有塔一直補弱減速，就會以全額強度無限延續。
+ * 跟 applyDot 是同一類問題、同一個原則：一層效果的強度與時間必須來自同一個
+ * 來源。
+ */
 function applySlow(enemy: LiveEnemy, factor: number, durationMs: number): void {
   if (getEnemy(enemy.kind).slowImmune) return;
-  enemy.slowMs = Math.max(enemy.slowMs, durationMs);
-  enemy.slowFactor = Math.max(enemy.slowFactor, factor);
+  if (factor <= 0 || durationMs <= 0) return;
+
+  // 已經有一層不比它弱、也不比它短，這一層就不會有任何作用。
+  if (enemy.slows.some((slow) => slow.factor >= factor && slow.ms >= durationMs)) {
+    return;
+  }
+
+  // 反過來，被新的這層完全蓋過的舊層可以丟掉，陣列才不會越養越長。
+  enemy.slows = enemy.slows.filter(
+    (slow) => slow.factor > factor || slow.ms > durationMs,
+  );
+  enemy.slows.push({ factor, ms: durationMs });
+  syncSlow(enemy);
+}
+
+/** 每一層各自倒數，過期的拿掉。 */
+function tickSlows(enemy: LiveEnemy, dtMs: number): void {
+  if (enemy.slows.length === 0) return;
+
+  for (const slow of enemy.slows) slow.ms -= dtMs;
+  enemy.slows = enemy.slows.filter((slow) => slow.ms > 0);
+  syncSlow(enemy);
+}
+
+/** slowFactor / slowMs 是給移動與畫面讀的推導值，一律從 slows 算出來。 */
+function syncSlow(enemy: LiveEnemy): void {
+  enemy.slowFactor = 0;
+  enemy.slowMs = 0;
+  for (const slow of enemy.slows) {
+    enemy.slowFactor = Math.max(enemy.slowFactor, slow.factor);
+    enemy.slowMs = Math.max(enemy.slowMs, slow.ms);
+  }
+}
+
+/**
+ * 讓一隻怪暈住。
+ *
+ * 一般的怪取較長的那個時間。Boss 有抗性：暈眩時間打折，而且還在暈、或剛醒來
+ * 的免疫期內，完全暈不了——不能疊、不能延長（見 BOSS_STUN_IMMUNITY_MS）。
+ */
+function applyStun(enemy: LiveEnemy, durationMs: number): void {
+  if (durationMs <= 0) return;
+
+  if (getEnemy(enemy.kind).boss) {
+    if (enemy.stunMs > 0 || enemy.stunImmuneMs > 0) return;
+    enemy.stunMs = durationMs * BOSS_STUN_DURATION_RATIO;
+    return;
+  }
+
+  enemy.stunMs = Math.max(enemy.stunMs, durationMs);
 }
 
 /** 持續傷害只留最強的一層，不疊加——不然一排毒塔會瞬間融掉 Boss。 */
@@ -1200,7 +1364,12 @@ function hitEnemy(
   tower.totalDamage += damage;
   // 打得越兇充能越快，讓「認真在守的那隻」先拿到大招。
   if (charges) {
-    chargeUltimate(state, tower.characterId, damage * CHARGE_PER_DAMAGE);
+    chargeUltimate(
+      state,
+      tower.characterId,
+      ((damage * CHARGE_PER_DAMAGE) / getThreatScale(level, state.waveIndex)) *
+        duplicateWeight(damageRank(state, tower)),
+    );
   }
   enemy.flashMs = FLASH_MS;
 
@@ -1212,6 +1381,34 @@ function hitEnemy(
   if (enemy.hp <= 0) {
     killEnemy(state, level, enemy);
   }
+}
+
+/**
+ * 這座塔在「同一個角色的塔」裡，累積傷害排第幾（0 = 最高）。
+ *
+ * 傷害充能照這個名次遞減：打最兇的那座算全額，所以只放一座、或再補一座新的，
+ * 都不會讓原本的充能變慢；鋪一整排同角色則只多出不到一倍。平手照放下去的
+ * 順序，結果是確定的。
+ */
+function damageRank(state: BattleState, tower: LiveTower): number {
+  let rank = 0;
+  let seenSelf = false;
+
+  for (const other of state.towers) {
+    if (other === tower) {
+      seenSelf = true;
+      continue;
+    }
+    if (other.characterId !== tower.characterId) continue;
+    if (
+      other.totalDamage > tower.totalDamage ||
+      (other.totalDamage === tower.totalDamage && !seenSelf)
+    ) {
+      rank += 1;
+    }
+  }
+
+  return rank;
 }
 
 /** 從世界移除並結算獎勵。給塔擊殺用；持續傷害走 defeatEnemy。 */
@@ -1235,7 +1432,8 @@ function defeatEnemy(
   into: LiveEnemy[],
 ): void {
   const spec = getEnemy(enemy.kind);
-  state.frosting += spec.reward;
+  // 超過賞金上限的召喚小兵不給糖霜（見 collectBossSummons）。擊殺數照算。
+  if (!enemy.noReward) state.frosting += spec.reward;
   state.kills += 1;
   addEffect(state, "pop", enemy, spec.radius * 1.8, spec.palette.body);
 
@@ -1250,8 +1448,10 @@ function defeatEnemy(
       Math.max(0, enemy.distance - i * 16),
     );
     // 分裂出來的小怪繼承減速，不然打破泡泡反而變成幫敵人解狀態。
-    child.slowMs = enemy.slowMs;
-    child.slowFactor = enemy.slowFactor;
+    // 每一層各自複製一份——共用同一個物件的話，兩隻小怪會互相扣對方的倒數。
+    child.slows = enemy.slows.map((slow) => ({ ...slow }));
+    syncSlow(child);
+    child.noReward = enemy.noReward;
     into.push(child);
   }
 }

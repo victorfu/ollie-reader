@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   advanceEnemyVerticalMotion,
   advancePlayerHorizontalMotion,
+  carryHeldInput,
+  checkpointSpawnX,
   consumePlayerJump,
+  defeatsEnemiesOnContact,
+  isShieldedFromContact,
+  keepEnemyInsidePatrol,
+  reachCheckpoint,
+  respawnEnemies,
   expireMushroomCombo,
   keepPlayerInsideWorldStart,
   pressJump,
@@ -253,5 +260,145 @@ describe("mushroom player damage frame boundary", () => {
     expect(frameEnded).toBe(true);
     expect(lives).toBe(0);
     expect(updatedEnemies).toEqual([enemies[0]]);
+  });
+});
+
+describe("mushroom star vs. mercy invincibility", () => {
+  const enemy = (): Enemy => ({
+    x: 100,
+    y: 100,
+    w: 36,
+    h: 32,
+    dir: 1,
+    speed: 0,
+    alive: true,
+    type: "normal",
+  });
+  // Walking sideways into the enemy: overlapping, not falling onto it.
+  const player = { x: 90, y: 90, w: 36, h: 48, vy: 0 };
+
+  const runFrame = (
+    protection: { invincibleTimer: number; mercyTimer: number },
+    target: Enemy,
+  ) =>
+    updateEnemiesUntilPlayerFrameEnds(player, [target], {
+      updateEnemy: () => {},
+      isPlayerInvincible: () => defeatsEnemiesOnContact(protection),
+      defeatEnemy: (e) => {
+        e.alive = false;
+      },
+      hitPlayer: () => {
+        if (isShieldedFromContact(protection)) return false;
+        // Tutorial-style bump: no life lost, short mercy window.
+        protection.mercyTimer = 2;
+        return false;
+      },
+    });
+
+  it("keeps the enemy alive when a bumped player touches it again", () => {
+    const protection = { invincibleTimer: 0, mercyTimer: 0 };
+    const target = enemy();
+
+    runFrame(protection, target);
+    expect(protection.mercyTimer).toBe(2);
+    runFrame(protection, target);
+
+    expect(target.alive).toBe(true);
+  });
+
+  it("still defeats enemies on contact while the star is active", () => {
+    const target = enemy();
+    runFrame({ invincibleTimer: 8, mercyTimer: 0 }, target);
+    expect(target.alive).toBe(false);
+  });
+
+  it("shields from contact damage during either timer", () => {
+    expect(isShieldedFromContact({ invincibleTimer: 0, mercyTimer: 0 })).toBe(false);
+    expect(isShieldedFromContact({ invincibleTimer: 1, mercyTimer: 0 })).toBe(true);
+    expect(isShieldedFromContact({ invincibleTimer: 0, mercyTimer: 1 })).toBe(true);
+    expect(defeatsEnemiesOnContact({ invincibleTimer: 0, mercyTimer: 1 })).toBe(false);
+  });
+});
+
+describe("mushroom enemy patrol bounds", () => {
+  const patroller = (x: number, dir: 1 | -1): Enemy => ({
+    x,
+    y: 0,
+    w: 36,
+    h: 32,
+    dir,
+    speed: 30,
+    alive: true,
+    type: "normal",
+    patrol: { minX: 1900, maxX: 2300 },
+  });
+
+  it("turns an enemy around at the left bound", () => {
+    const e = patroller(1890, -1);
+    keepEnemyInsidePatrol(e);
+    expect(e).toMatchObject({ x: 1900, dir: 1 });
+  });
+
+  it("turns an enemy around at the right bound (using its full width)", () => {
+    const e = patroller(2280, 1);
+    keepEnemyInsidePatrol(e);
+    expect(e).toMatchObject({ x: 2300 - 36, dir: -1 });
+  });
+
+  it("leaves enemies without patrol bounds alone", () => {
+    const e: Enemy = { ...patroller(-50, -1), patrol: undefined };
+    keepEnemyInsidePatrol(e);
+    expect(e).toMatchObject({ x: -50, dir: -1 });
+  });
+});
+
+describe("mushroom level transitions keep held input", () => {
+  it("carries held directions and jump but drops a queued jump", () => {
+    expect(
+      carryHeldInput({ left: false, right: true, jump: true, jumpQueued: true }),
+    ).toEqual({ left: false, right: true, jump: true, jumpQueued: false });
+  });
+});
+
+describe("mushroom checkpoints", () => {
+  it("moves the respawn point to the furthest checkpoint passed", () => {
+    const checkpoints = [1150, 2350];
+    expect(reachCheckpoint(80, checkpoints, 900)).toBe(80);
+    expect(reachCheckpoint(80, checkpoints, 1200)).toBe(checkpointSpawnX(1150));
+    expect(reachCheckpoint(80, checkpoints, 3000)).toBe(checkpointSpawnX(2350));
+  });
+
+  it("never moves the respawn point backwards", () => {
+    const spawn = checkpointSpawnX(2350);
+    expect(reachCheckpoint(spawn, [1150, 2350], 1200)).toBe(spawn);
+  });
+
+  it("respawns live enemies at their start but keeps defeated ones defeated", () => {
+    const base = (x: number): Enemy => ({
+      x,
+      y: 0,
+      w: 36,
+      h: 32,
+      dir: 1,
+      speed: 100,
+      alive: true,
+      type: "normal",
+    });
+    const initial = [base(300), base(600)];
+    const current = [
+      { ...base(300), alive: false },
+      { ...base(720), speed: 250, isCharging: true },
+    ];
+
+    const next = respawnEnemies(initial, current, 1.5, () => 0.5);
+
+    expect(next[0].alive).toBe(false);
+    expect(next[1]).toMatchObject({
+      x: 600,
+      alive: true,
+      speed: 150,
+      jumpTimer: 1,
+    });
+    expect(next[1].isCharging).toBeUndefined();
   });
 });

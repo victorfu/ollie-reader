@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Flame, Heart, Shield, Swords, X } from "lucide-react";
 import type { BossState, QuizState, Stage } from "../../types/game";
@@ -6,6 +5,7 @@ import { SceneBackground } from "./SceneBackground";
 import { QuizCard } from "./QuizCard";
 import { BossHpBar } from "./BossHpBar";
 import { useSpeechState } from "../../hooks/useSpeechState";
+import { useAdventureTimer } from "../../hooks/useAdventureTimer";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
 import { bossEmojiFor, bossSceneId } from "../../constants/sceneThemes";
@@ -44,12 +44,8 @@ export function BossBattle({
     quizState.lives <= 0 ||
     quizState.currentIndex >= quizState.questions.length - 1;
 
-  // 計時器
-  useEffect(() => {
-    if (quizState.isAnswered) return;
-    const timer = setInterval(() => onTickTimer(), 1000);
-    return () => clearInterval(timer);
-  }, [quizState.isAnswered, onTickTimer]);
+  // 計時器（分頁切到背景時暫停）
+  useAdventureTimer(quizState.isAnswered, onTickTimer);
 
   const defeated = bossState.bossHp <= 0;
   const bossEmoji = defeated ? "💥" : bossEmojiFor(stage.id, bossState.phase);
@@ -85,7 +81,7 @@ export function BossBattle({
           <button
             onClick={onQuit}
             disabled={isSettling}
-            className="btn btn-ghost btn-sm glass gap-1 rounded-full active:scale-[0.98]"
+            className="btn btn-ghost btn-sm glass gap-1 rounded-full pointer-coarse:min-h-11 pointer-coarse:px-4 active:scale-[0.98]"
           >
             <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
             <T k="adventure.quiz.quit" />

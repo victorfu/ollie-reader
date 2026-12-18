@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { Coins, Hand, Lock, Skull, Star } from "lucide-react";
 import type { Stage, PlayerProgress } from "../../types/game";
 import { coinsForStageClear } from "../../services/economyService";
+import { replayClearTokens } from "../../services/gameReplayReward";
 import {
   CHAPTERS,
   getChapterForStageIndex,
@@ -19,6 +20,8 @@ interface StageMapProps {
   isStagePlayable: (stageIndex: number) => boolean;
   /** 代幣倍率（英文模式為 2），讓預覽數字與實際入帳一致 */
   coinMultiplier: number;
+  /** 生字本還在載入、或正在準備題目：先不能選關，並顯示載入中 */
+  isBusy?: boolean;
   onSelectStage: (stageIndex: number) => void;
   onBack: () => void;
 }
@@ -29,6 +32,7 @@ export function StageMap({
   isStageCompleted,
   isStagePlayable,
   coinMultiplier,
+  isBusy = false,
   onSelectStage,
   onBack,
 }: StageMapProps) {
@@ -79,7 +83,7 @@ export function StageMap({
           <div className="flex items-center gap-3 mb-4">
             <button
               onClick={onBack}
-              className="btn btn-circle btn-ghost btn-sm active:scale-[0.98]"
+              className="btn btn-circle btn-ghost btn-sm pointer-coarse:size-11 active:scale-[0.98]"
               aria-label={t("adventure.map.back")}
             >
               <svg
@@ -153,6 +157,11 @@ export function StageMap({
             const playable = isStagePlayable(index);
             const locked = !playable && !completed;
             const isCurrent = index === progress.currentStageIndex;
+            const clearCoins = coinsForStageClear(
+              stage.rewardCoins,
+              stage.isBoss,
+              coinMultiplier,
+            );
 
             // 章節分隔 + 鎖定章節 teaser
             const chapterStart = CHAPTERS.find(
@@ -209,14 +218,17 @@ export function StageMap({
                   transition={{ delay: index * 0.03 }}
                 >
                 <button
-                  onClick={() => playable && onSelectStage(index)}
-                  disabled={locked}
+                  onClick={() => playable && !isBusy && onSelectStage(index)}
+                  disabled={locked || isBusy}
+                  aria-busy={isBusy || undefined}
                   className={`
                     relative w-full text-left rounded-2xl transition-all duration-200
                     ${
                       locked
                         ? "opacity-60 cursor-not-allowed"
-                        : "active:scale-[0.98]"
+                        : isBusy
+                          ? "cursor-wait"
+                          : "active:scale-[0.98]"
                     }
                     ${
                       completed
@@ -325,21 +337,22 @@ export function StageMap({
                             +{stage.rewardExp} EXP
                           </span>
 
-                          {/* 扭蛋代幣獎勵預覽 */}
-                          {!completed && !locked && (
+                          {/* 扭蛋代幣獎勵預覽：已通關的關卡顯示打折後的重玩獎勵，
+                              和結算實際入帳的金額一致 */}
+                          {!locked && (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-warning">
                               <Coins
                                 className="h-3.5 w-3.5"
                                 strokeWidth={2}
                                 aria-hidden="true"
                               />
-                              {t("adventure.map.coins", {
-                                coins: coinsForStageClear(
-                                  stage.rewardCoins,
-                                  stage.isBoss,
-                                  coinMultiplier,
-                                ),
-                              })}
+                              {completed
+                                ? t("adventure.map.replayCoins", {
+                                    coins: replayClearTokens(clearCoins),
+                                  })
+                                : t("adventure.map.coins", {
+                                    coins: clearCoins,
+                                  })}
                             </span>
                           )}
                         </div>
@@ -412,14 +425,27 @@ export function StageMap({
       {/* 底部提示 - 固定顯示 */}
       <div className="sticky bottom-0 toolbar pt-4 pb-4 px-4 sm:px-6">
         <div className="text-center">
-          <p className="text-sm text-muted-foreground">
-            <Hand
-              className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-            <T k="adventure.map.hint" />
-          </p>
+          {isBusy ? (
+            <p
+              className="inline-flex items-center gap-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              <span
+                className="loading loading-spinner loading-xs"
+                aria-hidden="true"
+              />
+              <T k="adventure.loading" />
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              <Hand
+                className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              <T k="adventure.map.hint" />
+            </p>
+          )}
         </div>
       </div>
     </div>

@@ -25,6 +25,8 @@ interface GachaCollectionProps {
   syncLabel?: MessageKey;
   hasPendingCapsule?: boolean;
   canResetCollection?: boolean;
+  /** A paid capsule is still unopened, so the reset is refused for now. */
+  resetBlockedByCapsule?: boolean;
   showAllEntries?: boolean;
   onOpenPendingCapsule?: () => void;
   onRequestReset?: () => void;
@@ -37,6 +39,7 @@ export function GachaCollection({
   syncLabel = "gacha.sync.cloud",
   hasPendingCapsule = false,
   canResetCollection = false,
+  resetBlockedByCapsule = false,
   showAllEntries = false,
   onOpenPendingCapsule,
   onRequestReset,
@@ -329,6 +332,11 @@ export function GachaCollection({
             {isOffline ? (
               <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
                 <T k="gacha.collection.manageOffline" />
+              </p>
+            ) : null}
+            {resetBlockedByCapsule ? (
+              <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                <T k="gacha.collection.managePendingCapsule" />
               </p>
             ) : null}
           </div>

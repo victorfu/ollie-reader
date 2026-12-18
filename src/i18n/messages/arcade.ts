@@ -84,17 +84,17 @@ export const arcadeZh = {
   "arcade.meteor.step": "步驟 {step}/{total}",
   "arcade.meteor.fuel": "燃料",
   "arcade.meteor.dash": "衝刺",
-  "arcade.meteor.tutorial.move": "用 ← → 或 A D 鍵左右移動滑翔機！",
+  "arcade.meteor.tutorial.move": "按住畫面左邊或右邊，或按 ← → 鍵移動！",
   "arcade.meteor.tutorial.dodge": "流星來了！左右移動閃開它",
   "arcade.meteor.tutorial.fuel": "去吃綠色的燃料電池，補滿能量",
-  "arcade.meteor.tutorial.dash": "按空白鍵（或 Shift）衝刺一下！",
+  "arcade.meteor.tutorial.dash": "點一下「衝刺」鈕，或按空白鍵！",
   "arcade.meteor.tutorial.finale": "衝刺成功！你已經準備好了",
 
   // Mushroom Adventure: menus and overlays
   "arcade.mushroom.title": "森林蘑菇冒險",
   "arcade.mushroom.tagline": "可愛橫向平台闖關，踩蘑菇怪、收硬幣、衝旗桿。",
   "arcade.mushroom.controls":
-    "操作：← → 移動，↑/W/空白鍵跳躍，踩怪可得分，星星無敵、羽毛二段跳、靴子加速、愛心補生命。",
+    "操作：← → 移動，↑/W/空白鍵跳躍（也可以按畫面上的按鈕），踩怪可得分，星星無敵、羽毛二段跳、靴子加速、愛心補生命。",
   "arcade.mushroom.continue": "繼續（第 {level} 關）",
   "arcade.mushroom.fromLevel1": "從第 1 關開始",
   "arcade.mushroom.settings": "設定",
@@ -142,10 +142,11 @@ export const arcadeZh = {
   "arcade.mushroom.pop.boot": "加速!",
   "arcade.mushroom.pop.feather": "二段跳!",
   "arcade.mushroom.pop.heart": "生命+1",
+  "arcade.mushroom.pop.checkpoint": "存檔點！",
 
   // Mushroom Adventure: tutorial signs (canvas)
-  "arcade.mushroom.sign.move": "用 ← → 或 A D 鍵移動，往右走吧！",
-  "arcade.mushroom.sign.jump": "按 ↑、W 或空白鍵跳上小台階！",
+  "arcade.mushroom.sign.move": "按 ← →（鍵盤或畫面按鈕）移動，往右走吧！",
+  "arcade.mushroom.sign.jump": "按 ↑、空白鍵或畫面上的 ↑ 按鈕跳上小台階！",
   "arcade.mushroom.sign.climb": "一階一階跳上平台，吃到金幣！",
   "arcade.mushroom.sign.stomp": "從上面跳下去，踩扁蘑菇怪就能開門！",
   "arcade.mushroom.sign.coin": "收集金幣可以加分！",
@@ -254,10 +255,10 @@ export const arcadeEn: Record<keyof typeof arcadeZh, string> = {
   "arcade.meteor.step": "Step {step}/{total}",
   "arcade.meteor.fuel": "Fuel",
   "arcade.meteor.dash": "Dash",
-  "arcade.meteor.tutorial.move": "Use ← → or A D to steer your glider!",
+  "arcade.meteor.tutorial.move": "Hold left or right side, or press ← →!",
   "arcade.meteor.tutorial.dodge": "Here comes a meteor! Move to dodge it",
   "arcade.meteor.tutorial.fuel": "Grab the green fuel cell to fill up",
-  "arcade.meteor.tutorial.dash": "Press Space (or Shift) to dash!",
+  "arcade.meteor.tutorial.dash": "Tap the Dash button or press Space!",
   "arcade.meteor.tutorial.finale": "Great dash! You’re all set",
 
   // Mushroom Adventure: menus and overlays
@@ -265,7 +266,7 @@ export const arcadeEn: Record<keyof typeof arcadeZh, string> = {
   "arcade.mushroom.tagline":
     "A cute side-scrolling platformer: stomp mushroom monsters, grab coins and race to the flagpole.",
   "arcade.mushroom.controls":
-    "Controls: ← → to move, ↑/W/Space to jump. Stomp monsters for points. Stars make you invincible, feathers give you a double jump, boots make you faster and hearts give you an extra life.",
+    "Controls: ← → to move, ↑/W/Space to jump (or tap the on-screen buttons). Stomp monsters for points. Stars make you invincible, feathers give you a double jump, boots make you faster and hearts give you an extra life.",
   "arcade.mushroom.continue": "Continue (Level {level})",
   "arcade.mushroom.fromLevel1": "Start from Level 1",
   "arcade.mushroom.settings": "Settings",
@@ -314,10 +315,11 @@ export const arcadeEn: Record<keyof typeof arcadeZh, string> = {
   "arcade.mushroom.pop.boot": "Speed up!",
   "arcade.mushroom.pop.feather": "Double jump!",
   "arcade.mushroom.pop.heart": "+1 life",
+  "arcade.mushroom.pop.checkpoint": "Checkpoint!",
 
   // Mushroom Adventure: tutorial signs (canvas)
-  "arcade.mushroom.sign.move": "Use ← → or A D to move. Head right!",
-  "arcade.mushroom.sign.jump": "Press ↑, W or Space to jump onto the step!",
+  "arcade.mushroom.sign.move": "Press ← → (keys or on-screen buttons) to move. Head right!",
+  "arcade.mushroom.sign.jump": "Press ↑, Space or the on-screen ↑ button to jump onto the step!",
   "arcade.mushroom.sign.climb": "Jump up the platforms to get the coins!",
   "arcade.mushroom.sign.stomp": "Jump on the mushroom monster to open the door!",
   "arcade.mushroom.sign.coin": "Collect coins for extra points!",

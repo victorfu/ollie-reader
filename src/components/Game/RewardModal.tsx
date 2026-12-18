@@ -21,6 +21,7 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
       spread: 70,
       origin: { y: 0.6 },
       colors: ["#ffd700", "#ff6b6b", "#4ecdc4", "#45b7d1", "#96ceb4"],
+      disableForReducedMotion: true,
     });
 
     // 如果升級，放煙火雨並播放升級音效
@@ -41,6 +42,7 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
             x: Math.random(),
             y: Math.random() - 0.2,
           },
+          disableForReducedMotion: true,
         });
       }, 150);
 
@@ -120,7 +122,7 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
               initial={{ y: 20, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               transition={{ delay: 0.5 }}
-              className="flex items-center gap-2 mt-2"
+              className="flex flex-wrap items-center justify-center gap-2 mt-2"
             >
               <Coins className="h-8 w-8 text-warning" strokeWidth={2} aria-hidden="true" />
               <span className="text-2xl font-bold text-warning">
@@ -129,6 +131,11 @@ export function RewardModal({ reward, onClaim }: RewardModalProps) {
                   params={{ coins: reward.coinsGained }}
                 />
               </span>
+              {reward.isReplay && (
+                <span className="badge badge-soft badge-warning font-semibold">
+                  <T k="adventure.reward.replay" />
+                </span>
+              )}
               {reward.defLanguage === "en" && (
                 <span className="badge badge-soft badge-accent font-semibold">
                   <T

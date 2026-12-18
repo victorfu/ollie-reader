@@ -12,12 +12,44 @@ export function loadMushroomSettings(): MushroomSettings {
   const stored = getLocalStorageItem(MUSHROOM_CONFIG.SETTINGS_KEY);
   if (stored) {
     try {
-      return { ...MUSHROOM_CONFIG.DEFAULT_SETTINGS, ...JSON.parse(stored) };
+      return normalizeMushroomSettings(JSON.parse(stored));
     } catch {
       // Ignore malformed settings and keep the playable defaults.
     }
   }
   return { ...MUSHROOM_CONFIG.DEFAULT_SETTINGS };
+}
+
+// Ranges offered by the settings screen; anything else is corrupt or stale.
+const SETTING_RANGES = {
+  difficultyScale: [0.7, 1.5],
+  enemyMultiplier: [1, 2],
+  powerupFrequency: [0.5, 2],
+} as const;
+
+function normalizeMushroomSettings(value: unknown): MushroomSettings {
+  const defaults = MUSHROOM_CONFIG.DEFAULT_SETTINGS;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ...defaults };
+  }
+  const raw = value as Record<string, unknown>;
+  const numberSetting = (key: keyof typeof SETTING_RANGES) => {
+    const candidate = raw[key];
+    if (typeof candidate !== "number" || !Number.isFinite(candidate)) {
+      return defaults[key];
+    }
+    const [min, max] = SETTING_RANGES[key];
+    return Math.max(min, Math.min(max, candidate));
+  };
+  return {
+    difficultyScale: numberSetting("difficultyScale"),
+    enemyMultiplier: numberSetting("enemyMultiplier"),
+    powerupFrequency: numberSetting("powerupFrequency"),
+    enableParticles:
+      typeof raw.enableParticles === "boolean"
+        ? raw.enableParticles
+        : defaults.enableParticles,
+  };
 }
 
 export function saveMushroomSettings(settings: MushroomSettings): boolean {
@@ -28,18 +60,21 @@ export function saveMushroomSettings(settings: MushroomSettings): boolean {
 }
 
 function normalizeMushroomProgress(
-  progress: Partial<MushroomProgress>,
+  progress: Partial<MushroomProgress> | null | undefined,
 ): MushroomProgress {
+  // Stored JSON is untrusted: a non-numeric value must not become NaN.
+  const rawHighest: unknown = progress?.highestUnlocked;
+  const highest =
+    typeof rawHighest === "number" && Number.isFinite(rawHighest)
+      ? rawHighest
+      : 0;
   return {
     version: 1,
     highestUnlocked: Math.max(
       0,
-      Math.min(
-        LEVEL_COUNT - 1,
-        Math.floor(progress.highestUnlocked ?? 0),
-      ),
+      Math.min(LEVEL_COUNT - 1, Math.floor(highest)),
     ),
-    tutorialDone: Boolean(progress.tutorialDone),
+    tutorialDone: Boolean(progress?.tutorialDone),
   };
 }
 

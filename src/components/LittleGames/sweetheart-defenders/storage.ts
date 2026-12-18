@@ -229,6 +229,8 @@ export async function saveCloud(
       ? normalizeSave(snapshot.data())
       : createEmptySave();
     const merged = mergeSaves(remote, normalizeSave(save));
+    // 合併完跟雲端一模一樣就不寫——寫了也只是把同一份內容再存一次。
+    if (snapshot.exists() && sameProgress(remote, merged)) return remote;
     transaction.set(ref, merged);
     return merged;
   });
@@ -331,6 +333,19 @@ async function commitCloudProgress(
       : createEmptySave();
     const base = mergeSaves(remote, normalizeSave(localBase));
     const applied = apply(base);
+
+    // 每次視窗取得焦點、每次恢復連線都會走到這裡。進度沒有任何變化、也沒有
+    // 獎勵要補發時，這筆 transaction 只讀不寫：以前一律 set（updatedAt 每次都
+    // 是新的 Date.now()），小孩每切一次分頁就多一筆 Firestore 寫入。
+    // 文件還不存在的新玩家仍然要寫，才會留下完整的預設欄位。
+    if (
+      campaignSnapshot.exists()
+      && applied.coinsEarned === 0
+      && sameProgress(remote, { ...base, ...applied.progress })
+    ) {
+      return { save: remote, coinsEarned: 0 };
+    }
+
     const committed: SweetheartSaveV1 = {
       ...base,
       ...applied.progress,
@@ -352,6 +367,43 @@ async function commitCloudProgress(
 
     return { save: committed, coinsEarned: applied.coinsEarned };
   });
+}
+
+/**
+ * 兩份進度的內容是否相同。
+ *
+ * 只比真正的進度（星數、最遠波次、領獎紀錄），不看 updatedAt，也不看 map 的
+ * key 順序與陣列的順序——那些差異不代表玩家多了任何進度。
+ */
+export function sameProgress(
+  left: CampaignProgress,
+  right: CampaignProgress,
+): boolean {
+  return (
+    sameRecord(left.levelStars, right.levelStars)
+    && sameRecord(left.bestWave, right.bestWave)
+    && sameSet(left.claimedClear, right.claimedClear)
+    && sameSet(left.claimedThreeStars, right.claimedThreeStars)
+  );
+}
+
+function sameRecord(
+  left: Record<string, number>,
+  right: Record<string, number>,
+): boolean {
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length
+    && keys.every((key) => left[key] === right[key])
+  );
+}
+
+function sameSet(left: readonly string[], right: readonly string[]): boolean {
+  const members = new Set(left);
+  return (
+    members.size === new Set(right).size
+    && right.every((value) => members.has(value))
+  );
 }
 
 function claimPendingRewards(progress: SweetheartSaveV1): RunApplication {

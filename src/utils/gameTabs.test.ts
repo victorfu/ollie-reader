@@ -89,3 +89,47 @@ describe("openGameTab", () => {
     expect(tab.focus).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("navigateToGameInCurrentTab", () => {
+  it("navigates the current tab to the resolved same-origin game URL", async () => {
+    const assign = vi.fn();
+    const gameTabs = await import("./gameTabs");
+
+    gameTabs.navigateToGameInCurrentTab("/games/gacha?view=collection", assign);
+
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+      new URL("/games/gacha?view=collection", window.location.href).href,
+    );
+  });
+
+  it("refuses cross-origin targets", async () => {
+    const assign = vi.fn();
+    const gameTabs = await import("./gameTabs");
+
+    expect(() =>
+      gameTabs.navigateToGameInCurrentTab("https://example.com/games", assign),
+    ).toThrow();
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe("openGameTab when the browser blocks the new tab", () => {
+  it("returns null and forgets nothing so a later attempt can still open", async () => {
+    const tab: NamedTab = {
+      closed: false,
+      focus: vi.fn(),
+      location: { href: "about:blank" },
+    };
+    const openMock = vi
+      .spyOn(window, "open")
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce(tab as unknown as Window);
+    const gameTabs = await import("./gameTabs");
+
+    expect(gameTabs.openGameTab("/games/bunny")).toBeNull();
+    expect(gameTabs.openGameTab("/games/bunny")).toBe(tab);
+    expect(openMock).toHaveBeenCalledTimes(2);
+    expect(tab.focus).toHaveBeenCalledTimes(1);
+  });
+});

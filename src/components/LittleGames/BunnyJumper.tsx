@@ -34,11 +34,16 @@ import {
 } from "./lib/game-objects";
 import {
   applyCritterKnockback,
+  clampGapRangeToReachable,
   compensatePausedTimers,
   createPlatformRescuePosition,
   createShieldFallbackPosition,
   getBunnyScoreSummary,
+  getNextPlatformY,
+  getParticleAlpha,
   getPowerupIndicatorY,
+  isPlatformBelowView,
+  needsPlatformAhead,
   positiveModulo,
   resolvePlatformRescuePosition,
   shouldKeepGust,
@@ -100,6 +105,9 @@ type GameData = {
 type BunnyJumperProps = {
   onExit?: () => void;
 };
+
+// 安全上限：正常一幀只會補一兩片，避免異常狀態下無窮迴圈
+const MAX_PLATFORM_SPAWNS_PER_FRAME = 64;
 
 const POWERUP_DURATIONS_BY_TYPE: Record<PowerupType, number> = {
   [PowerupType.Flight]: GAME_CONFIG.POWERUP.DURATIONS.FLIGHT,
@@ -217,7 +225,9 @@ export default function BunnyJumper({ onExit }: BunnyJumperProps) {
     platforms.push(startPlatform);
 
     for (let i = 1; i < GAME_CONFIG.INITIAL_PLATFORMS; i++) {
-      const gapRange = getGapRangeWithScale(0, gapScaleValue);
+      const gapRange = clampGapRangeToReachable(
+        getGapRangeWithScale(0, gapScaleValue),
+      );
       const gap = randomInt(gapRange.min, gapRange.max);
       currentY -= gap;
 
@@ -688,52 +698,64 @@ export default function BunnyJumper({ onExit }: BunnyJumperProps) {
     const heightProgress = data.startY - data.maxHeight;
     const gapRange = getGapRangeWithScale(heightProgress, data.gapScale);
 
-    platforms.forEach((platform, index) => {
-      if (platform.y > data.cameraY + GAME_CONFIG.HEIGHT + 50) {
-        data.critters = data.critters.filter(
-          (c) => c.platformId !== platform.id,
-        );
-        const newY = data.cameraY - randomInt(gapRange.min, gapRange.max);
-        const newX = randomInt(
-          GAME_CONFIG.MARGIN_X,
-          GAME_CONFIG.WIDTH - GAME_CONFIG.MARGIN_X - GAME_CONFIG.PLATFORM.WIDTH,
-        );
-        const newType = selectPlatformType(heightProgress);
-        const newPlatform = createPlatform(newX, newY, newType);
-        platforms[index] = newPlatform;
+    // 掉出畫面下方的平台移除（連同站在上面的小怪）
+    for (let i = platforms.length - 1; i >= 0; i--) {
+      const platform = platforms[i];
+      if (!isPlatformBelowView(platform.y, data.cameraY)) continue;
+      data.critters = data.critters.filter(
+        (c) => c.platformId !== platform.id,
+      );
+      platforms.splice(i, 1);
+    }
 
-        if (Math.random() < GAME_CONFIG.CRITTER.SPAWN_CHANCE) {
-          data.critters.push(createCritter(newPlatform));
-        }
-        if (Math.random() < GAME_CONFIG.GUST.SPAWN_CHANCE) {
-          data.gusts.push(createGust(newPlatform.y - 40));
-        }
+    // 從「目前最高的平台」往上補，間距才會真的跟著高度階段與雲朵間距設定走；
+    // 一路補到畫面上緣以上，玩家不會看到空蕩蕩的天空。
+    for (
+      let spawned = 0;
+      spawned < MAX_PLATFORM_SPAWNS_PER_FRAME &&
+      needsPlatformAhead(platforms, data.cameraY);
+      spawned++
+    ) {
+      const newY = getNextPlatformY(platforms, data.cameraY, gapRange);
+      const newX = randomInt(
+        GAME_CONFIG.MARGIN_X,
+        GAME_CONFIG.WIDTH - GAME_CONFIG.MARGIN_X - GAME_CONFIG.PLATFORM.WIDTH,
+      );
+      const newType = selectPlatformType(heightProgress);
+      const newPlatform = createPlatform(newX, newY, newType);
+      platforms.push(newPlatform);
 
-        // 生成寶石
-        if (Math.random() < GAME_CONFIG.COLLECTIBLE.SPAWN_CHANCE) {
-          data.collectibles.push(
-            createCarrot(
-              newPlatform.x +
-                newPlatform.width / 2 -
-                GAME_CONFIG.COLLECTIBLE.CARROT_SIZE / 2,
-              newPlatform.y,
-            ),
-          );
-        }
-
-        // 生成道具（機率較低）
-        if (Math.random() < GAME_CONFIG.POWERUP.SPAWN_CHANCE) {
-          data.powerups.push(
-            createPowerup(
-              newPlatform.x +
-                newPlatform.width / 2 -
-                GAME_CONFIG.POWERUP.SIZE / 2,
-              newPlatform.y,
-            ),
-          );
-        }
+      if (Math.random() < GAME_CONFIG.CRITTER.SPAWN_CHANCE) {
+        data.critters.push(createCritter(newPlatform));
       }
-    });
+      if (Math.random() < GAME_CONFIG.GUST.SPAWN_CHANCE) {
+        data.gusts.push(createGust(newPlatform.y - 40));
+      }
+
+      // 生成寶石
+      if (Math.random() < GAME_CONFIG.COLLECTIBLE.SPAWN_CHANCE) {
+        data.collectibles.push(
+          createCarrot(
+            newPlatform.x +
+              newPlatform.width / 2 -
+              GAME_CONFIG.COLLECTIBLE.CARROT_SIZE / 2,
+            newPlatform.y,
+          ),
+        );
+      }
+
+      // 生成道具（機率較低）
+      if (Math.random() < GAME_CONFIG.POWERUP.SPAWN_CHANCE) {
+        data.powerups.push(
+          createPowerup(
+            newPlatform.x +
+              newPlatform.width / 2 -
+              GAME_CONFIG.POWERUP.SIZE / 2,
+            newPlatform.y,
+          ),
+        );
+      }
+    }
   };
 
   const drawRabbit = (
@@ -1112,9 +1134,7 @@ export default function BunnyJumper({ onExit }: BunnyJumperProps) {
       // 淡淡閃粉，暗示一次性
       ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
       for (let i = 0; i < 5; i++) {
-        // eslint-disable-next-line react-hooks/purity
         const sparkleX = x + 10 + Math.random() * (width - 20);
-        // eslint-disable-next-line react-hooks/purity
         const sparkleY = drawY + 4 + Math.random() * (height - 8);
         ctx.beginPath();
         ctx.arc(sparkleX, sparkleY, 1.8, 0, Math.PI * 2);
@@ -1627,7 +1647,7 @@ export default function BunnyJumper({ onExit }: BunnyJumperProps) {
 
     // 粒子效果
     collectParticles.forEach((particle) => {
-      const alpha = particle.life / particle.maxLife;
+      const alpha = getParticleAlpha(particle.life, particle.maxLife);
       const size = 4 * alpha;
       ctx.fillStyle = particle.color;
       ctx.globalAlpha = alpha;
@@ -2168,6 +2188,7 @@ export default function BunnyJumper({ onExit }: BunnyJumperProps) {
         <div className="relative">
           <canvas
             ref={canvasRef}
+            className="touch-none"
             style={{
               borderRadius: "24px",
               boxShadow:

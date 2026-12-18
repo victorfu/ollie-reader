@@ -187,3 +187,54 @@ export function advanceMeteorHorizontalMotion(
     cooldownElapsedSeconds,
   };
 }
+
+export const METEOR_FUEL_BASE_SPEED = 150;
+const METEOR_FUEL_SPEED_GAIN_PER_SECOND = 8;
+// Meteors cap their time-based speed bonus at +200; fuel uses the same ceiling
+// so a late-run cell never falls faster than the glider can reach it.
+export const METEOR_FUEL_MAX_SPEED_BONUS = 200;
+
+/**
+ * Fall speed (px/s) of a fuel cell. The tutorial has no clock pressure, so a
+ * child who lingers there always gets the gentle base speed.
+ */
+export function getMeteorFuelFallSpeed(
+  timeAliveSeconds: number,
+  isTutorial: boolean,
+): number {
+  if (isTutorial || !Number.isFinite(timeAliveSeconds)) {
+    return METEOR_FUEL_BASE_SPEED;
+  }
+  const bonus = Math.max(0, timeAliveSeconds) * METEOR_FUEL_SPEED_GAIN_PER_SECOND;
+  return METEOR_FUEL_BASE_SPEED + Math.min(METEOR_FUEL_MAX_SPEED_BONUS, bonus);
+}
+
+// The legacy render loop removed 0.5 px of shake per frame at 60 Hz.
+export const METEOR_SHAKE_DECAY_PER_SECOND = 0.5 / BASELINE_FRAME_SECONDS;
+
+export function decayMeteorShake(shake: number, deltaSeconds: number): number {
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return shake;
+  return Math.max(0, shake - METEOR_SHAKE_DECAY_PER_SECOND * deltaSeconds);
+}
+
+/** Random shake offset for one axis; none when the user prefers reduced motion. */
+export function getMeteorShakeOffset(
+  shake: number,
+  prefersReducedMotion: boolean,
+  random: () => number = Math.random,
+): number {
+  if (prefersReducedMotion || shake <= 0) return 0;
+  return (random() - 0.5) * shake;
+}
+
+/** Drift a background star by wall-clock time, wrapping at the bottom edge. */
+export function advanceMeteorStarY(
+  y: number,
+  speed: number,
+  deltaSeconds: number,
+  height: number,
+): number {
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return y;
+  const nextY = y + speed * deltaSeconds;
+  return nextY > height ? 0 : nextY;
+}

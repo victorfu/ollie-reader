@@ -55,3 +55,15 @@ export function openGameTab(to: string): Window | null {
   gameTabs.set(key, openedTab);
   return openedTab;
 }
+
+/**
+ * Fallback for when the browser refuses a new tab (popup blocker, in-app
+ * webview, some standalone PWA modes): play the game in the current tab.
+ */
+export function navigateToGameInCurrentTab(
+  to: string,
+  assign: (href: string) => void = (href) => window.location.assign(href),
+): void {
+  const { url } = resolveGameUrl(to);
+  assign(url.href);
+}

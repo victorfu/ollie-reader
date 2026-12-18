@@ -1,9 +1,14 @@
+import { logger } from "../../../utils/logger";
 import {
   GACHA_DRAW_COST,
   applyGachaAttempt,
   assertGachaOutcome,
   createEmptyGachaSave,
+  nextGachaEmptyStreak,
+  normalizeGachaEmptyStreak,
   normalizeGachaSave,
+  parseGachaRefundedCoins,
+  resolveGachaOutcome,
 } from "./gachaLogic";
 import type {
   CommittedGachaAttempt,
@@ -193,12 +198,14 @@ function parseDrawResult(value: unknown): GachaDrawResult | null {
     Number.isSafeInteger(value.totalDraws) &&
     value.totalDraws > 0
   ) {
+    const refundedCoins = parseGachaRefundedCoins(value);
     return {
       kind: "character",
       characterId: value.characterId,
       isNew: value.isNew,
       ownedCount: value.ownedCount,
       totalDraws: value.totalDraws,
+      ...(refundedCoins > 0 ? { refundedCoins } : {}),
     };
   }
   return null;
@@ -520,7 +527,10 @@ export async function recordGachaAttempt(
   assertResetVersion(expectedResetVersion);
   assertAttemptId(attemptId);
 
-  const [{ doc, runTransaction, serverTimestamp }, { db }] = await Promise.all([
+  const [
+    { deleteField, doc, runTransaction, serverTimestamp },
+    { db },
+  ] = await Promise.all([
     import("../../../utils/firestore"),
     import("../../../utils/firebaseUtil"),
   ]);
@@ -545,17 +555,20 @@ export async function recordGachaAttempt(
       rawPendingReveal,
       currentSave,
     );
-    if (rawPendingReveal != null) {
-      if (existingPendingReveal?.attemptId === attemptId) {
+    if (existingPendingReveal) {
+      if (existingPendingReveal.attemptId === attemptId) {
         return {
           committed: existingPendingReveal.committedAttempt,
           pendingReveal: existingPendingReveal,
         };
       }
       throw new GachaPendingRevealConflictError(
-        existingPendingReveal?.attemptId ?? "unknown",
+        existingPendingReveal.attemptId,
       );
     }
+    // A receipt that no longer parses can never be revealed or acknowledged;
+    // treating it as pending would block every future pull.
+    const discardsUnreadableReceipt = rawPendingReveal != null;
 
     if (currentSave.resetVersion !== expectedResetVersion) {
       throw new GachaResetConflictError(
@@ -570,9 +583,19 @@ export async function recordGachaAttempt(
     if (availableCoins < GACHA_DRAW_COST) {
       throw new GachaInsufficientCoinsError(GACHA_DRAW_COST, availableCoins);
     }
-    const coinsAfter = availableCoins - GACHA_DRAW_COST;
 
-    const applied = applyGachaAttempt(currentSave, outcome);
+    // The pity decision uses the streak read by this transaction attempt, so
+    // concurrent tabs and Firestore retries cannot skip or double-count it.
+    const emptyStreak = normalizeGachaEmptyStreak(
+      isRecord(rawData) ? rawData.emptyStreak : undefined,
+    );
+    const resolvedOutcome = resolveGachaOutcome(outcome, emptyStreak);
+    const applied = applyGachaAttempt(currentSave, resolvedOutcome);
+    const refundedCoins =
+      applied.result.kind === "character"
+        ? (applied.result.refundedCoins ?? 0)
+        : 0;
+    const coinsAfter = availableCoins - GACHA_DRAW_COST + refundedCoins;
     const timestamp = serverTimestamp();
     const pendingRevealData = {
       schemaVersion: 1,
@@ -588,13 +611,15 @@ export async function recordGachaAttempt(
       schemaVersion: 1,
       resetVersion: applied.save.resetVersion,
       totalDraws: applied.save.totalDraws,
+      emptyStreak: nextGachaEmptyStreak(emptyStreak, resolvedOutcome),
       pendingReveal: pendingRevealData,
       updatedAt: timestamp,
     };
 
-    if (outcome.kind === "character") {
+    if (resolvedOutcome.kind === "character") {
       writeData.ownedCounts = {
-        [outcome.characterId]: applied.save.ownedCounts[outcome.characterId],
+        [resolvedOutcome.characterId]:
+          applied.save.ownedCounts[resolvedOutcome.characterId],
       };
     } else if (!snapshot.exists()) {
       writeData.ownedCounts = {};
@@ -605,6 +630,13 @@ export async function recordGachaAttempt(
     }
 
     if (snapshot.exists()) {
+      if (discardsUnreadableReceipt) {
+        logger.warn(
+          "Discarding an unreadable gacha pending reveal before a new pull",
+        );
+        // Delete first: the merge below would otherwise keep its stale leaves.
+        transaction.update(ref, { pendingReveal: deleteField() });
+      }
       transaction.set(ref, writeData, { merge: true });
     } else {
       transaction.set(ref, writeData);
@@ -661,9 +693,18 @@ export async function acknowledgeGachaPendingReveal(
     }
     const rawData = snapshot.data();
     const save = normalizeGachaSave(rawData);
-    const pendingReveal = isRecord(rawData)
-      ? parseGachaCloudPendingReveal(rawData.pendingReveal, save)
-      : null;
+    const rawPendingReveal = isRecord(rawData)
+      ? rawData.pendingReveal
+      : undefined;
+    const pendingReveal = parseGachaCloudPendingReveal(rawPendingReveal, save);
+    if (!pendingReveal && rawPendingReveal != null) {
+      // Nothing can ever reveal this receipt; remove it so pulls can resume.
+      logger.warn("Deleting an unreadable gacha pending reveal");
+      transaction.update(ref, {
+        pendingReveal: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     if (!pendingReveal || pendingReveal.attemptId !== attemptId) {
       return {
         acknowledged: false,
@@ -712,6 +753,14 @@ export async function resetGachaCollection(
     const currentSave = snapshot.exists()
       ? normalizeGachaSave(rawData)
       : createEmptyGachaSave();
+    // A paid capsule that has not been opened must be revealed first; only an
+    // unreadable receipt is dropped by the reset below.
+    const unopenedReveal = isRecord(rawData)
+      ? parseGachaCloudPendingReveal(rawData.pendingReveal, currentSave)
+      : null;
+    if (unopenedReveal) {
+      throw new GachaPendingRevealConflictError(unopenedReveal.attemptId);
+    }
     const resetSave: GachaSaveV1 = {
       schemaVersion: 1,
       resetVersion: currentSave.resetVersion + 1,
@@ -722,6 +771,7 @@ export async function resetGachaCollection(
     const resetData: Record<string, unknown> = {
       ...resetSave,
       unknownOwnedCounts: {},
+      emptyStreak: 0,
       resetAt: timestamp,
       updatedAt: timestamp,
     };

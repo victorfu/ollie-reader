@@ -144,3 +144,77 @@ export function getBunnyScoreSummary(
     gemCount: carrotCount,
   };
 }
+
+type GapRange = { min: number; max: number };
+
+/** Share of the jump apex a gap may use, leaving room to land on top. */
+const REACHABLE_GAP_RATIO = 0.75;
+/** Platforms are recycled once they are this far below the visible area. */
+const PLATFORM_RECYCLE_MARGIN = 50;
+/**
+ * Keep platforms generated this far above the top of the view, so a platform
+ * (and the gem, power-up or gust that rides on it) exists before it scrolls in.
+ */
+export const PLATFORM_SPAWN_AHEAD = 200;
+
+/** Height of a normal jump: v² / 2g. */
+export function getJumpApex(): number {
+  return GAME_CONFIG.JUMP_FORCE ** 2 / (2 * GAME_CONFIG.GRAVITY);
+}
+
+/** Largest vertical gap a normal jump clears with a safety margin. */
+export function getMaxReachableGap(): number {
+  return Math.floor(getJumpApex() * REACHABLE_GAP_RATIO);
+}
+
+/** Cap a gap range so even the widest setting stays climbable. */
+export function clampGapRangeToReachable(range: GapRange): GapRange {
+  const max = Math.min(range.max, getMaxReachableGap());
+  return { min: Math.min(range.min, max), max };
+}
+
+export function isPlatformBelowView(platformY: number, cameraY: number): boolean {
+  return platformY > cameraY + GAME_CONFIG.HEIGHT + PLATFORM_RECYCLE_MARGIN;
+}
+
+function getHighestPlatformY(
+  platforms: readonly Pick<Platform, "y">[],
+): number | null {
+  let highest: number | null = null;
+  for (const platform of platforms) {
+    if (highest === null || platform.y < highest) highest = platform.y;
+  }
+  return highest;
+}
+
+/** True while the stack of platforms does not yet reach past the view top. */
+export function needsPlatformAhead(
+  platforms: readonly Pick<Platform, "y">[],
+  cameraY: number,
+): boolean {
+  const highest = getHighestPlatformY(platforms);
+  return highest === null || highest >= cameraY - PLATFORM_SPAWN_AHEAD;
+}
+
+/**
+ * Y for the next platform: one gap above the highest existing platform. Using
+ * the camera as the base instead packs every platform into one screen and
+ * makes the spacing ignore both the difficulty tier and the spacing slider.
+ */
+export function getNextPlatformY(
+  platforms: readonly Pick<Platform, "y">[],
+  cameraY: number,
+  gapRange: GapRange,
+  random: () => number = Math.random,
+): number {
+  const { min, max } = clampGapRangeToReachable(gapRange);
+  const gap = min + Math.floor(random() * (max - min + 1));
+  const baseY = getHighestPlatformY(platforms) ?? cameraY + GAME_CONFIG.HEIGHT;
+  return baseY - gap;
+}
+
+/** Particles can start with more life than maxLife; keep alpha drawable. */
+export function getParticleAlpha(life: number, maxLife: number): number {
+  if (!(maxLife > 0)) return 0;
+  return clamp(life / maxLife, 0, 1);
+}

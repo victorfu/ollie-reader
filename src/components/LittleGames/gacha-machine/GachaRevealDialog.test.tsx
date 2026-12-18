@@ -174,3 +174,26 @@ describe("GachaRevealDialog", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 });
+
+describe("GachaRevealDialog duplicate refund", () => {
+  it("tells the player how many tokens came back for a duplicate", () => {
+    renderDialog(
+      { ...NEW_RESULT, isNew: false, ownedCount: 2, refundedCoins: 20 },
+      true,
+    );
+
+    const refund = container.querySelector('[data-testid="gacha-refund"]');
+    expect(refund?.textContent).toContain("退還 20 代幣");
+  });
+
+  it("shows no refund line for a new character, an empty capsule, or an old duplicate receipt", () => {
+    renderDialog(NEW_RESULT, true);
+    expect(container.querySelector('[data-testid="gacha-refund"]')).toBeNull();
+
+    renderDialog({ kind: "miss", totalDraws: 4 }, true);
+    expect(container.querySelector('[data-testid="gacha-refund"]')).toBeNull();
+
+    renderDialog({ ...NEW_RESULT, isNew: false, ownedCount: 2 }, true);
+    expect(container.querySelector('[data-testid="gacha-refund"]')).toBeNull();
+  });
+});

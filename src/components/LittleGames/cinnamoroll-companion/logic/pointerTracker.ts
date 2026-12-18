@@ -29,6 +29,18 @@ export type PointerTracker = {
   reset(now: number): TrackerEvent[];
 };
 
+function isEarPress(sample: PointerSample): boolean {
+  return Boolean(sample.petting) && (sample.part === "leftEar" || sample.part === "rightEar");
+}
+
+/**
+ * Whether a press starts a turn drag (rather than petting the head or an
+ * ear). A turn only needs pointer positions, never what is under the pointer.
+ */
+export function isTurnPress(sample: PointerSample): boolean {
+  return !isEarPress(sample) && (!sample.onHead || !sample.petting);
+}
+
 /** Movement a tap needs before it becomes a turn. */
 const TURN_SLOP_PX = 6;
 
@@ -106,11 +118,11 @@ export function createPointerTracker(): PointerTracker {
       stroked = false;
       moved = false;
       lastReaction = -Infinity;
-      if (sample.petting && (part === "leftEar" || part === "rightEar")) {
+      if (isEarPress(sample)) {
         mode = "ear";
         return { capture: true, events: [] };
       }
-      if (!sample.onHead || !sample.petting) {
+      if (isTurnPress(sample)) {
         mode = "turn";
         turning = false;
         return { capture: true, events: [] };

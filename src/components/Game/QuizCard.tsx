@@ -167,6 +167,7 @@ export function QuizCard({
         spread: 65,
         origin: { y: 0.6 },
         colors: ["#f9a8d4", "#c4b5fd", "#fbcfe8", "#fcd34d"],
+        disableForReducedMotion: true,
       });
     } else if (lastAnswerCorrect === false) {
       playSound("wrong");
@@ -452,7 +453,7 @@ export function QuizCard({
                       aria-label={t("adventure.quiz.listenAgainWord", {
                         word: question.word,
                       })}
-                      className="btn btn-ghost btn-xs btn-circle"
+                      className="btn btn-ghost btn-xs btn-circle pointer-coarse:size-11"
                     >
                       <Volume2
                         className="h-4 w-4"

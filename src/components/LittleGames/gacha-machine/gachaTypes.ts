@@ -92,7 +92,15 @@ export type GachaSaveV1 = {
 };
 
 export type GachaOutcome =
-  | { kind: "miss" }
+  | {
+      kind: "miss";
+      /**
+       * Character handed out instead when the empty-streak pity applies. The
+       * streak is only known inside the pull transaction, so the browser
+       * supplies the fallback up front. Absent when wins are disabled.
+       */
+      pityCharacterId?: GachaCharacterId;
+    }
   | { kind: "character"; characterId: GachaCharacterId };
 
 export type GachaDrawResult =
@@ -106,6 +114,8 @@ export type GachaDrawResult =
       isNew: boolean;
       ownedCount: number;
       totalDraws: number;
+      /** Tokens returned in the pull transaction for a duplicate character. */
+      refundedCoins?: number;
     };
 
 export type AppliedGachaAttempt = {

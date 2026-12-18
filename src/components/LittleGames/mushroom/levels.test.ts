@@ -8,6 +8,7 @@ import {
   getFlatRunEnemyOffsets,
   getIslandChainStartY,
   LEVEL_COUNT,
+  solidGroundSpans,
   TUTORIAL_LEVEL,
 } from "./levels";
 import type { Level, Platform } from "./types";
@@ -207,7 +208,149 @@ describe("mushroom buildLevels（程序化尾段）", () => {
   });
 });
 
+// 平台在整個生命週期佔用的範圍（移動平台含完整行程）
+const occupiedRect = (p: Platform) => {
+  const rx = p.move?.axis === "x" ? p.move.range : 0;
+  const ry = p.move?.axis === "y" ? p.move.range : 0;
+  return { x: p.x - rx, y: p.y - ry, w: p.w + rx * 2, h: p.h + ry * 2 };
+};
+
+const circleHitsRect = (
+  c: { x: number; y: number; r: number },
+  rect: { x: number; y: number; w: number; h: number },
+) => {
+  const nx = Math.max(rect.x, Math.min(c.x, rect.x + rect.w));
+  const ny = Math.max(rect.y, Math.min(c.y, rect.y + rect.h));
+  return (c.x - nx) ** 2 + (c.y - ny) ** 2 < c.r ** 2;
+};
+
+describe("mushroom 程序化尾段的道具與金幣", () => {
+  it("不會生成在實心平台裡面（多種子、多設定）", () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      const levels = withSeed(seed, () =>
+        buildLevels({ ...DEFAULTS, powerupFrequency: 2 }),
+      );
+      levels.forEach((lvl, i) => {
+        const rects = lvl.platforms.map(occupiedRect);
+        for (const pickup of [...lvl.powerups, ...lvl.coins]) {
+          const blocked = rects.find((rect) => circleHitsRect(pickup, rect));
+          expect(
+            blocked,
+            `L${i + 1} seed ${seed}：(${pickup.x},${pickup.y}) 卡在平台裡`,
+          ).toBeUndefined();
+        }
+      });
+    }
+  });
+});
+
+describe("mushroom 檢查點", () => {
+  it("solidGroundSpans 合併相鄰地面段，橋與彈簧不算地面", () => {
+    const groundY = HEIGHT - 40;
+    expect(
+      solidGroundSpans([
+        { x: 0, y: groundY, w: 100, h: 60 },
+        { x: 100, y: groundY, w: 50, h: 60 },
+        { x: 150, y: groundY, w: 200, h: 14 }, // 橋
+        { x: 400, y: groundY, w: 100, h: 60 },
+        { x: 420, y: HEIGHT - 56, w: 60, h: 16, kind: "spring" },
+      ]),
+    ).toEqual([
+      [0, 150],
+      [400, 500],
+    ]);
+  });
+
+  it("每關在手工段與尾段接縫附近有一個檢查點", () => {
+    for (const seed of [1, 42, 20260713]) {
+      const levels = withSeed(seed, () => buildLevels(DEFAULTS));
+      levels.forEach((lvl, i) => {
+        const seam = BASE_LEVELS[i].flag.x + 200;
+        const near = (lvl.checkpoints ?? []).some(
+          (cp) => Math.abs(cp - seam) <= 600,
+        );
+        expect(near, `L${i + 1} 接縫缺檢查點 (seed ${seed})`).toBe(true);
+      });
+    }
+  });
+
+  it("檢查點依序排列，間距不超過約 3000px", () => {
+    for (let seed = 1; seed <= 100; seed++) {
+      const levels = withSeed(seed, () => buildLevels(DEFAULTS));
+      levels.forEach((lvl, i) => {
+        const stops = [80, ...(lvl.checkpoints ?? []), lvl.flag.x];
+        for (let k = 1; k < stops.length; k++) {
+          const gap = stops[k] - stops[k - 1];
+          expect(gap, `L${i + 1} seed ${seed} 順序錯誤`).toBeGreaterThan(0);
+          expect(gap, `L${i + 1} seed ${seed} 間距過大`).toBeLessThanOrEqual(3000);
+        }
+      });
+    }
+  });
+
+  it("檢查點站在實心地面上，重生落點不在坑上也不卡進平台", () => {
+    for (let seed = 1; seed <= 100; seed++) {
+      const levels = withSeed(seed, () => buildLevels(DEFAULTS));
+      levels.forEach((lvl, i) => {
+        for (const cp of lvl.checkpoints ?? []) {
+          const label = `L${i + 1} seed ${seed} 檢查點 ${cp}`;
+          // 玩家寬 36，重生時以檢查點為中心
+          const left = cp - 18;
+          const right = cp + 18;
+          const onGround = solidGroundSpans(lvl.platforms).some(
+            ([start, end]) => start <= left && end >= right,
+          );
+          expect(onGround, `${label} 不在地面上`).toBe(true);
+          // 從重生高度（HEIGHT-140）一路落到地面的通道必須淨空
+          const column = { x: left, y: HEIGHT - 140, w: 36, h: 100 };
+          const blocked = lvl.platforms.map(occupiedRect).some(
+            (r) =>
+              column.x < r.x + r.w &&
+              column.x + column.w > r.x &&
+              column.y < r.y + r.h &&
+              column.y + column.h > r.y,
+          );
+          expect(blocked, `${label} 被平台擋住`).toBe(false);
+        }
+      });
+    }
+  });
+});
+
 describe("mushroom TUTORIAL_LEVEL（教學關）", () => {
+  it("敵人都被限制在自己的區段，不會走過任何一道門", () => {
+    const gates = TUTORIAL_LEVEL.gates ?? [];
+    for (const e of TUTORIAL_LEVEL.enemies) {
+      // 活動範圍：明確的巡邏邊界，或腳下的浮台（邊緣會折返）
+      const perch = TUTORIAL_LEVEL.platforms.find(
+        (p) =>
+          p.y + p.h < HEIGHT - 0.5 &&
+          Math.abs(p.y - (e.y + e.h)) <= 2 &&
+          e.x >= p.x &&
+          e.x + e.w <= p.x + p.w,
+      );
+      const range = e.patrol
+        ? [e.patrol.minX, e.patrol.maxX]
+        : perch
+          ? [perch.x, perch.x + perch.w]
+          : null;
+      expect(range, `敵人 x=${e.x} 沒有活動範圍限制`).not.toBeNull();
+      const [min, max] = range!;
+      expect(e.x).toBeGreaterThanOrEqual(min);
+      expect(e.x + e.w).toBeLessThanOrEqual(max);
+      for (const gate of gates) {
+        const crossesGate = min < gate.x + 24 && max > gate.x;
+        expect(crossesGate, `敵人 x=${e.x} 會穿過門 ${gate.id}`).toBe(false);
+        // 門的判定範圍 [gate.x-600, gate.x] 內外不可跨界
+        const straddles =
+          (min < gate.x - 600 && max > gate.x - 600) ||
+          (min < gate.x && max > gate.x);
+        expect(straddles, `敵人 x=${e.x} 跨進門 ${gate.id} 的判定範圍`).toBe(false);
+      }
+    }
+  });
+
+
   it("標記為教學關且不進入 buildLevels 的結果", () => {
     expect(TUTORIAL_LEVEL.tutorial).toBe(true);
     const levels = withSeed(1, () => buildLevels(DEFAULTS));

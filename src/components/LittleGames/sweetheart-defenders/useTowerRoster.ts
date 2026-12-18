@@ -19,6 +19,9 @@ export type TowerRoster = {
   isSignedIn: boolean;
 };
 
+/** 這段時間內的 focus / visibilitychange 算同一次「切回分頁」。 */
+const RETURN_DEDUPE_MS = 1000;
+
 type RosterSession = {
   uid: string | null;
   owned: GachaSaveV1["ownedCounts"];
@@ -82,16 +85,27 @@ export function useTowerRoster(): TowerRoster {
           logger.warn("甜心防衛隊：讀取扭蛋收藏失敗，改用本機快取", error);
         });
     };
-    const refreshOnReturn = (): void => {
+    const refresh = (): void => {
       // Same-tab acknowledgements update localStorage without a storage event.
       refreshFromCache();
       refreshFromCloud();
+    };
+    // 切回分頁時瀏覽器會連續送出 visibilitychange 與 focus；那是同一次「回來」，
+    // 只抓一次雲端。第二個事件整個略過——連本機快取都不重讀，因為那會讓
+    // requestSequence 往前跳，把第一個事件剛送出的雲端回應作廢。
+    let lastReturnAt = Number.NEGATIVE_INFINITY;
+    const refreshOnReturn = (): void => {
+      const now = Date.now();
+      if (now - lastReturnAt < RETURN_DEDUPE_MS) return;
+      lastReturnAt = now;
+      refresh();
     };
     const handleStorage = (event: StorageEvent): void => {
       if (event.key !== cacheKey) return;
       // Apply the spoiler-safe local baseline immediately, then reconcile the
       // authoritative cloud state. This also invalidates any older response.
-      refreshOnReturn();
+      // 另一個分頁的更新是新資訊，不受「同一次回來」的去重限制。
+      refresh();
     };
     const handleVisibilityChange = (): void => {
       if (document.visibilityState === "visible") refreshOnReturn();

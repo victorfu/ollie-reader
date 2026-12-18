@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getBestScore } from "./lib/game-utils";
 import { GACHA_CHARACTER_IDS } from "./gacha-machine/gachaTypes";
-import { openGameTab } from "../../utils/gameTabs";
+import {
+  navigateToGameInCurrentTab,
+  openGameTab,
+} from "../../utils/gameTabs";
 import { T } from "../common/T";
 import { HintText } from "../common/HintText";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -157,8 +160,9 @@ export default function GameHub() {
   );
 
   // 每個完整遊戲 URL 對應一個分頁；重複進入時保留遊戲狀態並聚焦既有分頁。
+  // 新分頁被擋下（彈出視窗封鎖、App 內建瀏覽器、部分 PWA 模式）時改在目前分頁開啟。
   const openGame = useCallback((to: string) => {
-    openGameTab(to);
+    if (!openGameTab(to)) navigateToGameInCurrentTab(to);
   }, []);
 
   return (

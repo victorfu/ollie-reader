@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import { LEVELS, getLevel } from "./levels";
 import { getEnemy } from "./enemies";
 import { getCharacter, DEFAULT_ROSTER_IDS } from "./characters";
-import { HEIGHT, PATH_WIDTH, SLOT_RADIUS, STEP_MS, WIDTH } from "../constants";
+import {
+  HEIGHT,
+  MAX_SQUAD_SIZE,
+  PATH_WIDTH,
+  SLOT_RADIUS,
+  STEP_MS,
+  THREE_STAR_CAKE_RATIO,
+  WIDTH,
+} from "../constants";
 import { ARCHETYPE_BASE } from "./elements";
 import { pathCoverage, planSlots } from "./slotPlanner";
 import { distanceToPath } from "../engine/path";
@@ -10,10 +18,11 @@ import { getPlaceCost } from "../engine/economy";
 import {
   compileLevel,
   createBattle,
+  getUltimateStatus,
   stepSimulation,
 } from "../engine/simulation";
 import { previewWave } from "../engine/waves";
-import type { Command, LevelSpec } from "../types";
+import type { BattleState, Command, LevelSpec } from "../types";
 
 function pathLength(points: { x: number; y: number }[]): number {
   return points
@@ -185,7 +194,7 @@ describe("level geometry", () => {
     },
   );
 
-  it.each(REDESIGNED.map((level) => [level.nameZh, level] as const))(
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
     "%s can actually place every slot it asks for",
     (_name, level) => {
       // planSlots 擠不下時會少給，關卡要的數量得是排得出來的數量。
@@ -195,10 +204,12 @@ describe("level geometry", () => {
 
   it("gives later levels more slots to work with", () => {
     for (let i = 1; i < LEVELS.length; i += 1) {
+      // 比的是實際排出來的塔位數，不是關卡「要求」的數字——planSlots 擠不下
+      // 時曾經默默少給（蜂蜜漩渦要 18 個只拿到 15 個），用要求值比等於沒比。
       expect(
-        LEVELS[i].slotPlan.count,
+        slotsOf(LEVELS[i]).length,
         `${LEVELS[i].nameZh} 的塔位不比前一關多`,
-      ).toBeGreaterThanOrEqual(LEVELS[i - 1].slotPlan.count);
+      ).toBeGreaterThanOrEqual(slotsOf(LEVELS[i - 1]).length);
     }
   });
 
@@ -424,34 +435,44 @@ describe("getLevel", () => {
 /**
  * 每張地圖都用無渲染快跑實際打一遍。
  *
- * 這裡鎖的是難度的「形狀」：隨便亂放在輕鬆難度一定要過得去（不然小孩會卡在
- * 第一張圖），而一個像樣的組合在普通難度要能通關。純看數字很難確定波表產生器
- * 調出來的關卡真的能玩，所以直接跑。
+ * 這裡鎖的是難度的「形狀」：前三關不靠絕招也過得去（小孩還在學怎麼蓋塔，
+ * 不會記得按大招），之後每一關只要有升級、有放絕招就一定打得過。純看數字很難
+ * 確定波表產生器調出來的關卡真的能玩，所以直接跑。
+ *
+ * 隊伍一律是**合法的**：最多 MAX_SQUAD_SIZE 隻，而且只用不必抽扭蛋就有的預設
+ * 班底。以前這裡輪流放 8 隻、6 隻不同的角色，還混了稀有角色——遊戲裡根本
+ * 帶不出那種隊伍，測出來的難度不是玩家會遇到的難度。
  */
 describe("every level is actually beatable", () => {
   /**
-   * 「懂遊戲、而且有在抽扭蛋的玩家」會蓋的組合。
+   * 一支像樣的預設隊伍：爆裂清群、狙擊點 Boss、重砲破甲、速射補刀、藤蔓控場。
    *
-   * 角色改由扭蛋解鎖之後，能打到後段的人一定抽過幾隻好的，所以這裡刻意混進
-   * 幾個高稀有度的——只用預設班底（全 common）當基準，會把難度標準訂得比
-   * 真實情況低太多。
+   * 便宜的排前面沒有意義（預設班底全是 60 的 common），順序只決定塔位怎麼輪。
    */
-  const GOOD_BUILD = [
-    // 便宜的排前面：塔防的錢滾錢是靠先鋪滿防線，先買貴的會鋪不滿、
-    // 殺不掉怪、更沒錢，直接掉進死亡螺旋。
-    "minna-no-tabo", // ember 爆裂 · 連鎖（common）
-    "shiro", // light 狙擊 · 毒液（common）
-    "chococat", // crystal 重砲 · 連鎖（common）
-    "pochacco", // spark 速射 · 毒液（common）
-    "keroppi", // leaf 藤蔓 · 冰霜（common）
-    "usahana", // star 應援 · 毒液（common）
-    "hiroshi-nohara", // ember 爆裂 · 碎甲（rare）
-    "aggretsuko", // ember 爆裂 · 連鎖（rare）
+  const SENSIBLE_SQUAD = [
+    "minna-no-tabo", // ember 爆裂 · 連鎖
+    "shiro", // light 狙擊 · 毒液
+    "chococat", // crystal 重砲 · 連鎖
+    "pochacco", // spark 速射 · 毒液
+    "keroppi", // leaf 藤蔓 · 冰霜
   ];
 
+  /** 六隻預設班底挑五隻的全部組合——「小孩隨便選」能選出來的所有隊伍。 */
+  const EVERY_DEFAULT_SQUAD = DEFAULT_ROSTER_IDS.map((left) =>
+    DEFAULT_ROSTER_IDS.filter((id) => id !== left),
+  );
+
+  const FINALE = LEVELS[LEVELS.length - 1];
+
+  /**
+   * 模擬一個會做基本功的玩家：有錢就補塔位，塔位滿了就輪流升級，每一波都
+   * 提早出發。useUltimates 開著時，絕招一亮就按、大絕招集滿就放——這是
+   * 「絕招用到最滿」的上限，真人只會比它慢。
+   */
   function playThrough(
     level: LevelSpec,
-    build: string[],
+    squad: string[],
+    { useUltimates }: { useUltimates: boolean },
   ) {
     const compiled = compileLevel(level);
     const state = createBattle(compiled, 99);
@@ -464,7 +485,7 @@ describe("every level is actually beatable", () => {
       const commands: Command[] = [];
 
       if (placed < slotIds.length) {
-        const characterId = build[placed % build.length];
+        const characterId = squad[placed % squad.length];
         if (state.frosting >= getPlaceCost(getCharacter(characterId)!)) {
           commands.push({
             kind: "placeTower",
@@ -486,6 +507,18 @@ describe("every level is actually beatable", () => {
         }
       }
 
+      if (useUltimates) {
+        for (const characterId of squad) {
+          // 跟畫面上的按鈕同一條判斷：亮著才按。
+          if (getUltimateStatus(state, characterId) === "ready") {
+            commands.push({ kind: "castUltimate", characterId });
+          }
+        }
+        if (state.teamCharge >= 1 && state.enemies.length > 0) {
+          commands.push({ kind: "castTeamUltimate" });
+        }
+      }
+
       if (state.phase === "prep") commands.push({ kind: "startWave" });
 
       stepSimulation(state, compiled, commands, STEP_MS);
@@ -495,10 +528,23 @@ describe("every level is actually beatable", () => {
     return state;
   }
 
+  const threeStars = (state: BattleState) =>
+    state.phase === "cleared" &&
+    state.cakes >= state.maxCakes * THREE_STAR_CAKE_RATIO;
+
+  it("only ever fields squads the squad screen would allow", () => {
+    for (const squad of [SENSIBLE_SQUAD, ...EVERY_DEFAULT_SQUAD]) {
+      expect(squad.length).toBeLessThanOrEqual(MAX_SQUAD_SIZE);
+      expect(new Set(squad).size).toBe(squad.length);
+      for (const id of squad) expect(DEFAULT_ROSTER_IDS).toContain(id);
+    }
+    expect(EVERY_DEFAULT_SQUAD).toHaveLength(6);
+  });
+
   it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
-    "%s can be cleared on normal with a sensible build",
+    "%s can be cleared by a sensible default squad that upgrades and uses ultimates",
     (_name, level) => {
-      const state = playThrough(level, GOOD_BUILD);
+      const state = playThrough(level, SENSIBLE_SQUAD, { useUltimates: true });
 
       expect(state.phase).toBe("cleared");
       expect(state.waveIndex).toBe(level.waves.length - 1);
@@ -506,22 +552,124 @@ describe("every level is actually beatable", () => {
   );
 
   it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
-    "%s can be cleared on easy even when the pets are picked at random",
+    "%s can be cleared whichever five default pets are picked",
+    { timeout: 30_000 },
     (_name, level) => {
-      const state = playThrough(level, DEFAULT_ROSTER_IDS);
+      for (const squad of EVERY_DEFAULT_SQUAD) {
+        const state = playThrough(level, squad, { useUltimates: true });
 
-      expect(state.phase).toBe("cleared");
+        expect(state.phase, `隊伍 ${squad.join("、")} 過不了`).toBe("cleared");
+      }
     },
   );
 
-  // 八張圖 × 三難度的完整快跑；地圖變長之後跑得比預設 5 秒久。
+  it.each(LEVELS.slice(0, 3).map((level) => [level.nameZh, level] as const))(
+    "%s can be cleared without ever touching an ultimate",
+    { timeout: 30_000 },
+    (_name, level) => {
+      // 前三關是學習關：不知道絕招是什麼、也不會按的小孩也要過得了。
+      for (const squad of [SENSIBLE_SQUAD, ...EVERY_DEFAULT_SQUAD]) {
+        const state = playThrough(level, squad, { useUltimates: false });
+
+        expect(state.phase, `隊伍 ${squad.join("、")} 過不了`).toBe("cleared");
+      }
+    },
+  );
+
+  it("keeps ultimates worth pressing on the later levels", () => {
+    // 絕招不能只是裝飾：同一支隊伍在壓軸關，有按絕招要守得比沒按好。
+    const withUltimates = playThrough(FINALE, SENSIBLE_SQUAD, {
+      useUltimates: true,
+    });
+    const without = playThrough(FINALE, SENSIBLE_SQUAD, {
+      useUltimates: false,
+    });
+
+    expect(withUltimates.cakes).toBeGreaterThanOrEqual(without.cakes);
+    expect(withUltimates.timeMs).toBeLessThan(without.timeMs);
+  });
+
+  /**
+   * 「同一隻便宜角色鋪滿全場、絕招一亮就按」的退化打法。
+   *
+   * 修正前充能速度與絕招威力都跟塔數成正比（合起來是平方）：19 個塔位全放
+   * Shiro，86 秒就三星打完壓軸關；鋪滿 Pochacco、Keroppi、Tabo 也全都三星。
+   * 現在時間充能以角色為單位、傷害充能與威力照名次遞減之後，這招不再是捷徑。
+   */
+  describe("one cheap character on every slot, ultimate on cooldown", () => {
+    const spam = (characterId: string) =>
+      playThrough(FINALE, [characterId], { useUltimates: true });
+
+    it.each(DEFAULT_ROSTER_IDS)(
+      "%s cannot rush the final level",
+      (characterId) => {
+        const state = spam(characterId);
+
+        // 正常的隊伍絕招全開也要 4 分半以上；修正前這招最快 86 秒。
+        if (state.phase === "cleared") {
+          expect(state.timeMs).toBeGreaterThan(4 * 60 * 1000);
+        }
+      },
+    );
+
+    it.each(["pochacco", "tuxedosam", "keroppi", "minna-no-tabo"])(
+      "%s no longer three-stars the final level",
+      (characterId) => {
+        expect(threeStars(spam(characterId))).toBe(false);
+      },
+    );
+
+    it("never beats the final level faster than a proper squad does", () => {
+      const proper = playThrough(FINALE, SENSIBLE_SQUAD, {
+        useUltimates: true,
+      });
+      expect(threeStars(proper)).toBe(true);
+
+      for (const characterId of DEFAULT_ROSTER_IDS) {
+        const state = spam(characterId);
+        if (threeStars(state)) {
+          expect(
+            state.timeMs,
+            `鋪滿 ${characterId} 比正常隊伍還快`,
+          ).toBeGreaterThanOrEqual(proper.timeMs);
+        }
+      }
+    });
+
+    /**
+     * 已知還守得住三星的兩隻，原因都不是絕招：
+     *
+     * - Chococat（重砲）完全不按絕招也是三星——壓軸關兩隻 Boss 的元素都被晶石
+     *   克制，這是塔與關卡的相剋，不是絕招疊加。
+     * - Shiro（狙擊）不按絕招只差三隻殘血 Boss（剩 3 塊蛋糕），「必中一擊」
+     *   補上那一點就過了；把倍率砍半也一樣。
+     *
+     * 這條測試把現況釘住：哪天重新平衡塔或重畫壓軸關，讓它們也拿不到三星，
+     * 這裡會提醒把名字搬到上面那一條。
+     */
+    it("documents the two mono-builds that still hold every cake", () => {
+      const stillThreeStar = DEFAULT_ROSTER_IDS.filter((characterId) =>
+        threeStars(spam(characterId)),
+      );
+
+      expect(stillThreeStar.sort()).toEqual(["chococat", "shiro"]);
+      // Chococat 的三星跟絕招無關。
+      expect(
+        threeStars(playThrough(FINALE, ["chococat"], { useUltimates: false })),
+      ).toBe(true);
+    });
+  });
+
   it(
     "never reports a clear on the same frame the last cake is stolen",
     { timeout: 30_000 },
     () => {
       // 最後一隻怪同時「離場」與「打穿櫃檯」時，結果必須算輸。
+      // 不按絕招跑，後段幾關才真的會有蛋糕被偷光的場次。
       for (const level of LEVELS) {
-        const state = playThrough(level, DEFAULT_ROSTER_IDS);
+        const state = playThrough(level, DEFAULT_ROSTER_IDS.slice(1), {
+          useUltimates: false,
+        });
         if (state.phase === "cleared") {
           expect(
             state.cakes,

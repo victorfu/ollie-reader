@@ -144,6 +144,8 @@ function settlementResult(
     },
     didLevelUp: false,
     isNewHighScore: false,
+    tokensAwarded: 0,
+    isReplay: false,
   };
 }
 
@@ -524,6 +526,80 @@ describe("useAdventure run ownership and settlement", () => {
     expect(current.progress?.totalQuizCompleted).toBe(1);
     expect(current.gameView).toBe("reward");
     expect(current.canRetrySettlement).toBe(false);
+  });
+
+  it("splits the reward so the settlement can discount a replay, and shows what was credited", async () => {
+    await mount();
+    // 服務端判定這一關已經破過：只入帳 8（答題 7 → 3、過關 20 → 5）
+    mocks.saveProgressWithTokenReward.mockResolvedValue({
+      ...settlementResult({ totalQuizCompleted: 1, coins: 8 }),
+      tokensAwarded: 8,
+      isReplay: true,
+    });
+    await start(1, "replay");
+
+    act(() => current.submitAnswer(0));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+
+    const [, settlement, tokens] =
+      mocks.saveProgressWithTokenReward.mock.calls[0];
+    expect(tokens).toBe(27);
+    expect(settlement).toEqual(
+      expect.objectContaining({
+        outcome: "victory",
+        stageIndex: 1,
+        clearTokens: 20,
+      }),
+    );
+    expect(current.pendingReward).toEqual(
+      expect.objectContaining({ coinsGained: 8, isReplay: true }),
+    );
+    expect(current.progress?.coins).toBe(8);
+  });
+
+  it("tells the settlement which stage was lost", async () => {
+    await mount();
+    await start(0, "lost");
+
+    for (let miss = 0; miss < 3; miss++) {
+      act(() => current.submitAnswer(1));
+      await act(async () => {
+        current.advanceQuestion();
+      });
+    }
+
+    expect(mocks.saveProgressWithTokenReward).toHaveBeenCalledTimes(1);
+    expect(mocks.saveProgressWithTokenReward.mock.calls[0][1]).toEqual({
+      settlementId: expect.any(String),
+      outcome: "defeat",
+      stageIndex: 0,
+    });
+  });
+
+  it("lets the player put off a daily bonus that could not be claimed", async () => {
+    mocks.getDailyTokenBonusPreview.mockResolvedValueOnce({
+      claimDate: "2026-08-12",
+      bonus: { eligible: true, coins: 10, streakDays: 1 },
+    });
+    mocks.claimDailyTokenBonus.mockRejectedValueOnce(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await mount();
+    expect(current.pendingDailyBonus).not.toBeNull();
+
+    await act(async () => {
+      await current.claimDailyBonus();
+    });
+    expect(current.dailyBonusError).not.toBeNull();
+    expect(current.pendingDailyBonus).not.toBeNull();
+
+    act(() => current.dismissDailyBonus());
+
+    expect(current.pendingDailyBonus).toBeNull();
+    expect(current.dailyBonusError).toBeNull();
+    expect(current.progress?.coins).toBe(0);
+    expect(mocks.claimDailyTokenBonus).toHaveBeenCalledTimes(1);
   });
 
   it("settles the peak combo instead of the final combo segment", async () => {

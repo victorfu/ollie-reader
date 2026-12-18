@@ -18,7 +18,15 @@ const CompanionScene = lazyWithReload(() => import("./CompanionScene"));
 function hasWebGL(): boolean {
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+    const context = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+    if (!context) return false;
+    try {
+      // Browsers cap live contexts; hand this throwaway one straight back.
+      context.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      // Releasing is best-effort; detection already succeeded.
+    }
+    return true;
   } catch {
     return false;
   }
@@ -75,6 +83,26 @@ function Notice({
   );
 }
 
+/** The error fallback: tells the page the scene is down as soon as it shows. */
+function SceneFailed({
+  onShown,
+  action,
+}: {
+  onShown: () => void;
+  action: ReactNode;
+}) {
+  useEffect(() => {
+    onShown();
+    // Report once per failure; the page remounts this boundary on retry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <Notice title="gacha.companion.loadFailedTitle" action={action}>
+      <T k="gacha.companion.loadFailedBody" />
+    </Notice>
+  );
+}
+
 export default function CompanionPage({ onExit }: { onExit: () => void }) {
   const [webGL] = useState(hasWebGL);
   const [runtime] = useState(() => createCompanionRuntime(performance.now()));
@@ -82,6 +110,7 @@ export default function CompanionPage({ onExit }: { onExit: () => void }) {
   const [contextLost, setContextLost] = useState(false);
   const [sceneKey, setSceneKey] = useState(0);
   const [ready, setReady] = useState(false);
+  const [sceneFailed, setSceneFailed] = useState(false);
   const [panel, setPanel] = useState<CompanionPanelKind | null>(null);
   // Free try-ons of accessories the player does not own; never saved.
   const [trial, setTrial] = useState<CompanionOutfit>({});
@@ -152,15 +181,44 @@ export default function CompanionPage({ onExit }: { onExit: () => void }) {
     </button>
   );
 
+  const retryScene = () => {
+    const remount = () => {
+      setSceneFailed(false);
+      setReady(false);
+      setSceneKey((key) => key + 1);
+    };
+    // A failed model download stays cached as an error until it is cleared.
+    // Imported on demand so three.js stays out of the page's own chunk.
+    void import("./useCinnamorollRig")
+      .then((rig) => rig.clearCinnamorollModelCache())
+      .catch(() => undefined)
+      .then(remount);
+  };
+  const playable = webGL && !contextLost && !sceneFailed;
+
   return (
     <div className="relative h-dvh w-full select-none overflow-hidden bg-gradient-to-b from-sky-200 via-sky-100 to-amber-50">
       {webGL && !contextLost ? (
-        <div className={panel ? "absolute inset-x-0 top-0 bottom-[45dvh]" : "absolute inset-0"}>
+        <div className={panel && playable ? "absolute inset-x-0 top-0 bottom-[45dvh]" : "absolute inset-0"}>
           <ErrorBoundary
+            key={sceneKey}
             fallback={
-              <Notice title="gacha.companion.loadFailedTitle" action={backButton}>
-                <T k="gacha.companion.loadFailedBody" />
-              </Notice>
+              <SceneFailed
+                onShown={() => setSceneFailed(true)}
+                action={
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={retryScene}
+                      className="btn btn-primary min-h-11 rounded-full px-5"
+                    >
+                      <RotateCcw className="size-4" aria-hidden="true" />
+                      <T k="gacha.companion.retry" />
+                    </button>
+                    {backButton}
+                  </div>
+                }
+              />
             }
           >
             <Suspense fallback={null}>
@@ -175,7 +233,7 @@ export default function CompanionPage({ onExit }: { onExit: () => void }) {
               />
             </Suspense>
           </ErrorBoundary>
-          {ready ? null : <Loading />}
+          {ready || sceneFailed ? null : <Loading />}
         </div>
       ) : null}
 
@@ -257,7 +315,7 @@ export default function CompanionPage({ onExit }: { onExit: () => void }) {
         </div>
       </header>
 
-      {webGL && !contextLost ? (
+      {playable ? (
         <footer className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <p
             aria-live="polite"
@@ -280,7 +338,7 @@ export default function CompanionPage({ onExit }: { onExit: () => void }) {
           </div>
         </footer>
       ) : null}
-      {panel && webGL && !contextLost ? <CompanionPanel panel={panel} view={view} shop={shop} message={purchaseMessage}
+      {panel && playable ? <CompanionPanel panel={panel} view={view} shop={shop} message={purchaseMessage}
         onClose={() => setPanel(null)}
         onAction={(action) => { runtime.perform(action, performance.now()); setPanel(null); }}
         onPat={() => { runtime.dispatch({ type: "pat", now: performance.now() }); setPanel(null); }}

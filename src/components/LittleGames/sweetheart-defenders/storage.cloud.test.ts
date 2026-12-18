@@ -33,6 +33,8 @@ const CAMPAIGN_PATH = `${PROGRESS_PATH}/littleGames/sweetheartDefenders`;
 const timestamp = { kind: "server-timestamp" };
 let documents: Map<string, FakeDoc>;
 let transactionQueue: Promise<unknown>;
+/** 每一筆實際送出的寫入（set / update），用來確認「沒變就不寫」。 */
+let writes: string[];
 
 function snapshot(data: FakeDoc | undefined) {
   return {
@@ -55,6 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   documents = new Map([[PROGRESS_PATH, { coins: 20 }]]);
   transactionQueue = Promise.resolve();
+  writes = [];
   serviceMocks.getOrCreateProgress.mockResolvedValue({ coins: 20 });
   firestoreMocks.serverTimestamp.mockReturnValue(timestamp);
   firestoreMocks.doc.mockImplementation(
@@ -71,9 +74,11 @@ beforeEach(() => {
         const transaction = {
           get: vi.fn(async (ref: FakeRef) => snapshot(documents.get(ref.path))),
           set: vi.fn((ref: FakeRef, data: FakeDoc) => {
+            writes.push(ref.path);
             documents.set(ref.path, { ...data });
           }),
           update: vi.fn((ref: FakeRef, data: FakeDoc) => {
+            writes.push(ref.path);
             documents.set(ref.path, {
               ...(documents.get(ref.path) ?? {}),
               ...data,
@@ -187,5 +192,91 @@ describe("transactional campaign sync", () => {
     expect(documents.get(PROGRESS_PATH)?.coins).toBe(
       20 + first.coinsEarned + second.coinsEarned,
     );
+  });
+});
+
+/**
+ * 每次視窗取得焦點都會觸發一次同步。進度沒有任何變化時，那一筆 transaction
+ * 只該讀、不該寫——不然小孩每切一次分頁就多一筆 Firestore 寫入。
+ */
+describe("skipping writes that would change nothing", () => {
+  const level = LEVELS[0];
+
+  it("does not rewrite the campaign doc when a sync finds nothing new", async () => {
+    const first = await settleCloudRunResult(
+      UID,
+      createEmptySave(),
+      level.id,
+      cleared(),
+      level.coinReward,
+    );
+    expect(writes).toEqual([CAMPAIGN_PATH, PROGRESS_PATH]);
+    const stored = { ...documents.get(CAMPAIGN_PATH) };
+    writes = [];
+
+    const again = await syncCloudProgress(UID, first.save);
+
+    expect(writes).toEqual([]);
+    expect(again.coinsEarned).toBe(0);
+    expect(again.save).toEqual(first.save);
+    expect(documents.get(CAMPAIGN_PATH)).toEqual(stored);
+  });
+
+  it("ignores key and claim order when deciding whether anything changed", async () => {
+    const [a, b] = LEVELS;
+    documents.set(CAMPAIGN_PATH, {
+      schemaVersion: 1,
+      levelStars: { [a.id]: 3, [b.id]: 2 },
+      bestWave: { [a.id]: 10, [b.id]: 10 },
+      claimedClear: [a.id, b.id],
+      claimedThreeStars: [a.id],
+      updatedAt: 1234,
+    });
+
+    const result = await syncCloudProgress(UID, {
+      ...createEmptySave(),
+      levelStars: { [b.id]: 2, [a.id]: 3 },
+      bestWave: { [b.id]: 10, [a.id]: 9 },
+      claimedClear: [b.id, a.id],
+      claimedThreeStars: [a.id],
+      updatedAt: 999_999,
+    });
+
+    expect(writes).toEqual([]);
+    expect(result.save.updatedAt).toBe(1234);
+  });
+
+  it("still writes when the local save is ahead of the cloud", async () => {
+    await saveCloud(UID, {
+      ...createEmptySave(),
+      levelStars: { [level.id]: 1 },
+      claimedClear: [level.id],
+    });
+    writes = [];
+
+    await syncCloudProgress(UID, {
+      ...createEmptySave(),
+      levelStars: { [level.id]: 2 },
+      claimedClear: [level.id],
+    });
+
+    expect(writes).toEqual([CAMPAIGN_PATH]);
+    expect(documents.get(CAMPAIGN_PATH)?.levelStars).toEqual({ [level.id]: 2 });
+  });
+
+  it("still creates the campaign doc for a brand-new player", async () => {
+    await syncCloudProgress(UID, createEmptySave());
+
+    expect(writes).toEqual([CAMPAIGN_PATH]);
+  });
+
+  it("does not rewrite an unchanged doc through saveCloud either", async () => {
+    const save = { ...createEmptySave(), levelStars: { [level.id]: 3 as const } };
+    await saveCloud(UID, save);
+    writes = [];
+
+    await saveCloud(UID, save);
+
+    expect(writes).toEqual([]);
   });
 });

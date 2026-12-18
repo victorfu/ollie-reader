@@ -198,7 +198,8 @@ export interface GameReward {
   expGained: number;
   newLevel?: number;
   isNewHighScore: boolean;
-  coinsGained?: number; // 本次獲得扭蛋代幣（沿用欄位名稱）
+  coinsGained?: number; // 本次實際入帳的扭蛋代幣（沿用欄位名稱）
+  isReplay?: boolean; // 重玩已通關的關卡（代幣打折，顯示「重玩獎勵」）
   defLanguage?: DefLanguage; // 本輪釋義語言（英文模式顯示加倍徽章）
   tokenSyncFailed?: boolean; // 代幣未成功寫入時顯示明確提示
   isBossVictory?: boolean; // 是否為魔王勝利（金色皇冠慶祝）

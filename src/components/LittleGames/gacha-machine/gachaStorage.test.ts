@@ -12,8 +12,19 @@ const mockDb = vi.hoisted(() => ({ kind: "mock-firestore" }));
 
 vi.mock("firebase/firestore", () => firestoreMocks);
 vi.mock("../../../utils/firebaseUtil", () => ({ db: mockDb }));
+const loggerMocks = vi.hoisted(() => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+vi.mock("../../../utils/logger", () => ({ logger: loggerMocks }));
 
-import { GACHA_DRAW_COST, createEmptyGachaSave } from "./gachaLogic";
+import {
+  GACHA_DRAW_COST,
+  GACHA_DUPLICATE_REFUND,
+  createEmptyGachaSave,
+} from "./gachaLogic";
 import {
   acknowledgeGachaPendingReveal,
   compareGachaSaveVersions,
@@ -868,6 +879,7 @@ describe("recordGachaAttempt", () => {
       isNew: false,
       ownedCount: 3,
       totalDraws: 3,
+      refundedCoins: GACHA_DUPLICATE_REFUND,
     });
     for (const transaction of transactions) {
       expect(transaction.set).toHaveBeenCalledWith(
@@ -925,7 +937,353 @@ describe("recordGachaAttempt", () => {
   });
 });
 
+describe("recordGachaAttempt with an unreadable receipt", () => {
+  it("discards a receipt that cannot be parsed instead of blocking every pull", async () => {
+    const transaction = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 4,
+      ownedCounts: {},
+      pendingReveal: { schemaVersion: 1, attemptId: "broken" },
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    const applied = await recordGachaAttempt(
+      "broken-receipt-player",
+      { kind: "miss" },
+      0,
+      "fresh-attempt",
+    );
+
+    expect(applied.result).toEqual({ kind: "miss", totalDraws: 5 });
+    expect(transaction.update).toHaveBeenCalledWith(documentRef, {
+      pendingReveal: deletedField,
+    });
+    expect(transaction.update.mock.invocationCallOrder[0]).toBeLessThan(
+      transaction.set.mock.invocationCallOrder[0],
+    );
+    expect(transaction.set).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({
+        pendingReveal: expect.objectContaining({ attemptId: "fresh-attempt" }),
+      }),
+      { merge: true },
+    );
+    expect(loggerMocks.warn).toHaveBeenCalled();
+    expect(
+      readGachaMachineCacheState("broken-receipt-player")?.pendingReveal
+        ?.attemptId,
+    ).toBe("fresh-attempt");
+  });
+});
+
+describe("recordGachaAttempt pity and refund", () => {
+  const missWithFallback = { kind: "miss", pityCharacterId: "kuromi" } as const;
+
+  it("guarantees the fallback character after two stored empties", async () => {
+    const transaction = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 2,
+      ownedCounts: {},
+      emptyStreak: 2,
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    const applied = await recordGachaAttempt(
+      "pity-player",
+      missWithFallback,
+      0,
+      "pity-attempt",
+    );
+
+    expect(applied.result).toEqual({
+      kind: "character",
+      characterId: "kuromi",
+      isNew: true,
+      ownedCount: 1,
+      totalDraws: 3,
+    });
+    expect(applied.coinsAfter).toBe(500 - GACHA_DRAW_COST);
+    expect(transaction.set).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({
+        emptyStreak: 0,
+        ownedCounts: { kuromi: 1 },
+        pendingReveal: expect.objectContaining({
+          result: expect.objectContaining({
+            kind: "character",
+            characterId: "kuromi",
+          }),
+        }),
+      }),
+      { merge: true },
+    );
+  });
+
+  it("counts empties, treating documents without a streak as zero", async () => {
+    const legacy = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 7,
+      ownedCounts: {},
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(legacy),
+    );
+    const first = await recordGachaAttempt("streak-a", missWithFallback, 0);
+    expect(first.result).toEqual({ kind: "miss", totalDraws: 8 });
+    expect(legacy.set).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({ emptyStreak: 1 }),
+      { merge: true },
+    );
+
+    const second = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 8,
+      ownedCounts: {},
+      emptyStreak: 1,
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(second),
+    );
+    const next = await recordGachaAttempt("streak-b", missWithFallback, 0);
+    expect(next.result.kind).toBe("miss");
+    expect(second.set).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({ emptyStreak: 2 }),
+      { merge: true },
+    );
+  });
+
+  it("never applies the guarantee to a pull made with wins disabled", async () => {
+    const transaction = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 5,
+      ownedCounts: {},
+      emptyStreak: 5,
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    const applied = await recordGachaAttempt("no-win-player", { kind: "miss" }, 0);
+
+    expect(applied.result).toEqual({ kind: "miss", totalDraws: 6 });
+    expect(transaction.set).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({ emptyStreak: 6 }),
+      { merge: true },
+    );
+  });
+
+  it("decides the guarantee from the streak read by the final transaction try", async () => {
+    const stale = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 1,
+      ownedCounts: {},
+      emptyStreak: 1,
+    });
+    const fresh = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 2,
+      ownedCounts: {},
+      emptyStreak: 2,
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => {
+        await update(stale);
+        return update(fresh);
+      },
+    );
+
+    const applied = await recordGachaAttempt("retry-pity", missWithFallback, 0);
+
+    expect(applied.result).toMatchObject({
+      kind: "character",
+      characterId: "kuromi",
+      totalDraws: 3,
+    });
+    expect(fresh.set).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({ emptyStreak: 0 }),
+      { merge: true },
+    );
+  });
+
+  it("refunds a duplicate in the same transaction and records it on the receipt", async () => {
+    const transaction = transactionFor(
+      {
+        schemaVersion: 1,
+        resetVersion: 0,
+        totalDraws: 1,
+        ownedCounts: { kuromi: 1 },
+        emptyStreak: 1,
+      },
+      { coins: 500 },
+    );
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    const applied = await recordGachaAttempt(
+      "refund-player",
+      { kind: "character", characterId: "kuromi" },
+      0,
+      "refund-attempt",
+    );
+
+    const coinsAfter = 500 - GACHA_DRAW_COST + GACHA_DUPLICATE_REFUND;
+    expect(applied.coinsAfter).toBe(coinsAfter);
+    expect(applied.result).toEqual({
+      kind: "character",
+      characterId: "kuromi",
+      isNew: false,
+      ownedCount: 2,
+      totalDraws: 2,
+      refundedCoins: GACHA_DUPLICATE_REFUND,
+    });
+    expect(transaction.update).toHaveBeenCalledTimes(1);
+    expect(transaction.update).toHaveBeenCalledWith(progressRef, {
+      coins: coinsAfter,
+      updatedAt: serverTimestamp,
+    });
+    expect(transaction.set).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({
+        emptyStreak: 0,
+        pendingReveal: expect.objectContaining({
+          coinsAfter,
+          result: expect.objectContaining({
+            refundedCoins: GACHA_DUPLICATE_REFUND,
+          }),
+        }),
+      }),
+      { merge: true },
+    );
+    expect(
+      readGachaMachineCacheState("refund-player")?.pendingReveal
+        ?.committedAttempt,
+    ).toMatchObject({
+      coinsAfter,
+      result: { refundedCoins: GACHA_DUPLICATE_REFUND },
+    });
+  });
+
+  it("still requires the full draw cost before a possible refund", async () => {
+    const transaction = transactionFor(
+      {
+        schemaVersion: 1,
+        resetVersion: 0,
+        totalDraws: 1,
+        ownedCounts: { kuromi: 1 },
+      },
+      { coins: GACHA_DRAW_COST - 1 },
+    );
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    await expect(
+      recordGachaAttempt(
+        "poor-refund-player",
+        { kind: "character", characterId: "kuromi" },
+        0,
+      ),
+    ).rejects.toBeInstanceOf(GachaInsufficientCoinsError);
+    expect(transaction.update).not.toHaveBeenCalled();
+  });
+
+  it("recovers a duplicate receipt with the same result and refund", async () => {
+    firestoreMocks.getDocFromServer.mockResolvedValue(
+      snapshot({
+        schemaVersion: 1,
+        resetVersion: 0,
+        totalDraws: 2,
+        ownedCounts: { kuromi: 2 },
+        emptyStreak: 0,
+        pendingReveal: {
+          schemaVersion: 1,
+          attemptId: "recovered-refund",
+          resetVersion: 0,
+          baselineSave: {
+            schemaVersion: 1,
+            resetVersion: 0,
+            totalDraws: 1,
+            ownedCounts: { kuromi: 1 },
+          },
+          result: {
+            kind: "character",
+            characterId: "kuromi",
+            isNew: false,
+            ownedCount: 2,
+            totalDraws: 2,
+            refundedCoins: 20,
+          },
+          coinsAfter: 470,
+          createdAt: 1_723_456_789_000,
+        },
+      }),
+    );
+
+    const state = await loadGachaMachineState("recover-refund-player");
+
+    expect(state.pendingReveal?.committedAttempt).toEqual({
+      save: {
+        schemaVersion: 1,
+        resetVersion: 0,
+        totalDraws: 2,
+        ownedCounts: { kuromi: 2 },
+      },
+      result: {
+        kind: "character",
+        characterId: "kuromi",
+        isNew: false,
+        ownedCount: 2,
+        totalDraws: 2,
+        refundedCoins: 20,
+      },
+      coinsAfter: 470,
+    });
+  });
+});
+
 describe("acknowledgeGachaPendingReveal", () => {
+  it("deletes a receipt that cannot be parsed so pulls can resume", async () => {
+    const transaction = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 4,
+      ownedCounts: {},
+      pendingReveal: "not-a-receipt",
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    await expect(
+      acknowledgeGachaPendingReveal("broken-ack-player", "any-attempt"),
+    ).resolves.toBe(false);
+
+    expect(transaction.update).toHaveBeenCalledWith(documentRef, {
+      pendingReveal: deletedField,
+      updatedAt: serverTimestamp,
+    });
+    expect(loggerMocks.warn).toHaveBeenCalled();
+    expect(
+      readGachaMachineCacheState("broken-ack-player")?.pendingReveal,
+    ).toBeNull();
+  });
+
   it("clears only the matching server receipt and cache slot", async () => {
     const transaction = transactionFor({
       schemaVersion: 1,
@@ -1088,11 +1446,57 @@ describe("resetGachaCollection", () => {
       totalDraws: 0,
       ownedCounts: {},
       unknownOwnedCounts: {},
+      emptyStreak: 0,
       pendingReveal: deletedField,
       resetAt: serverTimestamp,
       updatedAt: serverTimestamp,
     });
     expect(readGachaCache("reset-player")).toEqual(save);
+  });
+
+  it("refuses to discard a paid capsule that has not been opened", async () => {
+    const transaction = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 0,
+      totalDraws: 1,
+      ownedCounts: {},
+      pendingReveal: pendingMissData("unopened-attempt"),
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    const promise = resetGachaCollection("unopened-player");
+
+    await expect(promise).rejects.toBeInstanceOf(
+      GachaPendingRevealConflictError,
+    );
+    await promise.catch((error: unknown) => {
+      expect(error).toMatchObject({ attemptId: "unopened-attempt" });
+    });
+    expect(transaction.update).not.toHaveBeenCalled();
+    expect(transaction.set).not.toHaveBeenCalled();
+  });
+
+  it("still resets past a receipt that cannot be parsed", async () => {
+    const transaction = transactionFor({
+      schemaVersion: 1,
+      resetVersion: 2,
+      totalDraws: 3,
+      ownedCounts: { kuromi: 1 },
+      pendingReveal: { attemptId: 7 },
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_database, update) => update(transaction),
+    );
+
+    const save = await resetGachaCollection("broken-reset-player");
+
+    expect(save.resetVersion).toBe(3);
+    expect(transaction.update).toHaveBeenCalledWith(
+      documentRef,
+      expect.objectContaining({ pendingReveal: deletedField, resetVersion: 3 }),
+    );
   });
 
   it("creates a reset document with timestamps when progress is missing", async () => {
@@ -1110,6 +1514,7 @@ describe("resetGachaCollection", () => {
       totalDraws: 0,
       ownedCounts: {},
       unknownOwnedCounts: {},
+      emptyStreak: 0,
       createdAt: serverTimestamp,
       resetAt: serverTimestamp,
       updatedAt: serverTimestamp,

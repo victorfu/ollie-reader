@@ -47,6 +47,8 @@ export const TUTORIAL_LEVEL: Level = {
       speed: 30,
       alive: true,
       type: "normal",
+      // 留在 F–G 區：不會走回去變成「開門」的額外目標，也不會晃到起點
+      patrol: { minX: 1900, maxX: 2400 },
     },
   ],
   coins: [
@@ -70,14 +72,14 @@ export const TUTORIAL_LEVEL: Level = {
       id: "move",
       x: 40,
       w: 340,
-      text: "用 ← → 或 A D 鍵移動，往右走吧！",
+      text: "按 ← →（鍵盤或畫面按鈕）移動，往右走吧！",
       anchorX: 230,
     },
     {
       id: "jump",
       x: 420,
       w: 190,
-      text: "按 ↑、W 或空白鍵跳上小台階！",
+      text: "按 ↑、空白鍵或畫面上的 ↑ 按鈕跳上小台階！",
       anchorX: 545,
     },
     {
@@ -441,6 +443,106 @@ const PATTERNS: PatternDef[] = [
   },
 ];
 
+type Rect = { x: number; y: number; w: number; h: number };
+
+// 平台在整個生命週期佔用的範圍（移動平台含完整行程）
+const occupiedRect = (p: Platform): Rect => {
+  const rx = p.move?.axis === "x" ? p.move.range : 0;
+  const ry = p.move?.axis === "y" ? p.move.range : 0;
+  return { x: p.x - rx, y: p.y - ry, w: p.w + rx * 2, h: p.h + ry * 2 };
+};
+
+const rectsOverlap = (a: Rect, b: Rect) =>
+  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+const pickupIsFree = (
+  x: number,
+  y: number,
+  r: number,
+  platforms: Platform[],
+) => {
+  const box = { x: x - r, y: y - r, w: r * 2, h: r * 2 };
+  return !platforms.some((p) => rectsOverlap(box, occupiedRect(p)));
+};
+
+const CHECKPOINT_SPACING = 1800;
+const CHECKPOINT_SEARCH = 600;
+const CHECKPOINT_HALF_CLEARANCE = 24; // 玩家寬 36，左右各留一點餘裕
+
+// 實心地面段（排除橋、彈簧、移動平台）合併成連續區間
+export function solidGroundSpans(platforms: Platform[]): [number, number][] {
+  const pieces = platforms
+    .filter((p) => !p.kind && p.y === HEIGHT - 40 && p.y + p.h >= HEIGHT)
+    .map((p): [number, number] => [p.x, p.x + p.w])
+    .sort((a, b) => a[0] - b[0]);
+  const spans: [number, number][] = [];
+  for (const [start, end] of pieces) {
+    const last = spans[spans.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else spans.push([start, end]);
+  }
+  return spans;
+}
+
+// 在 target 附近找一個可以安全重生的 x：腳下是實心地面（不是坑、橋或彈簧），
+// 而且從重生高度落到地面的通道沒有任何平台
+function findCheckpointSpot(
+  platforms: Platform[],
+  target: number,
+): number | null {
+  const groundY = HEIGHT - 40;
+  const spawnTop = HEIGHT - 140; // 重生時玩家頂端的高度
+  const ground = solidGroundSpans(platforms);
+  const obstacles = platforms.map(occupiedRect);
+  const isSafe = (cx: number) => {
+    const left = cx - CHECKPOINT_HALF_CLEARANCE;
+    const right = cx + CHECKPOINT_HALF_CLEARANCE;
+    if (!ground.some(([start, end]) => start <= left && end >= right)) {
+      return false;
+    }
+    const column = {
+      x: left,
+      y: spawnTop,
+      w: right - left,
+      h: groundY - spawnTop,
+    };
+    return !obstacles.some((rect) => rectsOverlap(column, rect));
+  };
+  for (let offset = 0; offset <= CHECKPOINT_SEARCH; offset += 5) {
+    if (isSafe(target - offset)) return target - offset;
+    if (isSafe(target + offset)) return target + offset;
+  }
+  return null;
+}
+
+// 檢查點：手工段與尾段的接縫一定放一個，其餘讓相鄰兩點間距約 2000px 以內
+export function computeCheckpoints(
+  platforms: Platform[],
+  seamX: number,
+  flagX: number,
+): number[] {
+  const targets: number[] = [];
+  const fill = (from: number, to: number) => {
+    const parts = Math.ceil((to - from) / CHECKPOINT_SPACING);
+    for (let k = 1; k < parts; k++) {
+      targets.push(from + ((to - from) * k) / parts);
+    }
+  };
+  fill(80, seamX);
+  targets.push(seamX);
+  fill(seamX, flagX);
+
+  const checkpoints: number[] = [];
+  for (const target of targets) {
+    const spot = findCheckpointSpot(platforms, Math.round(target));
+    const previous = checkpoints[checkpoints.length - 1] ?? 80;
+    if (spot !== null && spot > previous && spot < flagX) {
+      checkpoints.push(spot);
+    }
+  }
+  return checkpoints;
+}
+
 // 在手工關卡後接上程序化尾段：pattern 自帶地面（可挖坑），
 // 結尾保證一段平地降落帶再接旗子
 export function extendLevel(
@@ -557,13 +659,15 @@ export function extendLevel(
     if (Math.random() < clamp(0.25 * settings.powerupFrequency, 0.1, 0.6)) {
       const types: PowerType[] = ["boot", "feather", "star", "heart"];
       const type = types[Math.floor(Math.random() * types.length)];
-      powerups.push({
-        x: currentX + 50,
-        y: currentY - 80,
-        r: 14,
-        type,
-        taken: false,
-      });
+      // 預設浮在段落起點上方；若那裡是實心平台（例如隧道頂、下行階梯的
+      // 頂階），改放在本段平台面上方，兩處都被佔用就不生成
+      const px = currentX + 50;
+      const py = [currentY - 80, currentY - 30].find((candidate) =>
+        pickupIsFree(px, candidate, 14, platforms),
+      );
+      if (py !== undefined) {
+        powerups.push({ x: px, y: py, r: 14, type, taken: false });
+      }
     }
 
     currentX += pat.advance;
@@ -589,6 +693,7 @@ export function extendLevel(
     coins,
     powerups,
     flag: { ...base.flag, x: newFlagX },
+    checkpoints: computeCheckpoints(platforms, extraOffset, newFlagX),
   };
 }
 

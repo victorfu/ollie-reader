@@ -9,9 +9,12 @@ import { T } from "../../common/T";
 import { useLanguage } from "../../../hooks/useLanguage";
 import type { MessageKey } from "../../../i18n/translate";
 import {
+  FLAG_BONUS,
   GRAVITY,
   HEIGHT,
   JUMP_SPEED,
+  MERCY_SECONDS,
+  PLAYER_START_X,
   SPRING_SPEED,
   TUTORIAL_INDEX,
   WIDTH,
@@ -20,13 +23,20 @@ import { buildLevels, LEVEL_COUNT, TUTORIAL_LEVEL } from "./levels";
 import {
   advanceEnemyVerticalMotion,
   advancePlayerHorizontalMotion,
+  carryHeldInput,
+  checkpointSpawnX,
   clearJumpInput,
   consumePlayerJump,
+  defeatsEnemiesOnContact,
   expireMushroomCombo,
+  isShieldedFromContact,
+  keepEnemyInsidePatrol,
   keepPlayerInsideWorldStart,
   pressJump,
+  reachCheckpoint,
   registerMushroomComboHit,
   releaseJump,
+  respawnEnemies,
   updateEnemiesUntilPlayerFrameEnds,
 } from "./behavior";
 import {
@@ -46,6 +56,7 @@ import {
   TutorialCompleteOverlay,
 } from "./overlays";
 import {
+  drawCheckpoint,
   drawCloud,
   drawGate,
   drawHero,
@@ -182,6 +193,8 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
   const [gameState, setGameState] = useState<GameState>("menu");
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(0);
+  // The game loop keeps an old closure, so the HUD reads the best score here.
+  const bestRef = useRef(0);
   const [, setLives] = useState(3);
   const [levelIndex, setLevelIndex] = useState(0);
   const [settings, setSettings] = useState<MushroomSettings>(
@@ -210,6 +223,8 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     flag: currentLevels[0].flag,
     keys: { left: false, right: false, jump: false, jumpQueued: false },
     invincibleTimer: 0,
+    // 被撞／重生後的保護時間：不會再受傷，但不像星星能撞倒敵人
+    mercyTimer: 0,
     speedTimer: 0,
     featherTimer: 0,
     score: 0,
@@ -226,7 +241,7 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     // 教學關狀態
     gatesOpen: {} as Record<string, boolean>,
     activeHintId: null as string | null,
-    checkpointX: 80,
+    checkpointX: PLAYER_START_X,
     // 移動平台：關卡內累計時間 + 玩家腳下的平台索引（載運用）
     time: 0,
     groundPlatformIndex: -1,
@@ -236,7 +251,11 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
 
   useEffect(() => {
     const refreshStoredProgress = () => {
-      setBest(getBestScore(MUSHROOM_CONFIG.BEST_SCORE_KEY));
+      bestRef.current = Math.max(
+        bestRef.current,
+        getBestScore(MUSHROOM_CONFIG.BEST_SCORE_KEY),
+      );
+      setBest(bestRef.current);
       setProgress((current) => {
         const merged = mergeMushroomProgress(
           current,
@@ -250,6 +269,28 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     window.addEventListener("storage", refreshStoredProgress);
     return () => window.removeEventListener("storage", refreshStoredProgress);
   }, []);
+
+  // 結算最佳分數：通關、死亡，以及中途離開（暫停回選單、重開本關）都要存
+  const commitBest = () => {
+    const s = stateRef.current;
+    if (s.levelIndex === TUTORIAL_INDEX) return;
+    bestRef.current = Math.max(
+      bestRef.current,
+      setBestScore(s.score, MUSHROOM_CONFIG.BEST_SCORE_KEY),
+    );
+    setBest(bestRef.current);
+  };
+
+  // 遊戲進行中直接離開頁面（返回鍵、切換路由）時也保留這一輪的分數
+  useEffect(
+    () => () => {
+      const s = stateRef.current;
+      if (s.levelIndex !== TUTORIAL_INDEX && s.score > 0) {
+        setBestScore(s.score, MUSHROOM_CONFIG.BEST_SCORE_KEY);
+      }
+    },
+    [],
+  );
 
   // 全螢幕遊戲頁：鎖住頁面捲動（防 macOS 橡皮筋效應）
   useEffect(() => {
@@ -348,6 +389,11 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
 
   // 全通關／教學完成的彩帶慶祝（尊重減少動態偏好）
   const shouldReduceMotion = useReducedMotion();
+  // 遊戲迴圈握有舊 closure，透過 ref 讀取最新的減少動態偏好（螢幕震動用）
+  const reduceMotionRef = useRef(false);
+  useEffect(() => {
+    reduceMotionRef.current = Boolean(shouldReduceMotion);
+  }, [shouldReduceMotion]);
   useEffect(() => {
     if (gameState !== "win" && gameState !== "tutorialComplete") return;
     if (shouldReduceMotion) return;
@@ -358,12 +404,14 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     return () => clearTimeout(timer);
   }, [gameState, shouldReduceMotion]);
 
-  const loadLevel = (index: number) => {
+  // keepInput：過關接下一關時控制元件不會重新掛載、也只在變化時回報，
+  // 所以要保留仍被按住的方向，否則玩家得放開再按一次才會動
+  const loadLevel = (index: number, keepInput = false) => {
     const lvl = getLevel(index);
     stateRef.current = {
       ...stateRef.current,
       player: {
-        x: 80,
+        x: PLAYER_START_X,
         y: HEIGHT - 140,
         w: 36,
         h: 48,
@@ -382,8 +430,11 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       coins: lvl.coins.map((c) => ({ ...c })),
       powerups: lvl.powerups.map((p) => ({ ...p })),
       flag: lvl.flag,
-      keys: { left: false, right: false, jump: false, jumpQueued: false },
+      keys: keepInput
+        ? carryHeldInput(stateRef.current.keys)
+        : { left: false, right: false, jump: false, jumpQueued: false },
       invincibleTimer: 0,
+      mercyTimer: 0,
       speedTimer: 0,
       featherTimer: 0,
       levelIndex: index,
@@ -396,7 +447,7 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       // 重置教學狀態
       gatesOpen: {},
       activeHintId: null,
-      checkpointX: 80,
+      checkpointX: PLAYER_START_X,
       // 重置平台時間與載運
       time: 0,
       groundPlatformIndex: -1,
@@ -424,13 +475,9 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     if (next >= LEVEL_COUNT) {
       setGameState("win");
       setScore(stateRef.current.score);
-      const persistedBest = setBestScore(
-        stateRef.current.score,
-        MUSHROOM_CONFIG.BEST_SCORE_KEY,
-      );
-      if (persistedBest > best) setBest(persistedBest);
+      commitBest();
     } else {
-      loadLevel(next);
+      loadLevel(next, true);
       setGameState("playing");
     }
   };
@@ -445,16 +492,17 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
 
   const hitPlayer = (cause: "contact" | "fall" = "contact") => {
     const s = stateRef.current;
-    if (cause === "contact" && s.invincibleTimer > 0) return false;
+    if (cause === "contact" && isShieldedFromContact(s)) return false;
 
-    // 教學關不扣生命：輕震動 + 擊退 + 短暫無敵，讓小孩安心試錯
+    // 教學關不扣生命：輕震動 + 擊退 + 短暫保護，讓小孩安心試錯。
+    // 保護不是星星無敵：敵人不會被撞倒，還是得從上面踩才算數
     if (getLevel(s.levelIndex).tutorial) {
       const p = s.player;
       s.screenShake = { intensity: 4, duration: 0.2 };
       s.comboCount = 0;
       p.vy = -400;
       p.vx = -Math.sign(p.vx || 1) * 220;
-      s.invincibleTimer = 2;
+      s.mercyTimer = MERCY_SECONDS;
       return false;
     }
 
@@ -472,16 +520,13 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       setScore(s.score);
       setLives(0);
       // 死亡也結算最佳分數（原本只有全通關才會存）
-      const persistedBest = setBestScore(
-        s.score,
-        MUSHROOM_CONFIG.BEST_SCORE_KEY,
-      );
-      if (persistedBest > best) setBest(persistedBest);
+      commitBest();
       setGameState("dead");
     } else {
+      // 從最後抵達的檢查點重生（還沒抵達任何檢查點時就是關卡起點）
       const lvl = getLevel(s.levelIndex);
       s.player = {
-        x: 80,
+        x: s.checkpointX,
         y: HEIGHT - 140,
         w: 36,
         h: 48,
@@ -490,12 +535,19 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
         onGround: false,
         jumps: 0,
       };
-      s.cameraX = 0;
-      s.enemies = lvl.enemies.map((e) => ({
-        ...e,
-        jumpTimer: Math.random() * 2,
-        speed: e.speed * settings.difficultyScale, // 套用難度倍率
-      }));
+      s.cameraX = clamp(
+        s.player.x - WIDTH / 2 + s.player.w / 2,
+        0,
+        Math.max(0, s.flag.x - 200),
+      );
+      // 已踩扁的敵人維持消失、其餘回到原位（套用難度倍率）；
+      // 重生後給一小段保護時間，避免一落地就被附近的敵人撞到
+      s.enemies = respawnEnemies(
+        lvl.enemies,
+        s.enemies,
+        settings.difficultyScale,
+      );
+      s.mercyTimer = MERCY_SECONDS;
     }
     return true;
   };
@@ -634,6 +686,25 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       }
     }
 
+    // 一般關卡：走過檢查點就記錄下來，失去生命時從那裡重生
+    if (!lvl.tutorial && lvl.checkpoints?.length) {
+      const reached = reachCheckpoint(
+        s.checkpointX,
+        lvl.checkpoints,
+        p.x + p.w / 2,
+      );
+      if (reached > s.checkpointX) {
+        s.checkpointX = reached;
+        s.floatingTexts.push({
+          x: reached + p.w / 2,
+          y: HEIGHT - 130,
+          text: tRef.current("arcade.mushroom.pop.checkpoint"),
+          life: 1.5,
+          color: "#22c55e",
+        });
+      }
+    }
+
     // Enemies update in order. A life-losing contact is a terminal event for
     // this frame so no callback can continue against the replaced player or
     // enemy arrays.
@@ -712,6 +783,9 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
           }
         }
 
+        // 有巡邏邊界的敵人（教學關）留在自己的區段
+        keepEnemyInsidePatrol(e);
+
         // Platform collision
         for (const plat of s.platforms) {
           if (aabb(e, plat)) {
@@ -740,7 +814,8 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
         // Kill if fell off world
         if (e.y > HEIGHT + 100) e.alive = false;
       },
-      isPlayerInvincible: () => s.invincibleTimer > 0,
+      // 只有星星無敵能撞倒敵人；被撞後的保護時間不行
+      isPlayerInvincible: () => defeatsEnemiesOnContact(s),
       defeatEnemy: (e) => {
         e.alive = false;
         p.vy = -JUMP_SPEED * 0.6;
@@ -974,6 +1049,7 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     }
 
     s.invincibleTimer = Math.max(0, s.invincibleTimer - dt);
+    s.mercyTimer = Math.max(0, s.mercyTimer - dt);
     s.speedTimer = Math.max(0, s.speedTimer - dt);
     s.featherTimer = Math.max(0, s.featherTimer - dt);
 
@@ -989,8 +1065,7 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       if (lvl.tutorial) {
         completeTutorial();
       } else {
-        const bonus = 150 + Math.max(0, 200 - Math.floor(p.y));
-        s.score += bonus;
+        s.score += FLAG_BONUS;
         nextLevel();
       }
       return;
@@ -1020,8 +1095,8 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
 
     ctx.save();
 
-    // 螢幕震動效果
-    if (s.screenShake.duration > 0) {
+    // 螢幕震動效果（使用者偏好減少動態時不震動）
+    if (s.screenShake.duration > 0 && !reduceMotionRef.current) {
       const shakeX = (Math.random() - 0.5) * s.screenShake.intensity * 2;
       const shakeY = (Math.random() - 0.5) * s.screenShake.intensity * 2;
       ctx.translate(shakeX, shakeY);
@@ -1138,6 +1213,16 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       drawPowerup(ctx, pu);
     });
 
+    // 檢查點：抵達後旗子升起變綠
+    for (const cp of lvl.checkpoints ?? []) {
+      drawCheckpoint(
+        ctx,
+        cp,
+        HEIGHT - 40,
+        s.checkpointX >= checkpointSpawnX(cp),
+      );
+    }
+
     // enemies
     s.enemies.forEach((e) => {
       if (!e.alive) return;
@@ -1172,7 +1257,9 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     ctx.closePath();
     ctx.fill();
 
-    // player
+    // player（保護時間內半透明，和星星無敵的外觀區隔）
+    ctx.save();
+    if (s.mercyTimer > 0 && s.invincibleTimer <= 0) ctx.globalAlpha = 0.55;
     drawHero(
       ctx,
       s.player,
@@ -1181,6 +1268,7 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       s.keys.left ? -1 : s.keys.right ? 1 : 0,
       s.player.vy,
     );
+    ctx.restore();
 
     // floating texts
     s.floatingTexts.forEach((ft) => {
@@ -1254,7 +1342,15 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
         }),
       );
     }
-    chip(tRef.current("arcade.mushroom.hud.best", { score: best }), "#64748b");
+    // 這一輪已經超過紀錄時，最佳分數跟著即時更新
+    const liveBest = Math.max(
+      bestRef.current,
+      s.levelIndex === TUTORIAL_INDEX ? 0 : s.score,
+    );
+    chip(
+      tRef.current("arcade.mushroom.hud.best", { score: liveBest }),
+      "#64748b",
+    );
     if (s.comboCount >= 2) {
       const comboColor =
         s.comboCount >= 5
@@ -1292,11 +1388,13 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
     };
   }, [gameState]);
 
-  const startGame = (levelIdx = 0) => {
+  // keepLayout：重試／重新開始同一關時沿用同一份關卡（隨機尾段不變），
+  // 小孩才能把剛才的路線練熟；從選單開新的一輪才重新生成
+  const startGame = (levelIdx = 0, keepLayout = false) => {
     // 讓滑鼠點過的按鈕失焦，避免開場第一下空白鍵又觸發按鈕
     (document.activeElement as HTMLElement | null)?.blur();
     // 每輪重新生成關卡：隨機尾段每次不同，並套用最新設定
-    rebuildLevels(settings);
+    if (!keepLayout) rebuildLevels(settings);
     stateRef.current.score = 0;
     stateRef.current.lives = 3;
     loadLevel(levelIdx);
@@ -1445,8 +1543,14 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
       return (
         <PauseOverlay
           onResume={() => setGameState("playing")}
-          onRestart={() => startGame(stateRef.current.levelIndex)}
-          onMenu={() => setGameState("menu")}
+          onRestart={() => {
+            commitBest();
+            startGame(stateRef.current.levelIndex, true);
+          }}
+          onMenu={() => {
+            commitBest();
+            setGameState("menu");
+          }}
         />
       );
     }
@@ -1500,7 +1604,7 @@ export default function MushroomAdventure({ onExit }: { onExit?: () => void }) {
           </p>
           <div className="flex gap-3 justify-center">
             <button
-              onClick={() => startGame(levelIndex)}
+              onClick={() => startGame(levelIndex, true)}
               className={BTN_PRIMARY}
             >
               <T

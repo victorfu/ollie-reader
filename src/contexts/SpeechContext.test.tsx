@@ -282,6 +282,88 @@ describe("SpeechProvider request ownership", () => {
     expect(MockAudio.instances).toHaveLength(0);
   });
 
+  it("falls back to the system voice when the API request fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.getCache.mockResolvedValue(null);
+    mocks.fetchWithComputeBase.mockRejectedValue(new TypeError("Failed to fetch"));
+    await mountProvider();
+    act(() => speech().speak("apple"));
+    await flushPromises();
+
+    expect(MockAudio.instances).toHaveLength(0);
+    expect(spokenUtterances.map((u) => u.text)).toEqual(["apple"]);
+    expect(speech().isSpeaking).toBe(true);
+    expect(speech().isLoadingAudio).toBe(false);
+    act(() => spokenUtterances[0].onend?.());
+    expect(speech().isSpeaking).toBe(false);
+  });
+
+  it("falls back to the system voice when the API answers with an error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.getCache.mockResolvedValue(null);
+    mocks.fetchWithComputeBase.mockResolvedValue({
+      ok: false, status: 429, json: async () => ({ detail: "quota" }),
+    });
+    await mountProvider();
+    act(() => speech().speak("apple"));
+    await flushPromises();
+    expect(spokenUtterances.map((u) => u.text)).toEqual(["apple"]);
+  });
+
+  it("does not fall back when the API speech was cancelled", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.getCache.mockResolvedValue(null);
+    mocks.fetchWithComputeBase.mockImplementation(
+      (_path: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    await mountProvider();
+    act(() => speech().speak("apple"));
+    await flushPromises();
+    act(() => speech().stopSpeaking());
+    await flushPromises();
+    expect(spokenUtterances).toHaveLength(0);
+  });
+
+  it("does not speak a failed request over the speech that replaced it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let rejectOld!: (reason: unknown) => void;
+    mocks.getCache.mockImplementation((key: string) =>
+      key === "old"
+        ? new Promise((_resolve, reject) => {
+            rejectOld = reject;
+          })
+        : Promise.resolve(new Blob(["latest"])),
+    );
+    mocks.createObjectURL.mockReturnValue("blob:latest");
+    await mountProvider();
+    act(() => speech().speak("old"));
+    await flushPromises();
+    act(() => speech().speak("latest"));
+    await flushPromises();
+    await act(async () => {
+      rejectOld(new Error("cache broke"));
+      await Promise.resolve();
+    });
+    await flushPromises();
+    expect(spokenUtterances).toHaveLength(0);
+    expect(MockAudio.instances).toHaveLength(1);
+  });
+
+  it("does not use the system voice when the API speech succeeds", async () => {
+    mocks.getCache.mockResolvedValue(new Blob(["audio"]));
+    mocks.createObjectURL.mockReturnValue("blob:audio");
+    await mountProvider();
+    act(() => speech().speak("apple"));
+    await flushPromises();
+    expect(MockAudio.instances).toHaveLength(1);
+    expect(spokenUtterances).toHaveLength(0);
+  });
+
   it("does not let an older cache lookup start after the latest speech", async () => {
     const oldLookup = deferred<Blob | null>();
     const oldBlob = new Blob(["old"]);

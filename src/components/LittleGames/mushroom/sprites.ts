@@ -369,6 +369,37 @@ export function drawSign(
   ctx.restore();
 }
 
+// 檢查點：矮旗桿。尚未抵達時是灰色垂下的旗子，抵達後升到桿頂變綠
+export function drawCheckpoint(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  groundY: number,
+  reached: boolean,
+) {
+  ctx.save();
+  const poleH = 84;
+  const top = groundY - poleH;
+  // 底座
+  ctx.fillStyle = "#78716c";
+  roundRect(ctx, x - 12, groundY - 8, 24, 8, 3);
+  // 旗桿
+  ctx.fillStyle = reached ? "#b45309" : "#94a3b8";
+  ctx.fillRect(x - 3, top, 6, poleH - 6);
+  ctx.beginPath();
+  ctx.arc(x, top, 5, 0, Math.PI * 2);
+  ctx.fill();
+  // 旗子
+  const flagTop = reached ? top + 6 : top + 38;
+  ctx.fillStyle = reached ? "#22c55e" : "#cbd5e1";
+  ctx.beginPath();
+  ctx.moveTo(x + 3, flagTop);
+  ctx.lineTo(x + 36, flagTop + 13);
+  ctx.lineTo(x + 3, flagTop + 26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 // 教學門：解鎖前的半透明斜紋屏障
 export function drawGate(
   ctx: CanvasRenderingContext2D,

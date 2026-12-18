@@ -3,6 +3,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GameHub from "./GameHub";
 
+const navigateInCurrentTab = vi.hoisted(() => vi.fn());
+
+// jsdom cannot perform (or spy on) real same-tab navigation, so only the
+// fallback is replaced; openGameTab keeps its real behaviour.
+vi.mock("../../utils/gameTabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/gameTabs")>()),
+  navigateToGameInCurrentTab: navigateInCurrentTab,
+}));
+
 type FakeGameTab = {
   closed: boolean;
   focus: ReturnType<typeof vi.fn>;
@@ -38,6 +47,7 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
     .IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
+  navigateInCurrentTab.mockClear();
   fakeTabs = [];
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -253,5 +263,29 @@ describe("GameHub single-tab game launcher", () => {
     }).not.toThrow();
 
     expect(openMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to the current tab when the browser blocks the new tab", () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    renderGameHub();
+
+    act(() => cardButton("Meteor Glider", "開始遊戲").click());
+    act(() => cardButton("人氣角色扭蛋機", "查看圖鑑").click());
+
+    expect(navigateInCurrentTab.mock.calls).toEqual([
+      ["/games/meteor"],
+      ["/games/gacha?view=collection"],
+    ]);
+  });
+
+  it("does not navigate the Hub away when the game tab opened", () => {
+    vi.spyOn(window, "open").mockImplementation(() => {
+      return createFakeGameTab() as unknown as Window;
+    });
+    renderGameHub();
+
+    act(() => cardButton("Bunny Jumper", "開始遊戲").click());
+
+    expect(navigateInCurrentTab).not.toHaveBeenCalled();
   });
 });

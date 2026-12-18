@@ -215,6 +215,94 @@ export function updateEnemiesUntilPlayerFrameEnds(
   return false;
 }
 
+export type PlayerProtection = {
+  invincibleTimer: number; // star power-up
+  mercyTimer: number; // post-hit / post-respawn grace period
+};
+
+/** Only the star defeats enemies by touch; a mercy window never does. */
+export function defeatsEnemiesOnContact(protection: PlayerProtection) {
+  return protection.invincibleTimer > 0;
+}
+
+/** Contact damage is ignored during the star and during a mercy window. */
+export function isShieldedFromContact(protection: PlayerProtection) {
+  return protection.invincibleTimer > 0 || protection.mercyTimer > 0;
+}
+
+/** Turn an enemy around at its patrol bounds so it stays in its section. */
+export function keepEnemyInsidePatrol(enemy: Enemy): void {
+  const patrol = enemy.patrol;
+  if (!patrol) return;
+  if (enemy.x < patrol.minX) {
+    enemy.x = patrol.minX;
+    enemy.dir = 1;
+  } else if (enemy.x + enemy.w > patrol.maxX) {
+    enemy.x = patrol.maxX - enemy.w;
+    enemy.dir = -1;
+  }
+}
+
+const PLAYER_WIDTH = 36;
+
+/** Player x (left edge) when respawning centred on a checkpoint marker. */
+export function checkpointSpawnX(checkpointX: number) {
+  return checkpointX - PLAYER_WIDTH / 2;
+}
+
+/**
+ * Respawn x after the player's centre has moved to `playerCenterX`: the
+ * furthest checkpoint passed so far, never moving backwards.
+ */
+export function reachCheckpoint(
+  spawnX: number,
+  checkpoints: readonly number[],
+  playerCenterX: number,
+) {
+  let next = spawnX;
+  for (const checkpoint of checkpoints) {
+    if (playerCenterX >= checkpoint) {
+      next = Math.max(next, checkpointSpawnX(checkpoint));
+    }
+  }
+  return next;
+}
+
+/**
+ * Enemies after the player loses a life: survivors go back to their starting
+ * spot (so none has wandered onto the respawn point) and enemies the player
+ * already defeated stay defeated, so a checkpoint keeps the progress made.
+ */
+export function respawnEnemies(
+  initial: readonly Enemy[],
+  current: readonly Enemy[],
+  difficultyScale: number,
+  random: () => number = Math.random,
+): Enemy[] {
+  return initial.map((enemy, index) => ({
+    ...enemy,
+    jumpTimer: random() * 2,
+    speed: enemy.speed * difficultyScale,
+    alive: current[index]?.alive ?? enemy.alive,
+  }));
+}
+
+export type HeldInput = JumpInput & { left: boolean; right: boolean };
+
+/**
+ * Input state for the next level. The on-screen/keyboard controls stay
+ * mounted across a level change and only report changes, so whatever is held
+ * must carry over; only the not-yet-consumed jump press is dropped.
+ */
+export function carryHeldInput(keys: HeldInput): HeldInput {
+  return {
+    left: keys.left,
+    right: keys.right,
+    jump: keys.jump,
+    jumpQueued: false,
+  };
+}
+
 export function pressJump(input: JumpInput) {
   if (!input.jump) input.jumpQueued = true;
   input.jump = true;

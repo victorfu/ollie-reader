@@ -13,6 +13,7 @@ import {
 import { db } from "../utils/firebaseUtil";
 import type { PlayerProgress, Stage } from "../types/game";
 import { computeDailyBonus, type DailyBonusResult } from "./economyService";
+import { adventureTokenReward } from "./gameReplayReward";
 
 // Firestore 文件路徑
 const GAME_PROGRESS_PATH = "gameProgress";
@@ -1205,8 +1206,18 @@ export type AdventureSettlement =
       expGained: number;
       maxCombo: number;
       bossDefeated: boolean;
+      /**
+       * tokensGained 當中屬於過關代幣的部分（其餘是答題累積）。
+       * 重玩已通關的關卡時兩者折扣不同，見 gameReplayReward。
+       */
+      clearTokens?: number;
     }
-  | { settlementId: string; outcome: "defeat" };
+  | {
+      settlementId: string;
+      outcome: "defeat";
+      /** 打輸的是哪一關；有給才能判斷是不是重玩（重玩的答題代幣減半） */
+      stageIndex?: number;
+    };
 
 export interface AdventureSettlementResult {
   tokenBalance: number;
@@ -1224,6 +1235,10 @@ export interface AdventureSettlementResult {
   >;
   didLevelUp: boolean;
   isNewHighScore: boolean;
+  /** 這次結算實際入帳的代幣（重玩已通關的關卡會比請求的少） */
+  tokensAwarded: number;
+  /** 這一關在本次結算前就已經通關（由 transaction 內的存檔判定） */
+  isReplay: boolean;
 }
 
 function storedProgressNumber(
@@ -1266,6 +1281,9 @@ interface StoredAdventureSettlementReceipt {
   resetVersion: number;
   didLevelUp: boolean;
   isNewHighScore: boolean;
+  /** 舊收據沒有這兩欄：重送時退回「請求的金額、非重玩」 */
+  tokensAwarded?: number;
+  isReplay?: boolean;
 }
 
 function parseAdventureSettlementReceipts(
@@ -1305,6 +1323,14 @@ function parseAdventureSettlementReceipts(
       resetVersion,
       didLevelUp: data.didLevelUp === true,
       isNewHighScore: data.isNewHighScore === true,
+      ...(typeof data.tokensAwarded === "number" &&
+      Number.isSafeInteger(data.tokensAwarded) &&
+      data.tokensAwarded >= 0
+        ? { tokensAwarded: data.tokensAwarded }
+        : {}),
+      ...(typeof data.isReplay === "boolean"
+        ? { isReplay: data.isReplay }
+        : {}),
     });
   }
   return receipts.reverse();
@@ -1352,6 +1378,25 @@ export async function saveProgressWithTokenReward(
       throw new RangeError("Maximum combo must be a non-negative safe integer.");
     }
   }
+  if (
+    settlement.outcome === "defeat" &&
+    settlement.stageIndex !== undefined &&
+    (!Number.isSafeInteger(settlement.stageIndex) || settlement.stageIndex < 0)
+  ) {
+    throw new RangeError("Stage index must be a non-negative safe integer.");
+  }
+  const clearTokens =
+    settlement.outcome === "victory" ? (settlement.clearTokens ?? 0) : 0;
+  if (
+    !Number.isSafeInteger(clearTokens) ||
+    clearTokens < 0 ||
+    clearTokens > tokensGained
+  ) {
+    throw new RangeError(
+      "Clear reward must be a safe integer between 0 and the token reward.",
+    );
+  }
+  const answerTokens = tokensGained - clearTokens;
 
   try {
     const docRef = doc(db, GAME_PROGRESS_PATH, uid);
@@ -1382,6 +1427,8 @@ export async function saveProgressWithTokenReward(
           progress: latestProgress,
           didLevelUp: existingReceipt.didLevelUp,
           isNewHighScore: existingReceipt.isNewHighScore,
+          tokensAwarded: existingReceipt.tokensAwarded ?? tokensGained,
+          isReplay: existingReceipt.isReplay ?? false,
         };
       }
 
@@ -1391,11 +1438,24 @@ export async function saveProgressWithTokenReward(
       }
 
       const storedProgress = settlementProgressFromData(stored);
+      // 重玩與否只看 transaction 讀到的存檔：兩個分頁同時破同一關，
+      // 後寫入的那一筆在這裡就會被判成重玩，不會兩邊都拿首次通關的全額。
+      const isReplay =
+        settlement.stageIndex !== undefined &&
+        isStageCompleted(
+          settlement.stageIndex,
+          storedProgress.currentStageIndex,
+        );
+      const tokensAwarded = adventureTokenReward({
+        answerTokens,
+        clearTokens,
+        isReplay,
+      });
       const currentBalance = storedProgress.coins;
-      if (currentBalance > Number.MAX_SAFE_INTEGER - tokensGained) {
+      if (currentBalance > Number.MAX_SAFE_INTEGER - tokensAwarded) {
         throw new RangeError("Token balance exceeds the safe integer limit.");
       }
-      const tokenBalance = currentBalance + tokensGained;
+      const tokenBalance = currentBalance + tokensAwarded;
       const levelResult = calculateLevelUp(
         storedProgress.level,
         storedProgress.exp,
@@ -1433,6 +1493,8 @@ export async function saveProgressWithTokenReward(
         isNewHighScore:
           settlement.outcome === "victory" &&
           settlement.maxCombo > storedProgress.highestCombo,
+        tokensAwarded,
+        isReplay,
       };
 
       transaction.update(docRef, {
@@ -1448,6 +1510,8 @@ export async function saveProgressWithTokenReward(
             resetVersion,
             didLevelUp: result.didLevelUp,
             isNewHighScore: result.isNewHighScore,
+            tokensAwarded,
+            isReplay,
           },
         ],
         updatedAt: serverTimestamp(),
