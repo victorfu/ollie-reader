@@ -356,6 +356,7 @@ export function createBuffTracker(): BuffTracker {
     characterId: string;
     level: number;
     spec: LiveTower["spec"];
+    reach?: number;
   }[] = [];
   let seenCount = -1;
   let seenLevel: CompiledLevel | null = null;
@@ -370,6 +371,7 @@ export function createBuffTracker(): BuffTracker {
         before.slotId !== tower.slotId ||
         before.characterId !== tower.characterId ||
         before.level !== tower.level ||
+        before.reach !== tower.mastery?.reach ||
         before.spec !== tower.spec
       ) {
         return false;
@@ -395,12 +397,14 @@ export function createBuffTracker(): BuffTracker {
           record.characterId = tower.characterId;
           record.level = tower.level;
           record.spec = tower.spec;
+          record.reach = tower.mastery?.reach;
         } else {
           seen[i] = {
             slotId: tower.slotId,
             characterId: tower.characterId,
             level: tower.level,
             spec: tower.spec,
+            reach: tower.mastery?.reach,
           };
         }
 
@@ -414,6 +418,7 @@ export function createBuffTracker(): BuffTracker {
           pet,
           tower.level,
           tower.spec,
+          tower.mastery,
         );
         if (stats.archetype !== "cheer") continue;
 

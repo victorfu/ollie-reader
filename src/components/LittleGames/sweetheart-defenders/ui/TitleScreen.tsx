@@ -6,6 +6,9 @@ import {
   Coins,
   GraduationCap,
   Lock,
+  Map as MapIcon,
+  List,
+  Swords,
   LogIn,
   Star,
   X,
@@ -65,19 +68,13 @@ type Props = {
   onExit?: () => void;
 };
 
-/**
- * 闖關路線。
- *
- * 版面分兩欄：左邊是不會動的控制欄（招牌、進度、難度），右邊只放路線。
- * 之前全部疊成一直欄置中，光招牌加難度就吃掉整個第一屏，要捲一下才看得到
- * 第一關；把它們挪到側欄之後，路線從畫面最上面就開始，也順便把寬螢幕左右
- * 兩片空白用掉。窄螢幕（md 以下）自動退回上下堆疊，側欄變成一條矮工具列。
- *
- * 關卡仍然刻意做成一條由上往下的線而不是一整片卡片牆——十二張圖攤開來讓人
- * 隨便挑，看起來就像十二個獨立的小遊戲；串成一條路才會讓人想「再過一關」。
- * 每張卡固定兩行（標題列 + 資訊列），節奏一致，捲起來也短很多。
- * 開放規則本身在 data/unlocks.ts，這裡只負責畫。
- */
+// 以 3:2 原圖的百分比定位，沿著餅乾村到蛋糕城堡的道路。
+const STOPS = [
+  [21, 86], [42, 77], [70, 78], [89, 64],
+  [72, 52], [54, 48], [34, 55], [18, 48],
+  [23, 24], [44, 18], [66, 25], [85, 22],
+];
+
 export function TitleScreen({
   levelStars,
   bestWave,
@@ -93,6 +90,7 @@ export function TitleScreen({
   onStart,
   onExit,
 }: Props) {
+  const [mapView, setMapView] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
   const [dexOpen, setDexOpen] = useState(false);
   // 按下「重看」之後按鈕會消失，留一句話說明教學會在哪裡出現。
@@ -279,12 +277,28 @@ export function TitleScreen({
 
       </aside>
 
-      <main className="flex-1 px-4 pb-8 pt-2 md:h-screen md:overflow-y-auto md:px-6 md:py-5">
-        <div className="mx-auto w-full max-w-2xl">
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-            <T k="defenders.title.route" />
-          </p>
+      <main className="min-w-0 flex-1 px-3 pb-6 pt-2 md:h-screen md:overflow-y-auto md:px-5 md:py-5">
+        <div className={mapView ? "mx-auto max-w-6xl" : "mx-auto max-w-2xl"}>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold tracking-tight text-slate-800">
+              <T k={mapView ? "defenders.map.name" : "defenders.title.route"} />
+            </h2>
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-1 text-sm font-bold text-amber-800">
+                <Star size={16} className="fill-amber-400 text-amber-500" />
+                {LEVELS.reduce((sum, l) => sum + (levelStars[l.id] ?? 0), 0)} / {LEVELS.length * 3}
+              </span>
+              <button type="button" onClick={() => setMapView(!mapView)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm hover:bg-rose-50">
+                {mapView ? <List size={17} /> : <MapIcon size={17} />}
+                <T k={mapView ? "defenders.map.list" : "defenders.map.view"} />
+              </button>
+            </div>
+          </div>
 
+          {mapView ? (
+            <CampaignMap levelStars={levelStars} bestWave={bestWave} onStart={onStart} />
+          ) : (
           <ol>
             {LEVELS.map((level, index) => {
               const stars = levelStars[level.id] ?? 0;
@@ -425,6 +439,7 @@ export function TitleScreen({
               );
             })}
           </ol>
+          )}
         </div>
       </main>
 
@@ -551,4 +566,80 @@ function enemyNames(kinds: EnemyKind[], language: Language): string {
   return kinds
     .map((kind) => translate(language, enemyNameKey(kind)))
     .join(language === "zh-TW" ? "、" : ", ");
+}
+
+function CampaignMap({ levelStars, bestWave, onStart }: Pick<Props, "levelStars" | "bestWave" | "onStart">) {
+  const next = nextPlayableLevelId(levelStars);
+  const [preview, setPreview] = useState<string | null>(null);
+  const active = LEVELS.find((l) => l.id === (preview ?? next)) ?? LEVELS[0];
+  const { t, language } = useLanguage();
+  const index = LEVELS.indexOf(active);
+  const open = isLevelUnlocked(active.id, levelStars);
+  const enemies = newEnemyKinds(index);
+  return (
+    <div className="mx-auto w-full md:max-w-[max(28rem,calc(150dvh-17rem))]">
+      <ol className="relative aspect-[3/2] rounded-2xl bg-teal-100 bg-[url(/sweetheart/kingdom.webp)] bg-cover shadow-lg ring-1 ring-black/10">
+        {LEVELS.map((level, i) => {
+          const [left, top] = STOPS[i];
+          const introduced = newEnemyKinds(i);
+          const unlocked = isLevelUnlocked(level.id, levelStars);
+          const stars = levelStars[level.id] ?? 0;
+          const current = level.id === next;
+          return (
+            <li key={level.id} onPointerEnter={() => setPreview(level.id)} style={{ left: left + "%", top: top + "%" }}
+              className="absolute -translate-x-1/2 -translate-y-1/2">
+              <button type="button" aria-current={current ? "step" : undefined}
+                disabled={!unlocked}
+                onFocus={() => setPreview(level.id)}
+                onClick={() => onStart(level.id)}
+                className="group flex size-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-white lg:size-14">
+                <span className={`relative flex size-8 items-center justify-center rounded-full border-[3px] text-sm font-black shadow-[0_3px_0_#773e29,0_5px_9px_#46201177] transition-transform group-hover:scale-110 sm:size-10 lg:size-12 lg:text-lg ${
+                  current ? "border-white bg-rose-600 text-white ring-4 ring-rose-300/80"
+                    : unlocked ? "border-amber-100 bg-teal-800 text-white" : "border-orange-100 bg-stone-700/90 text-orange-50"
+                }`}>
+                  <span aria-hidden="true">{i + 1}</span>
+                  {!unlocked && <Lock role="img" aria-hidden={false} aria-label={t("defenders.title.locked")} className="absolute -right-2 -top-2 size-4 rounded-full bg-orange-50 p-0.5 text-stone-700" />}
+                  {stars > 0 && (
+                    <span className="absolute -bottom-2 flex rounded-full bg-amber-950 px-1 py-0.5">
+                      {[1,2,3].map((n) => <Star key={n} size={10} className={n <= stars ? "fill-amber-300 text-amber-300" : "text-amber-100/40"} />)}
+                    </span>
+                  )}
+                </span>
+                <span className="sr-only">
+                  {i + 1} · {t(levelNameKey(level.id))} · {unlocked ? t("defenders.title.levelInfo", {
+                    waves: level.waves.length, slots: ACTUAL_SLOT_COUNTS.get(level.id) ?? 0,
+                  }) : t("defenders.title.clearFirst", { name: msg(levelNameKey(LEVELS[i - 1].id)) })}
+                  {stars > 0 && t("defenders.title.bestStars", { stars })}
+                  {!stars && !!bestWave[level.id] && t("defenders.title.bestRecord", { wave: bestWave[level.id] })}
+                  {unlocked && introduced.length > 0 && t("defenders.title.newEnemies", {
+                    names: enemyNames(introduced, language),
+                  })}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="mt-3 flex items-center gap-3 rounded-2xl bg-white/90 p-3 shadow-sm sm:px-5">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-bold text-slate-900">{index + 1} · <T k={levelNameKey(active.id)} /></h3>
+          <p className="text-xs text-slate-600">
+            {open ? <T k={active.paths.length > 1 ? "defenders.title.levelInfoPaths" : "defenders.title.levelInfo"}
+              params={{ waves: active.waves.length, slots: ACTUAL_SLOT_COUNTS.get(active.id) ?? 0, paths: active.paths.length }} />
+              : <T k="defenders.title.clearFirst" params={{ name: msg(levelNameKey(LEVELS[index - 1].id)) }} />}
+            {!!levelStars[active.id] && <> · <T k="defenders.title.bestStars" params={{ stars: levelStars[active.id] }} /></>}
+            {open && !!bestWave[active.id] && !levelStars[active.id] && <> · <T k="defenders.title.bestRecord" params={{ wave: bestWave[active.id] }} /></>}
+          </p>
+        </div>
+        {open && <span className="hidden -space-x-1 sm:flex">
+          {enemies.map((kind) => <img key={kind} src={ENEMIES[kind].sprite} alt={t(enemyNameKey(kind))} title={t(enemyNameKey(kind))} className="size-10 object-contain" />)}
+        </span>}
+        <button type="button" disabled={!open} onClick={() => onStart(active.id)}
+          className="flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700 disabled:bg-slate-500">
+          {open ? <Swords size={17} /> : <Lock size={17} />}
+          <T k={!open ? "defenders.title.locked" : levelStars[active.id] ? "defenders.title.replay" : "defenders.title.start"} />
+        </button>
+      </div>
+    </div>
+  );
 }

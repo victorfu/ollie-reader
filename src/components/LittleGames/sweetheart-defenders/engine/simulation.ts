@@ -1,3 +1,9 @@
+import { advanceEncounter, checkCaster, createEncounter, activateDevice } from "./encounter";
+import { CHAPTERS } from "../data/chapters";
+import { captainStats } from "./captain";
+import { MASTERY_COST, TRACKS } from "../data/mastery";
+import { advanceSlam, escortTarget, inSlipstream, SLAM_RADIUS } from "./eliteTactics";
+import { advancePatrol, createPatrol, inOvenRange, OVEN, OVEN_RADIUS, rallyAt, titanPhase } from "./patrol";
 import { FIRST_PREP_MS, HEIGHT, MAX_CAKES, PREP_MS, WIDTH } from "../constants";
 import {
   ARCHETYPE_BY_ELEMENT,
@@ -154,8 +160,9 @@ export function getTowerStatsAtSlot(
   pet: TowerCharacter,
   towerLevel: TowerLevel,
   spec: LiveTower["spec"] = null,
+  mastery?: LiveTower["mastery"],
 ): TowerStats {
-  const base = getTowerStats(pet, towerLevel, spec);
+  const base = getTowerStats(pet, towerLevel, spec, mastery);
   const rangeBonus = level.rangeBonusBySlot.get(slotId) ?? 0;
   return rangeBonus === 0
     ? base
@@ -164,6 +171,8 @@ export function getTowerStatsAtSlot(
 
 export function createBattle(level: CompiledLevel, seed: number): BattleState {
   return {
+    ...(level.spec.elite && { patrol: createPatrol() }),
+    ...(level.spec.chapter && { encounter: createEncounter(level.spec.chapter, level.paths) }),
     levelId: level.spec.id,
     timeMs: 0,
     phase: "prep",
@@ -211,7 +220,10 @@ export function stepSimulation(
 
   // 戰術暫停仍允許佈塔、升級、售塔與施放絕招，但指令處理完就必須停住。
   // 特別提早返回，才能保證不生成敵人、不移動世界，也不讓 ready 的塔免費開火。
-  if (dtMs === 0) return state;
+  if (dtMs === 0) {
+    checkCaster(state);
+    return state;
+  }
 
   if (state.phase === "cleared" || state.phase === "lost") {
     advanceVisuals(state, dtMs);
@@ -231,6 +243,11 @@ export function stepSimulation(
     updateEnemies(state, level, dtMs);
     updateTowers(state, level, dtMs);
     updateZones(state, level, dtMs);
+    if (state.encounter && state.phase === "wave") {
+      checkCaster(state);
+      const caster = advanceEncounter(state, dtMs);
+      if (caster) castChapterSkill(state, level, caster);
+    }
     checkWaveComplete(state, level);
   }
 
@@ -249,6 +266,29 @@ function applyCommand(
   if (state.phase === "cleared" || state.phase === "lost") return;
 
   switch (command.kind) {
+    case "triggerDevice":
+      triggerDevice(state, level);
+      return;
+    case "rally": {
+      const patrol = state.patrol;
+      if (!patrol) return;
+      const destination = rallyAt(level.paths[0], command.point);
+      if (destination === null) return;
+      patrol.rally = destination;
+      if (state.phase === "prep") patrol.position = destination;
+      return;
+    }
+    case "oven": {
+      if (!state.patrol || state.phase !== "wave" || state.patrol.ovenUsed) return;
+      const targets = state.enemies.filter(inOvenRange);
+      if (!targets.length) return;
+      state.patrol.ovenUsed = true;
+      addEffect(state, "splash", OVEN, OVEN_RADIUS, "#ff8142");
+      for (const target of targets) {
+        strike(state, level, target, 90 * getThreatScale(level, state.waveIndex));
+      }
+      return;
+    }
     case "placeTower": {
       const slot = level.slotById.get(command.slotId);
       const pet = getCharacter(command.characterId);
@@ -294,6 +334,19 @@ function applyCommand(
       return;
     }
 
+    case "learn": {
+      const tower = state.towers.find((t) => t.slotId === command.slotId);
+      if (!tower || tower.level !== 4 || !tower.spec || !TRACKS.includes(command.track)) return;
+      const ranks = tower.mastery ?? { special: 0, reach: 0 };
+      const rank = ranks[command.track];
+      const cost = MASTERY_COST[rank];
+      if (cost === undefined || state.frosting < cost) return;
+      state.frosting -= cost;
+      tower.paid += cost;
+      tower.mastery = { ...ranks, [command.track]: rank + 1 };
+      return;
+    }
+
     case "sellTower": {
       const index = state.towers.findIndex((t) => t.slotId === command.slotId);
       if (index === -1) return;
@@ -311,6 +364,13 @@ function applyCommand(
     case "syrup": {
       if (!canUseSyrup(state)) return;
       for (const enemy of state.enemies) applySlow(enemy, 0.5, 3000);
+      if (state.patrol?.slam) {
+        addEffect(state, "heal", state.patrol.slam.center, SLAM_RADIUS, "#41cfea");
+        state.patrol.slam = null;
+        state.patrol.slamCooldown = 11000;
+        state.patrol.response = "interrupted";
+        state.patrol.responseMs = 2000;
+      }
       state.syrupUsed = true;
       return;
     }
@@ -441,12 +501,43 @@ function spawnDueEnemies(state: BattleState, level: CompiledLevel): void {
   }
 }
 
+function strike(state: BattleState, level: CompiledLevel, enemy: LiveEnemy, damage: number) {
+  const absorbed = Math.min(enemy.shieldHp, damage);
+  enemy.shieldHp -= absorbed;
+  enemy.hp -= damage - absorbed;
+  enemy.flashMs = 100;
+  if (enemy.hp <= 0) killEnemy(state, level, enemy);
+}
+
 function updateEnemies(
   state: BattleState,
   level: CompiledLevel,
   dtMs: number,
 ): void {
   const dtSeconds = dtMs / 1000;
+  const patrol = state.patrol;
+  const captain = patrol && captainStats(state.kills);
+  const blocked = patrol && captain ? advancePatrol(patrol, state.enemies, dtMs, captain.capacity) : [];
+  if (patrol && captain && blocked.length && patrol.cooldownMs === 0) {
+    const target = blocked[0];
+    patrol.cooldownMs = captain.interval;
+    addBeam(state, [pointAtDistance(level.paths[0], patrol.position), { x: target.x, y: target.y }], "#ffb52e", 6);
+    strike(state, level, target, captain.damage);
+  }
+  if (patrol) {
+    // 先讀取整隊移動前的位置，避免陣列順序改變協同判定。
+    for (const enemy of state.enemies) {
+      const ally = escortTarget(enemy, state.enemies);
+      if (ally) {
+        enemy.escortSpent = true;
+        ally.escortShield = Math.ceil(ally.maxHp * 0.4);
+        ally.shieldHp = ally.escortShield;
+        addBeam(state, [{ x: enemy.x, y: enemy.y }, { x: ally.x, y: ally.y }], "#38c8fa", 5);
+        addEffect(state, "heal", ally, 45, "#61eaff");
+      }
+      enemy.boosted = inSlipstream(enemy, state.enemies);
+    }
+  }
   const survivors: LiveEnemy[] = [];
   // Boss 召喚、分裂出來的小兵先擱著，等這一輪走完再加進世界，
   // 免得在迭代 state.enemies 的中途改動它。
@@ -483,12 +574,16 @@ function updateEnemies(
 
     const speedFactor =
       enemy.stunMs > 0 ? 0 : 1 - (enemy.slowMs > 0 ? enemy.slowFactor : 0);
-    enemy.distance += spec.speed * speedFactor * dtSeconds;
+    const phase = patrol && enemy.kind === "cake-titan" ? titanPhase(enemy) : 1;
+    if (!blocked.includes(enemy)) {
+      enemy.distance += spec.speed * speedFactor * dtSeconds * (phase === 3 ? 2.4 : enemy.boosted ? 1.28 : 1);
+    }
 
     const path = pathFor(level, enemy);
     syncEnemyPosition(enemy, path);
 
     if (enemy.distance >= path.totalLength) {
+      if (patrol && enemy.kind === "cake-titan") patrol.slam = null;
       stealCakes(state, enemy, spec.cakeSteal);
       continue;
     }
@@ -505,6 +600,22 @@ function updateEnemies(
   }
 
   state.enemies = survivors.concat(arrivals);
+  if (patrol) {
+    const titan = state.enemies.find((enemy) => enemy.kind === "cake-titan");
+    if (titan) {
+      const impact = advanceSlam(patrol, titan, level.paths[0], dtMs);
+      if (impact) {
+        addEffect(state, "splash", impact.center, SLAM_RADIUS, "#ed4261");
+        if (!impact.hit) {
+          patrol.response = "dodged";
+          patrol.responseMs = 2000;
+          const from = pointAtDistance(level.paths[0], patrol.position);
+          addBeam(state, [from, { x: titan.x, y: titan.y }], "#13bb99", 8);
+          strike(state, level, titan, titan.maxHp * 0.03);
+        }
+      }
+    }
+  }
 
   if (state.cakes <= 0) {
     state.cakes = 0;
@@ -527,7 +638,8 @@ function collectBossSummons(
   const spec = getEnemy(enemy.kind);
 
   if (spec.summon && state.timeMs >= enemy.nextSummonMs) {
-    enemy.nextSummonMs = state.timeMs + spec.summon.everyMs;
+    const enraged = state.patrol && enemy.kind === "cake-titan" && titanPhase(enemy) >= 2;
+    enemy.nextSummonMs = state.timeMs + spec.summon.everyMs / (enraged ? 2 : 1);
     for (let index = 0; index < spec.summon.count; index += 1) {
       // 從 Boss 身後一點點冒出來，才不會整群疊在同一個座標上。
       const behind = Math.max(0, enemy.distance - 18 - index * 14);
@@ -592,6 +704,7 @@ function updateTowers(
       pet,
       tower.level,
       tower.spec,
+      tower.mastery,
     );
 
     if (stats.archetype === "cheer") {
@@ -708,6 +821,7 @@ function fireUltimate(
     pet,
     tower.level,
     tower.spec,
+    tower.mastery,
   );
   const color = ELEMENT_COLOR[stats.element];
   const secondaryElements = pet.elements.slice(1);
@@ -978,6 +1092,7 @@ function computeCheerBonuses(
       pet,
       cheerTower.level,
       cheerTower.spec,
+      cheerTower.mastery,
     );
     if (stats.archetype !== "cheer") continue;
 
@@ -1044,6 +1159,7 @@ function fireTower(
 
   // 連擊特性要知道有沒有換目標。
   trackCombo(tower, target);
+  tower.shotAngle = Math.atan2(target.y - slot.y, target.x - slot.x);
 
   if (stats.attackStyle === "beam") {
     addBeam(state, [{ ...slot }, { x: target.x, y: target.y }], color, 3.5);
@@ -1496,7 +1612,12 @@ function defeatEnemy(
   const spec = getEnemy(enemy.kind);
   // 超過賞金上限的召喚小兵不給糖霜（見 collectBossSummons）。擊殺數照算。
   if (!enemy.noReward) state.frosting += spec.reward;
+  if (state.patrol && enemy.kind === "cake-titan") state.patrol.slam = null;
   state.kills += 1;
+  if (state.patrol && captainStats(state.kills - 1).next === state.kills) {
+    const center = pointAtDistance(level.paths[0], state.patrol.position);
+    addEffect(state, "heal", center, 80, "#ffbd21");
+  }
   addEffect(state, "pop", enemy, spec.radius * 1.8, spec.palette.body);
 
   if (!spec.splitInto) return;
@@ -1534,6 +1655,7 @@ function checkWaveComplete(state: BattleState, level: CompiledLevel): void {
   for (const tower of state.towers) {
     tower.comboHits = 0;
     tower.comboTargetUid = 0;
+    delete tower.shotAngle;
   }
 
   const isLastWave = state.waveIndex >= level.spec.waves.length - 1;
@@ -1542,6 +1664,8 @@ function checkWaveComplete(state: BattleState, level: CompiledLevel): void {
     return;
   }
 
+  if (state.patrol) state.patrol = createPatrol(state.patrol.rally);
+  if (level.spec.chapter) state.encounter = createEncounter(level.spec.chapter, level.paths);
   state.waveIndex += 1;
   state.phase = "prep";
   state.syrupUsed = false;
@@ -1641,5 +1765,119 @@ function advanceVisuals(state: BattleState, dtMs: number): void {
   }
   for (const tower of state.towers) {
     tower.recoilMs = Math.max(0, tower.recoilMs - dtMs);
+  }
+}
+
+// 改變里程後立即同步位置，戰術暫停中也要看到正確的敵人與射程。
+function shiftEnemy(level: CompiledLevel, enemy: LiveEnemy, offset: number) {
+  const path = pathFor(level, enemy);
+  enemy.distance = Math.max(0, Math.min(path.totalLength - 1, enemy.distance + offset));
+  syncEnemyPosition(enemy, path);
+}
+
+function triggerDevice(state: BattleState, level: CompiledLevel) {
+  const targets = activateDevice(state);
+  const event = state.encounter;
+  if (!targets || !event) return;
+  const plan = CHAPTERS[event.chapter];
+  for (const center of event.centers) addEffect(state, "splash", center, plan.radius, plan.color);
+  const scale = getThreatScale(level, state.waveIndex);
+  for (const enemy of targets) {
+    const spec = getEnemy(enemy.kind);
+    let damage = 12;
+    switch (event.chapter) {
+      case "kitchen-cross":
+        damage = 55;
+        break;
+      case "cookie-corridor":
+        enemy.armorShred = Math.max(enemy.armorShred, 0.35);
+        damage = 30;
+        break;
+      case "parlour-hall":
+        applyStun(enemy, 3200);
+        break;
+      case "stockroom-loop":
+        damage = 25;
+        break;
+      case "jam-falls":
+        shiftEnemy(level, enemy, -145);
+        applySlow(enemy, 0.5, 3000);
+        break;
+      case "candy-factory":
+        shiftEnemy(level, enemy, -260);
+        break;
+      case "chocolate-fountain":
+        applyDot(enemy, 16 * scale, 4000, plan.color);
+        break;
+      case "honey-swirl":
+        applySlow(enemy, 0.75, 6000);
+        damage = spec.slowImmune ? 65 : 12;
+        break;
+      case "marshmallow-stairs":
+        damage = spec.flying ? 45 : 25;
+        break;
+      case "candy-cane-pass":
+        applyStun(enemy, 1500);
+        damage = 42;
+        break;
+      case "cake-hall":
+        enemy.shieldHp = 0;
+        damage = 60;
+        break;
+    }
+    strike(state, level, enemy, damage * scale);
+  }
+  if (event.chapter === "stockroom-loop") state.frosting += Math.min(40, targets.length * 8);
+}
+
+function castChapterSkill(state: BattleState, level: CompiledLevel, caster: LiveEnemy) {
+  const chapter = level.spec.chapter;
+  if (!chapter) return;
+  addEffect(state, "splash", caster, 135, "#c92a66");
+  const minions = state.enemies.filter((e) => !getEnemy(e.kind).boss);
+  function reinforce(kind: EnemyKind, count: number) {
+    for (let i = 0; i < count; i++) {
+      const unit = createEnemy(state, level, kind, caster.pathIndex, Math.max(0, caster.distance - 40 * (i + 1)));
+      unit.noReward = true;
+      state.enemies.push(unit);
+    }
+  }
+  switch (chapter) {
+    case "kitchen-cross":
+      reinforce("gumdrop", 2);
+      break;
+    case "cookie-corridor":
+      caster.shieldHp += Math.round(caster.maxHp * 0.05);
+      break;
+    case "parlour-hall":
+      for (const tower of state.towers) tower.cooldownMs += 700;
+      break;
+    case "stockroom-loop":
+      reinforce("soda", 1);
+      break;
+    case "jam-falls":
+      for (const enemy of minions) shiftEnemy(level, enemy, 85);
+      break;
+    case "candy-factory":
+      reinforce("lollipop", 1);
+      break;
+    case "chocolate-fountain":
+      caster.hp = Math.min(caster.maxHp, caster.hp + caster.maxHp * 0.035);
+      break;
+    case "honey-swirl":
+      for (const enemy of minions) enemy.shieldHp += Math.round(enemy.maxHp * 0.18);
+      break;
+    case "marshmallow-stairs":
+      reinforce("marshmallow", 3);
+      break;
+    case "candy-cane-pass":
+      shiftEnemy(level, caster, 110);
+      break;
+    case "cake-hall":
+      for (const enemy of state.enemies) {
+        if (getEnemy(enemy.kind).boss) enemy.shieldHp += Math.round(enemy.maxHp * 0.025);
+      }
+      reinforce("marshmallow", 2);
+      break;
   }
 }

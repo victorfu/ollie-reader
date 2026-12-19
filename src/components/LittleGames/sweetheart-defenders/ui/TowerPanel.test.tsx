@@ -36,6 +36,7 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 function renderPanel(options: {
+  rangeBonus?: number;
   tower?: Summary;
   fieldTowers?: { characterId: string }[];
   previewCharacterId?: string | null;
@@ -48,6 +49,7 @@ function renderPanel(options: {
   act(() => {
     root!.render(
       <TowerPanel
+        rangeBonus={options.rangeBonus}
         tower={options.tower}
         pet={options.tower ? getCharacter(options.tower.characterId) : undefined}
         frosting={options.frosting ?? 1000}
@@ -178,4 +180,13 @@ describe("TowerPanel targeting control", () => {
       root = null;
     }
   });
+});
+
+it("糖霜池面板顯示實際射程與升級後的射程", () => {
+  const panel = renderPanel({
+    tower: tower({ characterId: SHIRO.id, level: 1 }),
+    rangeBonus: 0.2,
+  });
+  expect(panel.textContent).toContain("406+20%");
+  expect(panel.textContent).toContain("438");
 });

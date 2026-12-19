@@ -230,6 +230,8 @@ export type SceneZone = {
 export type SlotPlan = { count: number };
 
 export type LevelSpec = {
+  chapter?: import("./data/chapters").Chapter;
+  elite?: boolean;
   id: string;
   nameZh: string;
   /** 敵人行進路線；每條都是一串折線點，最後一點是櫃檯 */
@@ -274,6 +276,9 @@ export type LiveEnemy = {
   hp: number;
   maxHp: number;
   shieldHp: number;
+  escortShield?: number;
+  escortSpent?: boolean;
+  boosted?: boolean;
   pathIndex: number;
   /** 沿路徑已前進的距離 */
   distance: number;
@@ -319,7 +324,10 @@ export type LiveEnemy = {
   flashMs: number;
 };
 
+export type Mastery = Readonly<{ special: number; reach: number }>;
+
 export type LiveTower = {
+  mastery?: Mastery;
   slotId: string;
   characterId: string;
   level: TowerLevel;
@@ -338,6 +346,7 @@ export type LiveTower = {
   totalDamage: number;
   /** 開火動畫殘餘時間（毫秒），純視覺 */
   recoilMs: number;
+  shotAngle?: number;
   /** 連擊特性用：連續打同一隻目標幾次了 */
   comboHits: number;
   comboTargetUid: number;
@@ -389,6 +398,8 @@ export type Effect = {
 export type BattlePhase = "prep" | "wave" | "cleared" | "lost";
 
 export type BattleState = {
+  encounter?: import("./engine/encounter").Encounter;
+  patrol?: import("./engine/patrol").Patrol;
   levelId: string;
   /** 模擬累積時間（毫秒） */
   timeMs: number;
@@ -439,8 +450,12 @@ export type BattleState = {
  * 只要把對方的指令塞進同一個陣列就好。
  */
 export type Command =
+  | { kind: "triggerDevice" }
+  | { kind: "rally"; point: Vec2 }
+  | { kind: "oven" }
   | { kind: "placeTower"; slotId: string; characterId: string }
   /** 升級。從 3 級升到 4 級時必須指定要走哪一條專精。 */
+  | { kind: "learn"; slotId: string; track: keyof Mastery }
   | { kind: "upgradeTower"; slotId: string; spec?: SpecPath }
   | { kind: "sellTower"; slotId: string }
   /** 改這座塔先打誰。空塔位、應援與藤蔓會被忽略。 */

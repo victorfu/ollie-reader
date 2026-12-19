@@ -1,3 +1,5 @@
+import { MAX_RANK } from "../data/mastery";
+import { createPatrol } from "./patrol";
 import { MAX_CAKES, MAX_SQUAD_SIZE } from "../constants";
 import { getCharacter } from "../data/characters";
 import { SPEC_PATHS, type SpecPath } from "../data/specialisations";
@@ -14,12 +16,12 @@ import { isTargetingMode, type TargetingMode } from "./targeting";
  * 因為模擬是確定性的（亂數狀態也在 BattleState 上），快照 → 還原 → 接著打
  * 的結果會跟一口氣打完一模一樣；snapshot.test.ts 直接驗證這件事。
  *
- * 欄位有任何增減都要把 BATTLE_SNAPSHOT_VERSION 往上加：版本對不上的舊快照
- * 會被整份丟掉，而不是被半懂不懂地讀進來。
+ * 欄位有任何增減都要把 BATTLE_SNAPSHOT_VERSION 往上加。只讀取明確支援的舊版格式。
  */
-export const BATTLE_SNAPSHOT_VERSION = 1;
+export const BATTLE_SNAPSHOT_VERSION = 3;
 
 export type TowerSnapshot = {
+  mastery?: LiveTower["mastery"];
   slotId: string;
   characterId: string;
   level: TowerLevel;
@@ -35,6 +37,7 @@ export type TowerSnapshot = {
 };
 
 export type BattleSnapshot = {
+  rally?: number; // 只有精英挑戰有集結點
   version: typeof BATTLE_SNAPSHOT_VERSION;
   levelId: string;
   /** 關卡的指紋：地圖在兩次部署之間被重畫的話，舊快照就不該再套上去 */
@@ -79,6 +82,7 @@ export function snapshotBattle(
     slotCount: level.slots.length,
     waveCount: level.spec.waves.length,
     squadIds: [...squadIds],
+    ...(state.patrol && { rally: state.patrol.rally }),
     waveIndex: state.waveIndex,
     timeMs: state.timeMs,
     prepMs: state.prepMs,
@@ -99,6 +103,7 @@ export function snapshotBattle(
       characterId: tower.characterId,
       level: tower.level,
       spec: tower.spec,
+      ...(tower.mastery && { mastery: { ...tower.mastery } }),
       targeting: tower.targeting,
       paid: tower.paid,
       totalDamage: tower.totalDamage,
@@ -139,6 +144,13 @@ function parseTower(raw: unknown): TowerSnapshot | null {
   // 專精跟第 4 級綁在一起：有 4 級就一定選過，沒到 4 級就一定還沒選。
   const hasSpec = SPEC_PATHS.includes(spec as SpecPath);
   if (level === 4 ? !hasSpec : spec !== null) return null;
+  let mastery: TowerSnapshot["mastery"];
+  if (raw.mastery !== undefined) {
+    if (level !== 4 || !isRecord(raw.mastery)) return null;
+    const { special, reach } = raw.mastery;
+    if (!isCount(special) || !isCount(reach) || special > MAX_RANK || reach > MAX_RANK) return null;
+    mastery = { special, reach };
+  }
   if (!isTargetingMode(targeting)) return null;
   if (!isAmount(raw.paid) || !isAmount(raw.totalDamage)) return null;
   if (!isFiniteNumber(raw.cooldownMs) || !isAmount(raw.frenzyMs)) return null;
@@ -147,6 +159,7 @@ function parseTower(raw: unknown): TowerSnapshot | null {
     slotId,
     characterId,
     level,
+    ...(mastery && { mastery }),
     spec: level === 4 ? (spec as SpecPath) : null,
     targeting,
     paid: raw.paid,
@@ -164,7 +177,9 @@ function parseTower(raw: unknown): TowerSnapshot | null {
  */
 export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
   if (!isRecord(raw)) return null;
-  if (raw.version !== BATTLE_SNAPSHOT_VERSION) return null;
+  // v1 只有故事，v2 加入精英存檔。兩者均未開放專精技能。
+  if (raw.version !== BATTLE_SNAPSHOT_VERSION && raw.version !== 2 && raw.version !== 1) return null;
+  if (raw.rally !== undefined && (raw.version === 1 || raw.levelId !== "shop-path" || !isAmount(raw.rally))) return null;
   if (typeof raw.levelId !== "string") return null;
 
   const { squadIds, towers, ultimateCharge, zoneTimers, speed } = raw;
@@ -214,6 +229,7 @@ export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
   for (const rawTower of towers) {
     const tower = parseTower(rawTower);
     if (!tower || usedSlots.has(tower.slotId)) return null;
+    if (tower.mastery && raw.version !== BATTLE_SNAPSHOT_VERSION) return null;
     usedSlots.add(tower.slotId);
     parsedTowers.push(tower);
   }
@@ -224,6 +240,7 @@ export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
     slotCount: raw.slotCount,
     waveCount: raw.waveCount,
     squadIds: [...squadIds],
+    ...(raw.rally !== undefined && { rally: raw.rally }),
     waveIndex: raw.waveIndex,
     timeMs: raw.timeMs,
     prepMs: raw.prepMs,
@@ -254,6 +271,8 @@ export function restoreBattle(
   level: CompiledLevel,
 ): BattleState | null {
   if (snapshot.levelId !== level.spec.id) return null;
+  if (!!level.spec.elite !== (snapshot.rally !== undefined)) return null;
+  if (snapshot.rally !== undefined && (snapshot.rally < 100 || snapshot.rally > level.paths[0].totalLength - 80)) return null;
   if (snapshot.slotCount !== level.slots.length) return null;
   if (snapshot.waveCount !== level.spec.waves.length) return null;
   if (snapshot.waveIndex >= level.spec.waves.length) return null;
@@ -272,6 +291,7 @@ export function restoreBattle(
       characterId: tower.characterId,
       level: tower.level,
       spec: tower.spec,
+      ...(tower.mastery && { mastery: { ...tower.mastery } }),
       targeting: tower.targeting,
       paid: tower.paid,
       cooldownMs: tower.cooldownMs,
@@ -292,6 +312,7 @@ export function restoreBattle(
 
   return {
     ...createBattle(level, snapshot.rngState),
+    ...(snapshot.rally !== undefined && { patrol: createPatrol(snapshot.rally) }),
     timeMs: snapshot.timeMs,
     phase: "prep",
     waveIndex: snapshot.waveIndex,

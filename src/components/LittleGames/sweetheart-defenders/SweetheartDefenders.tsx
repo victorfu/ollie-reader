@@ -1,3 +1,4 @@
+import { SHOP_CHALLENGE } from "./data/shopChallenge";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../../hooks/useAuth";
 import { isLevelUnlocked } from "./data/unlocks";
@@ -46,6 +47,7 @@ type Screen =
       /** 這一場帶進來的隊伍；重試沿用，回路線頁重進才重選 */
       squadIds: string[];
       runId: number;
+      elite?: boolean;
       /** 重新載入前存下的戰鬥快照；只有接回來的那一場有，重試就丟掉 */
       resume?: BattleSnapshot;
     };
@@ -84,6 +86,7 @@ function SweetheartSession({
       return {
         kind: "battle",
         levelId: resume.levelId,
+        elite: resume.rally !== undefined,
         squadIds: resume.squadIds,
         runId: 0,
         resume,
@@ -164,7 +167,7 @@ function SweetheartSession({
   }, [save.levelStars]);
 
   const startBattle = useCallback(
-    (levelId: string, squadIds: string[]) => {
+    (levelId: string, squadIds: string[], elite = false) => {
       if (!isLevelUnlocked(levelId, save.levelStars)) return;
       // 全員應援的隊伍一滴血都打不掉;選隊畫面已經擋了,這裡再守一次。
       const validation = validateSquad(squadIds);
@@ -182,7 +185,7 @@ function SweetheartSession({
       writeSquadCache(uid, squadIds);
       // 新的一場從頭開始;舊的存檔點(如果有)不再有效。
       writeBattleSnapshot(uid, null);
-      setScreen({ kind: "battle", levelId, squadIds, runId: 0 });
+      setScreen({ kind: "battle", levelId, squadIds, elite, runId: 0 });
     },
     [uid, save.levelStars, clearSettlementTimer],
   );
@@ -238,6 +241,9 @@ function SweetheartSession({
         availableCharacters={roster.available}
         // 上次的隊伍過一遍 sanitize：換帳號或收藏變動後，沒擁有的角色要拿掉。
         initialSquadIds={sanitizeSquad(readSquadCache(uid), roster.available)}
+        onChallenge={level.id === SHOP_CHALLENGE.id
+          ? (ids) => startBattle(level.id, ids, true)
+          : undefined}
         onStart={(squadIds) =>
           startBattle(screen.levelId, squadIds)
         }
@@ -280,20 +286,21 @@ function SweetheartSession({
     >
       <BattleScreen
         key={`${screen.levelId}-${screen.runId}`}
-        level={level}
+        level={screen.elite ? SHOP_CHALLENGE : level}
         availableCharacters={battleCharacters}
         audio={audio}
         coinsEarned={displayedCoinsEarned}
         isSettling={isSettling}
         settlementError={displayedSettlementError}
         reward={runReward ?? undefined}
-        showTutorial={level.id === LEVELS[0].id && !tutorial.done}
+        showTutorial={!screen.elite && level.id === LEVELS[0].id && !tutorial.done}
         onTutorialDone={tutorial.markDone}
         resumeFrom={screen.resume ?? null}
         onCheckpoint={(snapshot) => writeBattleSnapshot(uid, snapshot)}
         onExit={backToTitle}
         onRetry={retry}
         onFinished={(outcome) => {
+          if (screen.elite) return; // 練習不寫入故事星數、獎勵與雲端進度。
           if (settlementPendingRef.current) return;
           const settlementId = settlementIdRef.current + 1;
           settlementIdRef.current = settlementId;

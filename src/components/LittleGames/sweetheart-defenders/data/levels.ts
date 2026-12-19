@@ -1,3 +1,4 @@
+import { prepareChapter } from "./chapters";
 import { buildWaves } from "./waveBuilder";
 import type { LevelSpec } from "../types";
 
@@ -12,15 +13,14 @@ import type { LevelSpec } from "../types";
  * 2400px，而且壓軸關不能是全部裡最短的。改版前最後一關 22 秒就被走完
  *（比第一關還短），難度曲線整個是亂的。
  *
- * 波表由 waveBuilder 依「節奏 + 強度」產生，這裡只描述每張地圖有哪些怪、
- * 難度大概多高。
+ * waveBuilder 產生基本波表，chapters.ts 再換入各關的手工編隊和機關。
  *
  * hpScale 是難度曲線本身：三種難度的選單拿掉之後（小朋友一律選輕鬆，等於
  * 同一份內容平衡了三次卻只有一次被玩到），鬆緊全部由這個值承擔。
  *
  * 這十二個值是用 engine/testBot.ts 的機器人一關一關量出來的（每關 6 支預設
  * 隊伍 × 5 種擺放順序，絕招全開與完全不按各一輪），不是等差數列：
- *   1.05 · 1.15 · 1.2 · 1.3 · 1.55 · 1.4 · 1.6 · 1.6 · 1.7 · 1.9 · 1.75 · 1.9
+ *   1.05 · 1.15 · 1.2 · 1.3 · 1.55 · 1.4 · 1.6 · 1.6 · 1.7 · 1.9 · 1.72 · 1.9
  * 數字不單調是因為地圖本身不一樣難——雙入口又有飛行怪的第 4、6 關，同樣的
  * 血量比單線的第 5、7 關難守；第 11 關一條路要擋兩隻蛋糕巨人，比四條長路的
  * 壓軸關更吃緊。目標是「機器人量到的結果」大致一路變難：不按絕招時第一關
@@ -31,7 +31,7 @@ import type { LevelSpec } from "../types";
  * 清單。每張圖的路線形狀刻意不同（折返、斜切、分岔、交叉、內旋、外旋），
  * 不是同一條 S 形換顏色。
  *
- * 地形區（zones）從第二關開始慢慢加：
+ * 地形區（zones）從教學關開始慢慢加：
  * - 糖霜池（sugarPool）一律壓在某一個塔位上，那個塔位射程 +20%。挑的多半是
  *   「看起來普通、但射程一長就守得到第二段路」的位置，等於問玩家：這個
  *   好位置要給誰？
@@ -854,7 +854,7 @@ const CANDY_CANE_PASS: LevelSpec = {
     intensity: 1.7,
     pathCount: 1,
   }),
-  hpScale: 1.75,
+  hpScale: 1.72,
   startingFrosting: 850,
   theme: {
     floor: "#fdf2f0",
@@ -879,7 +879,7 @@ export const LEVELS: LevelSpec[] = [
   MARSHMALLOW_STAIRS,
   CANDY_CANE_PASS,
   CAKE_HALL,
-];
+].map(prepareChapter);
 
 export function getLevel(id: string): LevelSpec | undefined {
   return LEVELS.find((level) => level.id === id);

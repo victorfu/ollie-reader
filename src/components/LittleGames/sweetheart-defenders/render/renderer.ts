@@ -1,3 +1,5 @@
+import { drawEncounter } from "./encounter";
+import { drawOven, drawPatrol, drawSlam } from "./patrol";
 import {
   HEIGHT,
   SLOT_RADIUS,
@@ -74,6 +76,13 @@ const REDUCED_MOTION_FLASH_RADIUS = 150;
 
 /** 預設的靜態圖層快取。整個遊戲同時只有一張戰鬥畫布，共用一份就夠。 */
 const defaultStaticLayer = createStaticLayerCache();
+const paintedScene = new WeakMap<StaticLayerCache, number>();
+function backdrop(level: CompiledLevel) {
+  return level.spec.chapter
+    ? getSprite(`/sweetheart/scenes/${level.spec.chapter}.webp`)
+    : level.spec.id === "shop-path" && getSprite("/sweetheart/patisserie.webp");
+}
+const BISCUIT = "/sweetheart/biscuit.webp";
 const buffTracker = createBuffTracker();
 
 /**
@@ -94,8 +103,18 @@ export function renderBattle(
 ): void {
   const reducedMotion = view.reducedMotion === true;
 
+  // 首次解碼完成時更新備援地板。
+  if (level.spec.chapter || level.spec.id === "shop-path") {
+    const ready = Number(!!backdrop(level)) + 2 * Number(!!getSprite(BISCUIT));
+    if (ready !== (paintedScene.get(staticLayer) ?? 0)) {
+      paintedScene.set(staticLayer, ready);
+      staticLayer.invalidate();
+    }
+  }
   staticLayer.draw(ctx, level, paintStaticLayer);
-  drawAnimatedProps(ctx, level.spec, state.timeMs, reducedMotion);
+  if (!level.spec.chapter) drawAnimatedProps(ctx, level.spec, state.timeMs, reducedMotion);
+  if (state.encounter) drawEncounter(ctx, state.encounter, state.enemies, reducedMotion);
+  if (state.patrol) drawOven(ctx, state.patrol);
   drawZones(ctx, level, state, reducedMotion);
   drawRouteHints(ctx, state, level, reducedMotion);
   drawCounter(ctx, level, state);
@@ -103,7 +122,9 @@ export function renderBattle(
 
   drawEffects(ctx, state, "heal", reducedMotion);
   drawEffects(ctx, state, "splash", reducedMotion);
-  drawEnemies(ctx, state, reducedMotion);
+  if (state.patrol?.slam) drawSlam(ctx, state.patrol.slam, reducedMotion);
+  drawEnemies(ctx, state, level, reducedMotion);
+  if (state.patrol) drawPatrol(ctx, state.patrol, level.paths[0], reducedMotion ? 0 : state.timeMs);
   drawTowers(ctx, state, level, reducedMotion);
   drawProjectiles(ctx, state);
   drawBeams(ctx, state);
@@ -124,9 +145,13 @@ export function paintStaticLayer(
 ): void {
   const { theme } = level.spec;
 
-  drawFloor(ctx, theme.floor, theme.floorEdge);
-  // 裝飾在路面底下，路會蓋住道具下緣，畫面才有前後層次。
-  drawStaticProps(ctx, level.spec);
+  const scene = backdrop(level);
+  if (scene) {
+    ctx.drawImage(scene, 0, 0, WIDTH, HEIGHT);
+  } else {
+    drawFloor(ctx, theme.floor, theme.floorEdge);
+    drawStaticProps(ctx, level.spec);
+  }
   drawPaths(ctx, level, theme.path, theme.pathEdge);
 
   // 多條路常常共用同一個終點；同一點只畫一塊墊子。
@@ -195,6 +220,27 @@ function drawPaths(
   for (const compiled of level.paths) {
     tracePolyline(ctx, compiled.points);
 
+    const biscuit = (level.spec.chapter || level.spec.id === "shop-path") && getSprite(BISCUIT);
+    const paving = biscuit && ctx.createPattern(biscuit, "repeat");
+    if (paving && biscuit) {
+      paving.setTransform(new DOMMatrix().scale(216 / biscuit.width, 216 / biscuit.height));
+      ctx.strokeStyle = level.spec.chapter ? level.spec.theme.accent : "#ae6739";
+      ctx.lineWidth = PATH_WIDTH;
+      ctx.stroke();
+      ctx.strokeStyle = "#fff0b8";
+      ctx.lineWidth = PATH_WIDTH - 5;
+      ctx.stroke();
+      ctx.strokeStyle = paving;
+      ctx.lineWidth = PATH_WIDTH - 12;
+      ctx.stroke();
+      if (level.spec.chapter) {
+        ctx.strokeStyle = path;
+        ctx.globalAlpha = 0.48;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
     ctx.strokeStyle = pathEdge;
     ctx.lineWidth = PATH_WIDTH;
     ctx.stroke();
@@ -314,13 +360,22 @@ function drawSlots(
   for (const slot of level.slots) {
     if (isOccupied(state, slot.id)) continue;
 
+    const shop = level.spec.id === "shop-path" || !!level.spec.chapter;
     const isHovered = view.hoveredSlotId === slot.id;
     const isSelected = view.selectedSlotId === slot.id;
 
     ctx.save();
     ctx.translate(slot.x, slot.y);
 
-    ctx.fillStyle = isSelected
+    if (shop) {
+      ctx.beginPath();
+      ctx.arc(0, 3, SLOT_RADIUS + 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#ad6b3f";
+      ctx.fill();
+    }
+    ctx.fillStyle = shop
+      ? isSelected ? "#ffd4df" : isHovered ? "#fffdf3" : "#fff0c9"
+      : isSelected
       ? "rgba(255,158,196,0.35)"
       : isHovered
         ? "rgba(255,255,255,0.75)"
@@ -329,14 +384,14 @@ function drawSlots(
     ctx.arc(0, 0, SLOT_RADIUS, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = isSelected ? "#ff6f9f" : "#c9b7a6";
+    ctx.strokeStyle = isSelected ? "#ff6f9f" : shop ? "#d99a53" : "#c9b7a6";
     ctx.lineWidth = 2;
     ctx.setLineDash(SLOT_DASH);
     ctx.stroke();
     ctx.setLineDash(NO_DASH);
 
     // 空塔位的加號
-    ctx.strokeStyle = isSelected ? "#ff6f9f" : "#bda993";
+    ctx.strokeStyle = isSelected ? "#ff6f9f" : shop ? "#99613b" : "#bda993";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-7, 0);
@@ -373,7 +428,7 @@ function drawTowers(
     const element = pet.elements[0];
     const archetype = ARCHETYPE_BY_ELEMENT[element];
     // 開火後短暫放大，給一點「打出去了」的手感。
-    const punch = 1 + (tower.recoilMs / 120) * 0.12;
+    const punch = reducedMotion ? 1 : 1 + (tower.recoilMs / 120) * 0.12;
 
     ctx.save();
     ctx.translate(slot.x, slot.y);
@@ -388,12 +443,33 @@ function drawTowers(
     ctx.stroke();
 
     const sprite = getSprite(pet.sprite);
-    const size = TOWER_SPRITE_SIZE * punch;
+    const frames = getSprite("/sweetheart/ranks.webp");
+    if (frames) {
+      // 圖集的分隔線位於原圖高度的 47.4%，下排包含皇冠與翅膀。
+      const sheetX = tower.level % 2 === 0 ? 0.5 : 0;
+      const sheetY = tower.level > 2 ? 0.474 : 0;
+      const diameter = 72 + (tower.level - 1) * 3;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(frames, sheetX * frames.width, sheetY * frames.height,
+        frames.width / 2, frames.height * (sheetY ? 0.506 : 0.474),
+        -diameter / 2, -diameter / 2, diameter, diameter);
+    }
+    const size = (frames ? 45 + tower.level : TOWER_SPRITE_SIZE) * punch;
     if (sprite) {
       const scale = size / Math.max(sprite.width, sprite.height);
       const w = sprite.width * scale;
       const h = sprite.height * scale;
+      ctx.save();
+      if (!reducedMotion) {
+        const recoil = tower.recoilMs / 120;
+        const angle = tower.shotAngle ?? -Math.PI / 2;
+        const kick = archetype === "cannon" || archetype === "burst" ? 9 : 4;
+        const bounce = Math.sin(state.timeMs / 380 + slot.x) * 1.4;
+        ctx.translate(-Math.cos(angle) * kick * recoil, -Math.sin(angle) * kick * recoil - bounce);
+        ctx.rotate(Math.cos(angle) * -0.18 * recoil);
+      }
       ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+      ctx.restore();
     } else {
       ctx.fillStyle = ELEMENT_COLOR[element];
       ctx.beginPath();
@@ -411,6 +487,9 @@ function drawTowers(
     }
 
     drawLevelPips(ctx, tower.level);
+    if (!reducedMotion && tower.shotAngle !== undefined && tower.recoilMs > 0) {
+      ctx.rotate(tower.shotAngle + Math.PI / 2);
+    }
     drawMuzzle(
       ctx,
       ATTACK_STYLE_BY_ARCHETYPE[archetype],
@@ -425,12 +504,36 @@ function drawTowers(
 function drawEnemies(
   ctx: CanvasRenderingContext2D,
   state: BattleState,
+  level: CompiledLevel,
   reducedMotion: boolean,
 ): void {
   for (const enemy of state.enemies) {
     const spec = getEnemy(enemy.kind);
     // 圖片尚未載入或載入失敗時，沿用程式造型。
     const sprite = spec.sprite ? getSprite(spec.sprite) : null;
+    if (enemy.boosted) {
+      ctx.save();
+      ctx.translate(enemy.x, enemy.y);
+      const route = level.paths[enemy.pathIndex];
+      let i = 1;
+      while (i < route.points.length - 1 && route.cumulative[i] < enemy.distance) i++;
+      const a = route.points[i - 1];
+      const b = route.points[i];
+      ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+      const offset = reducedMotion ? 0 : (state.timeMs % 350) / 50;
+      ctx.strokeStyle = "#9b2bbf";
+      ctx.lineCap = "round";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i < 2; i++) {
+        const x = -spec.radius - offset - 10 * i;
+        ctx.moveTo(x - 6, -6);
+        ctx.lineTo(x, 0);
+        ctx.lineTo(x - 6, 6);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
     drawEnemy(
       ctx,
       enemy,
@@ -743,6 +846,7 @@ function drawRangePreview(
     pet,
     tower?.level ?? 1,
     tower?.spec ?? null,
+    tower?.mastery,
   );
 
   ctx.fillStyle = "rgba(255,158,196,0.14)";

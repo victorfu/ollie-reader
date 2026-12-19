@@ -1,3 +1,6 @@
+import { getCharacter } from "../data/characters";
+import type { LiveTower } from "../types";
+import { CharacterName } from "./CharacterName";
 import { CakeSlice, Coins, LogIn, Star, Trophy } from "lucide-react";
 import { starsForRun, summariseRun, type RunOutcome } from "../engine/progress";
 import { GACHA_DRAW_COST } from "../../gacha-machine/gachaLogic";
@@ -13,6 +16,7 @@ import {
 } from "./rewards";
 
 type Props = {
+  report?: { towers: LiveTower[]; frosting: number };
   outcome: RunOutcome;
   /** 這一場賺到的扭蛋代幣；0 表示這關的獎勵早就領過了 */
   coinsEarned: number;
@@ -29,6 +33,7 @@ type Props = {
 };
 
 export function ResultDialog({
+  report,
   outcome,
   coinsEarned,
   reward,
@@ -113,6 +118,23 @@ export function ResultDialog({
               params={{ two: thresholds.two, three: thresholds.three }}
             />
           </p>
+        )}
+
+        {report && (
+          <section className="mt-3 rounded-xl bg-amber-50 p-3 text-left text-xs text-amber-950">
+            <h3 className="font-bold"><T k="defenders.elite.report" /></h3>
+            <p className="mb-2"><T k="defenders.elite.kills" /> {outcome.kills} · <T k="defenders.elite.left" /> {report.frosting}</p>
+            {[...report.towers].sort((a, b) => b.totalDamage - a.totalDamage).map((tower) => {
+              const pet = getCharacter(tower.characterId);
+              return pet && (
+                <div key={tower.slotId} className="flex items-center gap-2 py-0.5">
+                  <img src={pet.sprite} alt="" className="size-6 object-contain" />
+                  <CharacterName character={pet} /> Lv.{tower.level}
+                  <span className="ml-auto tabular-nums">{Math.round(tower.totalDamage)}</span>
+                </div>
+              );
+            })}
+          </section>
         )}
 
         {coinsEarned > 0 && (

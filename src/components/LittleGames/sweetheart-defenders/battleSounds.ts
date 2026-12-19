@@ -33,6 +33,7 @@ export function createBattleSoundTracker(
   let kills = 0;
   let bosses = 0;
   let primed = false;
+  let windingUp = false;
 
   const countBosses = (state: BattleState): number => {
     let count = 0;
@@ -69,6 +70,9 @@ export function createBattleSoundTracker(
       const bossesNow = countBosses(state);
       if (primed && bossesNow > bosses) play("bossWarn");
       bosses = bossesNow;
+      const charging = !!state.patrol?.slam || !!state.encounter?.remaining;
+      if (primed && !windingUp && charging) play("bossWarn");
+      windingUp = charging;
 
       // 第一次看到的狀態只拿來當基準：中途接手一場戰鬥時不該補播一串聲音。
       primed = true;

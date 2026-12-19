@@ -132,3 +132,21 @@ describe("the character dex sits in the corner as a popup", () => {
     expect(planSlots(LEVELS[8].paths, LEVELS[8].slotPlan)).toHaveLength(18);
   });
 });
+
+it("地圖和清單共用十二關、鎖定狀態與進度", () => {
+  const dom = renderTitle({ [LEVELS[0].id]: 2 });
+  const main = dom.querySelector("main")!;
+  const stages = () => [...main.querySelectorAll<HTMLButtonElement>("ol button")];
+  const toggle = main.querySelector("button")!;
+  expect(main.textContent).toContain("甜點王國");
+  expect(stages()).toHaveLength(12);
+  expect(stages()[1].getAttribute("aria-current")).toBe("step");
+  expect(stages()[2].disabled).toBe(true);
+  click(toggle);
+  expect(main.textContent).toContain("闖關路線");
+  expect(stages()).toHaveLength(12);
+  expect(stages()[0].textContent).toContain("最佳：2 / 3 顆星");
+  expect(stages()[2].disabled).toBe(true);
+  click(toggle);
+  expect(stages()[1].getAttribute("aria-current")).toBe("step");
+});

@@ -33,6 +33,7 @@ type Props = {
   availableCharacters: TowerCharacter[];
   /** 上次帶的隊伍（已 sanitize），空陣列表示第一次玩 */
   initialSquadIds: string[];
+  onChallenge?: (ids: string[]) => void;
   onStart: (squadIds: string[]) => void;
   onBack: () => void;
 };
@@ -48,6 +49,7 @@ export function SquadSelect({
   availableCharacters,
   initialSquadIds,
   onStart,
+  onChallenge,
   onBack,
 }: Props) {
   // 第一次玩（沒有存過隊伍）直接給一隊打法齊全的推薦，按「出發」就能玩。
@@ -114,6 +116,21 @@ export function SquadSelect({
         <p className="mt-1 text-sm text-slate-600">
           {levelName}
         </p>
+        {onChallenge && (
+          <button
+            type="button"
+            disabled={!validation.ok}
+            onClick={() => onChallenge(squadIds)}
+            className="mt-3 flex min-h-11 items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-left text-amber-950 shadow-sm transition hover:bg-amber-100 disabled:opacity-50"
+          >
+            <img src="/sweetheart/captain.webp" alt="" className="size-12 object-contain" />
+            <span>
+              <strong className="block text-sm"><T k="defenders.elite.start" /></strong>
+              <span className="text-xs"><T k="defenders.elite.info" /></span>
+            </span>
+            <Swords size={18} aria-hidden="true" />
+          </button>
+        )}
       </header>
 
       {/* 五個隊伍欄位。點已上場的角色可以直接請下場。 */}

@@ -668,7 +668,7 @@ export function drawEnemyArt(
 /** 護盾還剩幾成（0–1）。以這種怪「一次補滿的量」為滿。 */
 export function shieldRatio(enemy: LiveEnemy, spec: EnemySpec): number {
   if (enemy.shieldHp <= 0) return 0;
-  const full = spec.shield?.amount ?? enemy.shieldHp;
+  const full = spec.shield?.amount ?? enemy.escortShield ?? enemy.shieldHp;
   return Math.min(1, enemy.shieldHp / full);
 }
 

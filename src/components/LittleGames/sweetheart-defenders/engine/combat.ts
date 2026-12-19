@@ -1,3 +1,4 @@
+import { applyMastery } from "../data/mastery";
 import {
   ARCHETYPE_BASE,
   ARCHETYPE_BY_ELEMENT,
@@ -9,6 +10,7 @@ import { LEVEL_POWER, RARITY_TIERS, SECONDARY_ELEMENT_BONUS } from "../constants
 import { SPECIALISATIONS, type SpecPath } from "../data/specialisations";
 import type {
   Element,
+  Mastery,
   TowerCharacter,
   TowerLevel,
   TowerStats,
@@ -44,6 +46,7 @@ export function getTowerStats(
   pet: TowerCharacter,
   level: TowerLevel,
   spec: SpecPath | null = null,
+  mastery?: Mastery,
 ): TowerStats {
   const element = pet.elements[0];
   const archetype = ARCHETYPE_BY_ELEMENT[element];
@@ -89,7 +92,9 @@ export function getTowerStats(
     extraTargets: 0,
   };
 
-  return spec ? applySpecialisation(base_, spec) : base_;
+  if (!spec) return base_;
+  const specialised = applySpecialisation(base_, spec);
+  return mastery && level === 4 ? applyMastery(specialised, spec, mastery) : specialised;
 }
 
 /**

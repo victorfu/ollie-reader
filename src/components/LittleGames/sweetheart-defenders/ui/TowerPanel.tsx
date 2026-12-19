@@ -1,3 +1,4 @@
+import { MASTERY_COST, MAX_RANK, perk, TRACKS } from "../data/mastery";
 import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
 import { getTowerStats, getTrait } from "../engine/combat";
 import { CharacterTags } from "./CharacterTags";
@@ -15,7 +16,7 @@ import {
 import { Candy, Crosshair, X } from "lucide-react";
 import { playSfx } from "../audio";
 import { SPEC_PATHS, type SpecPath } from "../data/specialisations";
-import type { LiveTower, TowerCharacter, TowerLevel } from "../types";
+import type { Mastery, LiveTower, TowerCharacter, TowerLevel } from "../types";
 import type { MessageKey } from "../../../../i18n/translate";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
@@ -26,10 +27,11 @@ import { TUTORIAL_HIGHLIGHT } from "./tutorial";
 /** TowerPanel 只需要知道塔的等級，不需要冷卻、傷害那些每幀都在動的欄位。 */
 type TowerSummary = Pick<
   LiveTower,
-  "slotId" | "characterId" | "level" | "spec" | "paid" | "targeting"
+  "slotId" | "characterId" | "level" | "spec" | "paid" | "targeting" | "mastery"
 >;
 
 type Props = {
+  rangeBonus?: number;
   tower: TowerSummary | undefined;
   pet: TowerCharacter | undefined;
   frosting: number;
@@ -39,6 +41,7 @@ type Props = {
   previewCharacterId: string | null;
   onPreviewCharacter: (characterId: string | null) => void;
   onPlace: (characterId: string) => void;
+  onLearn?: (track: keyof Mastery) => void;
   onUpgrade: (spec?: SpecPath) => void;
   onSell: () => void;
   onSetTargeting: (mode: TargetingMode) => void;
@@ -52,6 +55,7 @@ type Props = {
  * 打到後面最需要看清楚的地方。
  */
 export function TowerPanel({
+  rangeBonus = 0,
   tower,
   pet,
   frosting,
@@ -60,6 +64,7 @@ export function TowerPanel({
   previewCharacterId,
   onPreviewCharacter,
   onPlace,
+  onLearn,
   onUpgrade,
   onSell,
   onSetTargeting,
@@ -70,9 +75,11 @@ export function TowerPanel({
       <div className="pointer-events-auto max-h-[52vh] w-full max-w-3xl overflow-y-auto rounded-[16px] border border-black/5 bg-white/92 p-3 shadow-[0_-8px_40px_rgba(150,110,130,0.22)] backdrop-blur-xl landscape:max-h-full landscape:w-80 lg:shadow-[0_8px_40px_rgba(150,110,130,0.22)]">
         {tower && pet ? (
           <OccupiedSlot
+            rangeBonus={rangeBonus}
             tower={tower}
             pet={pet}
             frosting={frosting}
+            onLearn={onLearn}
             onUpgrade={onUpgrade}
             onSell={onSell}
             onSetTargeting={onSetTargeting}
@@ -80,6 +87,7 @@ export function TowerPanel({
           />
         ) : (
           <EmptySlot
+            rangeBonus={rangeBonus}
             frosting={frosting}
             availableCharacters={availableCharacters}
             fieldTowers={fieldTowers}
@@ -95,18 +103,22 @@ export function TowerPanel({
 }
 
 function PetDetails({
+  rangeBonus,
   pet,
   level,
   spec = null,
+  mastery,
 }: {
+  rangeBonus: number;
   pet: TowerCharacter;
   level: TowerLevel;
   spec?: SpecPath | null;
+  mastery?: Mastery;
 }) {
   const element = pet.elements[0];
   const archetype = ARCHETYPE_BY_ELEMENT[element];
   const trait = getTrait(pet);
-  const stats = getTowerStats(pet, level, spec);
+  const stats = getTowerStats(pet, level, spec, mastery);
 
   return (
     <div className="mt-2 space-y-1.5 rounded-[10px] bg-slate-50/80 p-2">
@@ -134,7 +146,11 @@ function PetDetails({
         <Metric label="defenders.stat.element">
           <T k={`defenders.element.${element}`} />
         </Metric>
-        <Metric label="defenders.stat.range">{Math.round(stats.range)}</Metric>
+        <Metric label="defenders.stat.range">{Math.round(stats.range * (1 + rangeBonus))}
+          {rangeBonus > 0 && <span className="ml-1 text-teal-700">+{Math.round(rangeBonus * 100)}%</span>}</Metric>
+        {stats.cheerBonus > 0 && (
+          <Metric label="defenders.skill.cheer">{Math.round(stats.cheerBonus * 100)}%</Metric>
+        )}
         {stats.damage > 0 && (
           <Metric label="defenders.stat.attack">{stats.damage.toFixed(1)}</Metric>
         )}
@@ -164,6 +180,7 @@ function Metric({
 }
 
 function EmptySlot({
+  rangeBonus,
   frosting,
   availableCharacters,
   fieldTowers,
@@ -172,6 +189,7 @@ function EmptySlot({
   onPlace,
   onClose,
 }: {
+  rangeBonus: number;
   frosting: number;
   availableCharacters: TowerCharacter[];
   fieldTowers: readonly { characterId: string }[];
@@ -261,7 +279,7 @@ function EmptySlot({
 
       {preview && (
         <>
-          <PetDetails pet={preview} level={1} />
+          <PetDetails rangeBonus={rangeBonus} pet={preview} level={1} />
           {previewCost > getPlaceCost(preview) && (
             <p className="mt-1.5 text-[11px] leading-snug text-amber-700">
               <T k="defenders.tower.duplicateHint" />
@@ -294,18 +312,38 @@ function EmptySlot({
   );
 }
 
+function UpgradeStats({ pet, level, rangeBonus, spec }: {
+  pet: TowerCharacter;
+  level: TowerLevel;
+  rangeBonus: number;
+  spec?: SpecPath;
+}) {
+  const next = getTowerStats(pet, level, spec);
+  return (
+    <span className="mt-1 block text-[11px] font-semibold text-teal-800">
+      <T k="defenders.elite.up" /> · <T k="defenders.stat.range" /> {Math.round(next.range * (1 + rangeBonus))}
+      {next.damage > 0 && <> · <T k="defenders.stat.attack" /> {next.damage.toFixed(1)}</>}
+      {next.cooldownMs > 0 && <> · <T k="defenders.stat.interval" /> {(next.cooldownMs / 1000).toFixed(2)}s</>}
+    </span>
+  );
+}
+
 function OccupiedSlot({
+  rangeBonus,
   tower,
   pet,
   frosting,
+  onLearn,
   onUpgrade,
   onSell,
   onSetTargeting,
   onClose,
 }: {
+  rangeBonus: number;
   tower: TowerSummary;
   pet: TowerCharacter;
   frosting: number;
+  onLearn?: (track: keyof Mastery) => void;
   onUpgrade: (spec?: SpecPath) => void;
   onSell: () => void;
   onSetTargeting: (mode: TargetingMode) => void;
@@ -347,7 +385,39 @@ function OccupiedSlot({
         </button>
       </div>
 
-      <PetDetails pet={pet} level={tower.level} spec={tower.spec} />
+      <PetDetails rangeBonus={rangeBonus} pet={pet} level={tower.level} spec={tower.spec} mastery={tower.mastery} />
+
+      {tower.spec && onLearn && (
+        <section className="mt-3">
+          <h4 className="text-xs font-bold text-violet-900"><T k="defenders.skill.name" /></h4>
+          <div className="mt-1 grid grid-cols-2 gap-2">
+            {TRACKS.map((track) => {
+              const rank = tower.mastery?.[track] ?? 0;
+              const cost = MASTERY_COST[rank];
+              const ability = track === "reach" ? track : perk(archetype, tower.spec!);
+              return (
+                <button type="button" key={track}
+                  className="flex min-h-11 flex-col justify-between gap-1 rounded-xl border border-violet-200 bg-violet-50 p-2 text-left text-xs font-semibold text-violet-950 enabled:hover:bg-violet-100 disabled:opacity-65"
+                  disabled={cost === undefined || frosting < cost}
+                  onClick={() => onLearn(track)}>
+                  <span><T k={`defenders.skill.${ability}`} /></span>
+                  <span className="flex w-full items-center justify-between">
+                    {rank}/{MAX_RANK}
+                    {cost === undefined ? <T k="defenders.skill.cap" /> : (
+                      <span className="inline-flex items-center gap-1 text-amber-800">
+                        <Candy size={14} /> {cost}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {tower.level < 3 && (
+        <UpgradeStats pet={pet} level={tower.level === 1 ? 2 : 3} rangeBonus={rangeBonus} />
+      )}
 
       {/* 先打誰：按一下換下一個模式。應援與藤蔓沒有單一目標可選，不顯示。 */}
       {usesTargeting(archetype) && (
@@ -393,6 +463,7 @@ function OccupiedSlot({
                   </span>
                   <span className="text-[11px] leading-snug text-slate-500">
                     <T k={specDescKey(archetype, path)} />
+                    <UpgradeStats pet={pet} level={4} spec={path} rangeBonus={rangeBonus} />
                   </span>
                 </button>
               );
@@ -407,7 +478,7 @@ function OccupiedSlot({
           onClick={() => onUpgrade()}
           disabled={maxed || choosingSpec || frosting < upgradeCost}
           className={`min-h-11 flex-1 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] disabled:opacity-45 ${TUTORIAL_HIGHLIGHT.upgrade} ${
-            choosingSpec ? "hidden" : ""
+            choosingSpec || (maxed && onLearn) ? "hidden" : ""
           }`}
         >
           {maxed ? (
