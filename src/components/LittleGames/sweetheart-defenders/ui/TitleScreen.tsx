@@ -21,6 +21,8 @@ import type { Stars } from "../engine/progress";
 import type { SyncStatus } from "../storage";
 import type { AudioControls } from "../useAudioSettings";
 import { AudioButton } from "./AudioControls";
+import { BattleGuide } from "./BattleGuide";
+import { ENEMIES } from "../data/enemies";
 import { CharacterDex } from "./CharacterDex";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
@@ -91,6 +93,7 @@ export function TitleScreen({
   onStart,
   onExit,
 }: Props) {
+  const [guideOpen, setGuideOpen] = useState(false);
   const [dexOpen, setDexOpen] = useState(false);
   // 按下「重看」之後按鈕會消失，留一句話說明教學會在哪裡出現。
   const [tutorialArmed, setTutorialArmed] = useState(false);
@@ -237,6 +240,21 @@ export function TitleScreen({
             )}
           </div>
         )}
+
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setGuideOpen(true)}
+          className="flex min-h-11 items-center gap-3 rounded-xl border border-violet-100 bg-violet-50 px-3 py-1 text-sm font-bold text-violet-800 shadow-sm transition hover:bg-violet-100"
+        >
+          <BookOpen size={17} aria-hidden="true" />
+          <T k="defenders.guide.title" />
+          <span className="ml-auto flex -space-x-1">
+            {[ENEMIES.gumdrop, ENEMIES.marshmallow, ENEMIES["pudding-king"]].map((enemy) => (
+              <img key={enemy.id} src={enemy.sprite} alt="" className="size-9 object-contain" />
+            ))}
+          </span>
+        </button>
 
         {onReplayTutorial && tutorialDone && (
           <button
@@ -410,6 +428,9 @@ export function TitleScreen({
         </div>
       </main>
 
+      {guideOpen && (
+        <BattleGuide initial="basics" squad={[]} onClose={() => setGuideOpen(false)} />
+      )}
       {dexOpen && (
         <CharacterDex
           availableCharacterIds={availableIds}

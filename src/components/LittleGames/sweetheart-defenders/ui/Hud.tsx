@@ -1,5 +1,12 @@
-import { ArrowLeft, CakeSlice, Candy, Pause, Play } from "lucide-react";
-import type { WaveSpec } from "../types";
+import {
+  ArrowLeft,
+  CakeSlice,
+  Candy,
+  Pause,
+  Play,
+  Snowflake,
+} from "lucide-react";
+import type { EnemyKind, WaveSpec } from "../types";
 import type { AudioControls } from "../useAudioSettings";
 import { AudioButton } from "./AudioControls";
 import type { HudSnapshot } from "./BattleScreen";
@@ -16,6 +23,9 @@ type Props = {
   nextWave: WaveSpec | undefined;
   paused: boolean;
   audio: AudioControls;
+  holdCountdown?: boolean;
+  onGuide?: (page: EnemyKind | "basics") => void;
+  onSyrup?: () => void;
   onStartWave: () => void;
   onToggleSpeed: () => void;
   onTogglePause: () => void;
@@ -36,6 +46,9 @@ export function Hud({
   nextWave,
   paused,
   audio,
+  holdCountdown,
+  onGuide,
+  onSyrup,
   onStartWave,
   onToggleSpeed,
   onTogglePause,
@@ -50,8 +63,8 @@ export function Hud({
     // relative z-30：header 的 backdrop-blur 會自成一個堆疊環境，static 又排在
     // 畫布前面，音量彈窗（z-40）會被關進來、整個沉到畫布底下。給 header 一個明確
     // 的堆疊層級，讓工具列（連同它的彈窗）浮在遊玩區之上、但仍低於結算視窗。
-    <header className="relative z-30 border-b border-black/5 bg-white/70 px-3 py-2 backdrop-blur-md sm:px-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+    <header className="relative z-30 border-b border-black/5 bg-white/70 px-2 py-1 backdrop-blur-md lg:px-4">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1 lg:gap-x-3">
         <button
           type="button"
           onClick={onExit}
@@ -62,7 +75,7 @@ export function Hud({
           <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
         </button>
 
-        <span className="text-sm font-semibold tracking-tight text-slate-800">
+        <span className="hidden text-sm font-semibold tracking-tight text-slate-800 xl:inline">
           {levelName}
         </span>
 
@@ -81,7 +94,14 @@ export function Hud({
 
         <WaveDots current={hud.waveNumber} total={hud.waveCount} />
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="order-last w-full min-w-0 min-[640px]:landscape:order-none min-[640px]:landscape:w-auto min-[640px]:landscape:flex-1">
+          <WavePreview
+            onGuide={onGuide}
+            wave={nextWave}
+            waveNumber={hud.waveNumber}
+          />
+        </div>
+        <div className="ml-auto flex items-center gap-1 sm:gap-2">
           <AudioButton {...audio} align="right" />
 
           {!finished && (
@@ -89,7 +109,9 @@ export function Hud({
               type="button"
               onClick={onTogglePause}
               aria-pressed={paused}
-              aria-label={t(paused ? "defenders.hud.resume" : "defenders.hud.pause")}
+              aria-label={t(
+                paused ? "defenders.hud.resume" : "defenders.hud.pause",
+              )}
               className={`flex min-h-11 min-w-11 items-center justify-center rounded-[8px] border px-3 shadow-sm transition ${
                 paused
                   ? "border-[#ff6f9f] bg-[#ff6f9f] text-white"
@@ -115,30 +137,43 @@ export function Hud({
 
           {/* 開打後用 invisible 保留佔位而不是卸載：按鈕一下有一下沒，
               右側的暫停／速度鈕會跟著左右跳，整排工具列在每波都閃一次。 */}
-          <button
-            type="button"
-            onClick={onStartWave}
-            className={`min-h-11 rounded-[8px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] ${TUTORIAL_HIGHLIGHT.startWave} ${
-              inPrep ? "" : "invisible"
-            }`}
-          >
-            <T
-              k="defenders.hud.startWave"
-              params={{ n: hud.waveNumber }}
-            />
-            {/* 秒數固定寬度：19s → 9s 少一位數時，整顆按鈕才不會每秒抖動。 */}
-            <span className="ml-1.5 inline-block w-7 text-left tabular-nums opacity-80">
-              {hud.prepSeconds}s
-            </span>
-          </button>
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              disabled={holdCountdown && hud.towers.length === 0}
+              onClick={onStartWave}
+              className={`min-h-11 min-w-28 rounded-[8px] bg-rose-600 disabled:bg-slate-400 px-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] ${TUTORIAL_HIGHLIGHT.startWave} ${
+                inPrep ? "" : "invisible"
+              }`}
+            >
+              <T k="defenders.hud.startWave" params={{ n: hud.waveNumber }} />
+              <span className="flex items-center justify-center gap-1 text-[11px] leading-tight tabular-nums">
+                <span className="w-6">
+                  {holdCountdown ? "▶" : `${hud.prepSeconds}s`}
+                </span>
+                <Candy size={12} aria-hidden="true" />
+                <span className="w-6">+{hud.earlyBonus}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              hidden={inPrep || finished}
+              onClick={onSyrup}
+              disabled={hud.syrup !== "ready"}
+              title={t("defenders.guide.syrup")}
+              className="absolute inset-0 flex items-center justify-center gap-1 rounded-lg bg-sky-700 text-sm font-bold text-white shadow-sm transition hover:bg-sky-800 disabled:bg-slate-100 disabled:text-slate-500"
+            >
+              <Snowflake size={16} aria-hidden="true" />
+              <T
+                k={
+                  hud.syrup === "used"
+                    ? "defenders.guide.used"
+                    : "defenders.guide.cast"
+                }
+              />
+            </button>
+          </div>
         </div>
-      </div>
-
-      {/* 波次資訊列永遠都在：準備階段看下一波要擋什麼，開打後看這一波是什麼。
-          隨 phase 掛載／卸載的話，header 高度會抖，底下 flex-1 的畫布跟著
-          重新 letterbox，整個畫面在每波開始與結束時都閃一下。 */}
-      <div className="mt-1.5">
-        <WavePreview wave={nextWave} waveNumber={hud.waveNumber} />
       </div>
     </header>
   );
@@ -174,6 +209,10 @@ function CakeMeter({ cakes, maxCakes }: { cakes: number; maxCakes: number }) {
       role="img"
       aria-label={label}
     >
+      <span className="flex items-center gap-1 text-sm font-bold text-rose-700 lg:hidden">
+        <CakeSlice size={15} />
+        {cakes}
+      </span>
       {Array.from({ length: maxCakes }, (_, index) => (
         <CakeSlice
           key={index}
@@ -182,9 +221,9 @@ function CakeMeter({ cakes, maxCakes }: { cakes: number; maxCakes: number }) {
           aria-hidden="true"
           className={
             index < cakes
-              ? "text-rose-600"
+              ? "hidden text-rose-600 lg:block"
               : // 被偷走的留在原位變淡，才看得出「本來有幾塊」。
-                "text-rose-300/50"
+                "hidden text-rose-300/50 lg:block"
           }
         />
       ))}
@@ -197,7 +236,7 @@ function WaveDots({ current, total }: { current: number; total: number }) {
   const { t } = useLanguage();
   return (
     <span
-      className="flex items-center gap-1"
+      className="hidden items-center gap-1 xl:flex"
       role="img"
       aria-label={t("defenders.hud.waves", { current, total })}
     >

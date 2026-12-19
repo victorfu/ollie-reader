@@ -16,13 +16,15 @@ import {
 import { getCharacter } from "../data/characters";
 import { playMusic, playSfx, stopMusic } from "../audio";
 import { createBattleSoundTracker } from "../battleSounds";
-import { getEnemy } from "../data/enemies";
+import { ENEMIES, getEnemy } from "../data/enemies";
+import { getEarlyStartBonus } from "../engine/economy";
 import { previewWave } from "../engine/waves";
 import { celebrateClear } from "../render/celebrate";
 import type { RunOutcome } from "../engine/progress";
 import {
   compileLevel,
   canCastTeamUltimate,
+  canUseSyrup,
   createBattle,
   getUltimateStatus,
   stepSimulation,
@@ -37,6 +39,7 @@ import { renderBattle, type ViewState } from "../render/renderer";
 import { preloadSprites } from "../render/sprites";
 import type {
   BattleState,
+  EnemyKind,
   Command,
   LevelSpec,
   LiveTower,
@@ -44,6 +47,7 @@ import type {
 } from "../types";
 import type { AudioControls } from "../useAudioSettings";
 import { ExitConfirmDialog } from "./ExitConfirmDialog";
+import { BattleGuide } from "./BattleGuide";
 import { Hud } from "./Hud";
 import { ResultDialog } from "./ResultDialog";
 import { TowerPanel } from "./TowerPanel";
@@ -75,6 +79,7 @@ export type HudSnapshot = {
   maxCakes: number;
   frosting: number;
   prepSeconds: number;
+  earlyBonus: number;
   kills: number;
   speed: 1 | 2;
   towers: TowerSummary[];
@@ -84,6 +89,7 @@ export type HudSnapshot = {
   teamCharge: number;
   /** 場上有沒有怪。需要對象的絕招在沒有怪時按不下去。 */
   hasEnemies: boolean;
+  syrup: "waiting" | "ready" | "used";
 };
 
 function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
@@ -94,6 +100,7 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
     cakes: state.cakes,
     maxCakes: state.maxCakes,
     frosting: Math.floor(state.frosting),
+    earlyBonus: getEarlyStartBonus(state.prepMs),
     prepSeconds: Math.max(0, Math.ceil(state.prepMs / 1000)),
     kills: state.kills,
     speed: state.speed,
@@ -107,6 +114,7 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
     })),
     ultimateCharge: { ...state.ultimateCharge },
     teamCharge: state.teamCharge,
+    syrup: state.syrupUsed ? "used" : canUseSyrup(state) ? "ready" : "waiting",
     hasEnemies: state.enemies.length > 0,
   };
 }
@@ -114,9 +122,11 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
 function sameSnapshot(a: HudSnapshot, b: HudSnapshot): boolean {
   return (
     a.phase === b.phase &&
+    a.syrup === b.syrup &&
     a.waveNumber === b.waveNumber &&
     a.cakes === b.cakes &&
     a.frosting === b.frosting &&
+    a.earlyBonus === b.earlyBonus &&
     a.prepSeconds === b.prepSeconds &&
     a.kills === b.kills &&
     a.speed === b.speed &&
@@ -222,6 +232,7 @@ export function BattleScreen({
   );
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   // 接回來的戰鬥先停著：小孩可能還沒回到螢幕前，不能一載入就開始倒數。
+  const [guide, setGuide] = useState<EnemyKind | "basics" | null>(null);
   const [paused, setPaused] = useState(resumed !== null);
   const [resumeNotice, setResumeNotice] = useState(resumed !== null);
   // 戰鬥中按返回鍵先問一句；問的期間模擬停住。
@@ -232,6 +243,7 @@ export function BattleScreen({
   const [stageScale, setStageScale] = useState(0);
 
   const commandQueue = useRef<Command[]>([]);
+  const teachingPrep = useRef(showTutorial);
   const pausedRef = useRef(false);
   const onFinishedRef = useRef(onFinished);
   const onCheckpointRef = useRef(onCheckpoint);
@@ -253,7 +265,10 @@ export function BattleScreen({
 
   // 這一關會用到的角色圖先排進載入佇列，免得放塔的當下才開始抓圖。
   useEffect(() => {
-    preloadSprites(availableCharacters.map((character) => character.sprite));
+    preloadSprites([
+      ...availableCharacters.map((character) => character.sprite),
+      ...Object.values(ENEMIES).flatMap((enemy) => enemy.sprite ?? []),
+    ]);
   }, [availableCharacters]);
 
   useEffect(() => {
@@ -264,8 +279,8 @@ export function BattleScreen({
   // 迴圈跑在 rAF 裡，不能靠 props 重新綁定；用 ref 把暫停狀態遞進去。
   // 離開確認視窗開著也算暫停——怪不能趁小孩在想的時候繼續偷蛋糕。
   useEffect(() => {
-    pausedRef.current = paused || confirmingExit;
-  }, [paused, confirmingExit]);
+    pausedRef.current = paused || confirmingExit || guide !== null;
+  }, [paused, confirmingExit, guide]);
 
   // 使用者要求減少動態時，畫布裡的閃白與大範圍閃光也要收斂（見 ViewState）。
   useEffect(() => {
@@ -390,7 +405,8 @@ export function BattleScreen({
       const elapsed = Math.min(250, now - previous);
       previous = now;
 
-      if (pausedRef.current) {
+      // 第一波教學讓玩家自己開戰。暫停倒數時仍然處理佈塔指令。
+      if (pausedRef.current || (teachingPrep.current && battle.waveIndex === 0 && battle.phase === "prep")) {
         // 暫停時時間不走，但指令照樣生效——塔防暫停中還能佈塔是標準做法，
         // 對還在想的小孩尤其重要。dtMs 傳 0 就是「只處理指令，不推進世界」。
         accumulator = 0;
@@ -572,6 +588,10 @@ export function BattleScreen({
   });
   const tutorialStep = outcome ? null : tutorial.step;
 
+  useEffect(() => {
+    teachingPrep.current = tutorialStep !== null;
+  }, [tutorialStep]);
+
   return (
     <div
       className={`group/tutorial relative flex h-full w-full flex-col ${FOCUS_RING_SCOPE}`}
@@ -583,6 +603,12 @@ export function BattleScreen({
         nextWave={level.waves[hud.waveNumber - 1]}
         paused={paused}
         audio={audio}
+        holdCountdown={!!tutorialStep && hud.waveNumber === 1}
+        onGuide={setGuide}
+        onSyrup={() => {
+          if (canUseSyrup(battle)) playSfx("ultimate");
+          enqueue({ kind: "syrup" });
+        }}
         onStartWave={() => enqueue({ kind: "startWave" })}
         onToggleSpeed={() =>
           enqueue({ kind: "setSpeed", multiplier: hud.speed === 1 ? 2 : 1 })
@@ -632,12 +658,12 @@ export function BattleScreen({
       )}
 
       {/* 面板定位在畫布這一層，不是整個畫面，才不會蓋到上面的 HUD 按鈕。 */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col landscape:flex-row">
         {/* 畫布是固定 16:9 的，寬螢幕上左右一定會留白。留白填上這一關自己的
             配色，那兩條就從「還沒畫完的空白」變成畫面的一部分。 */}
         <div
           ref={stageRef}
-          className="flex min-h-0 flex-1 items-center justify-center p-2"
+          className="flex min-h-0 min-w-0 flex-1 items-center justify-center"
           style={{
             background: `radial-gradient(circle at 50% 40%, ${level.theme.floor}, ${level.theme.floorEdge})`,
           }}
@@ -711,7 +737,11 @@ export function BattleScreen({
         )}
       </div>
 
-      {!outcome && !confirmingExit && <RotateNotice scale={stageScale} />}
+      {guide && !outcome && (
+        <BattleGuide initial={guide} squad={availableCharacters} onClose={() => setGuide(null)} />
+      )}
+
+      {!guide && !outcome && !confirmingExit && <RotateNotice scale={stageScale} />}
 
       {confirmingExit && !outcome && (
         <ExitConfirmDialog onStay={stayInBattle} onLeave={onExit} />

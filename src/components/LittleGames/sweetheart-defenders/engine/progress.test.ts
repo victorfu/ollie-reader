@@ -16,6 +16,7 @@ function makeState(overrides: Partial<BattleState> = {}): BattleState {
     timeMs: 0,
     phase: "cleared",
     waveIndex: 14,
+    syrupUsed: false,
     prepMs: 0,
     frosting: 0,
     cakes: 10,

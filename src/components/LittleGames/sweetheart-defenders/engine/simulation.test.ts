@@ -894,3 +894,38 @@ describe("secondary-element traits in battle", () => {
     expect(hit.armorShred).toBe(0);
   });
 });
+
+describe("sugar chill", () => {
+  it("slows only current targets, cannot refresh and resets for the next wave", () => {
+    const wave = makeTestLevel().spec.waves[0];
+    const level = makeTestLevel({ waves: [wave, wave] });
+    const state = createBattle(level, 1);
+    const chill: Command = { kind: "syrup" };
+    stepSimulation(state, level, [{ kind: "startWave" }, chill], 16);
+    expect(state.syrupUsed).toBe(false);
+    const enemy = state.enemies[0];
+    stepSimulation(state, level, [chill], 0);
+    expect(enemy.slowFactor).toBe(0.5);
+    expect(enemy.slowMs).toBe(3000);
+    stepSimulation(state, level, [], 100);
+    stepSimulation(state, level, [chill], 0);
+    expect(enemy.slowMs).toBe(2900);
+    state.enemies = [];
+    stepSimulation(state, level, [], 16);
+    expect(state.phase).toBe("prep");
+    expect(state.syrupUsed).toBe(false);
+    stepSimulation(state, level, [{ kind: "startWave" }], 16);
+    stepSimulation(state, level, [chill], 0);
+    expect(state.enemies[0].slowFactor).toBe(0.5);
+  });
+
+  it("does not spend a cast on immune monsters", () => {
+    const level = makeTestLevel();
+    const state = createBattle(level, 1);
+    stepSimulation(state, level, [{ kind: "startWave" }], 16);
+    state.enemies[0].kind = "lollipop";
+    stepSimulation(state, level, [{ kind: "syrup" }], 0);
+    expect(state.syrupUsed).toBe(false);
+    expect(state.enemies[0].slowMs).toBe(0);
+  });
+});

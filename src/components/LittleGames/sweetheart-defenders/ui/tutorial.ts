@@ -2,7 +2,7 @@
  * 第一關的新手教學：步驟機與「看過了沒」的本機紀錄。
  *
  * 這裡是純邏輯，不碰 React 也不碰畫面——步驟怎麼前進全由「玩家做了什麼」
- * 決定（TutorialSignals），教學本身不擋任何輸入、不暫停遊戲。畫面那一半在
+ * 決定（TutorialSignals），教學本身只提示下一步，第一波的倒數由 BattleScreen 暫停。畫面那一半在
  * useBattleTutorial.ts 與 TutorialBanner.tsx。
  */
 
@@ -101,6 +101,7 @@ function nextStep(
       // 面板關掉了又沒放塔：退回上一步，重新提示點塔位。
       return signals.slotSelected ? step : "tapSlot";
     case "startWave":
+      if (!signals.waveStarted && !signals.towerCount) return "tapSlot";
       return signals.waveStarted ? "upgrade" : step;
     case "upgrade":
       return signals.maxTowerLevel >= 2 ? "ultimate" : step;

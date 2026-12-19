@@ -395,6 +395,7 @@ export type BattleState = {
   phase: BattlePhase;
   /** 目前正在打（或即將開始）的波次，0-based */
   waveIndex: number;
+  syrupUsed: boolean;
   /** 準備階段剩餘時間（毫秒） */
   prepMs: number;
   frosting: number;
@@ -449,4 +450,5 @@ export type Command =
   /** 放這個角色的絕招。充能未滿、或需要對象但場上沒有怪時會被忽略（不扣充能）。 */
   | { kind: "castUltimate"; characterId: string }
   /** 放隊伍大絕招，全隊攻擊地圖上所有敵人。充能未滿或場上沒有怪時會被忽略。 */
+  | { kind: "syrup" }
   | { kind: "castTeamUltimate" };

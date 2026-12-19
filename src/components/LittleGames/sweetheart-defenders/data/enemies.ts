@@ -6,15 +6,14 @@ import type { EnemyKind, EnemySpec } from "../types";
  * speed 與 radius 都跟著 1280×720 的畫布放大過；路徑長度拉得比畫布更多，
  * 所以怪橫越地圖的時間仍然比改版前長。
  *
- * 每隻怪的造型由 render/enemyArt.ts 依 id 用 canvas 畫出來，這裡只給配色
- * （`palette`）。填上 `sprite` 的話 renderer 會改畫圖片——邏輯、數值、波表
- * 通通不用動。
+ * 圖片載入前或失敗時，render/enemyArt.ts 會用 palette 畫出備援造型。
  *
  * hp 是「普通難度、第 1 波」的基準值；難度倍率與波次成長在 waves.ts 疊上去。
  */
 export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   gumdrop: {
     id: "gumdrop",
+    sprite: "/sweetheart/enemies/gumdrop.webp",
     nameZh: "軟糖小兵",
     element: "leaf",
     hp: 40,
@@ -27,6 +26,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   marshmallow: {
     id: "marshmallow",
+    sprite: "/sweetheart/enemies/marshmallow.webp",
     nameZh: "棉花糖飛賊",
     element: "dream",
     hp: 26,
@@ -39,6 +39,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   chocolate: {
     id: "chocolate",
+    sprite: "/sweetheart/enemies/chocolate.webp",
     nameZh: "巧克力壯漢",
     element: "ember",
     hp: 150,
@@ -51,6 +52,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   soda: {
     id: "soda",
+    sprite: "/sweetheart/enemies/soda.webp",
     nameZh: "汽水泡泡",
     element: "tide",
     hp: 60,
@@ -64,6 +66,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   "soda-mini": {
     id: "soda-mini",
+    sprite: "/sweetheart/enemies/soda-mini.webp",
     nameZh: "小汽水泡",
     element: "tide",
     hp: 22,
@@ -76,6 +79,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   "frosting-ghost": {
     id: "frosting-ghost",
+    sprite: "/sweetheart/enemies/frosting-ghost.webp",
     nameZh: "糖霜幽靈",
     element: "light",
     // 重砲打不到飛行怪之後從 55 降到 36：一波十幾隻、一隻偷一塊，原本的血量
@@ -91,6 +95,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   lollipop: {
     id: "lollipop",
+    sprite: "/sweetheart/enemies/lollipop.webp",
     nameZh: "棒棒糖旋風",
     element: "spark",
     hp: 95,
@@ -104,6 +109,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   "pudding-king": {
     id: "pudding-king",
+    sprite: "/sweetheart/enemies/pudding-king.webp",
     nameZh: "布丁大王",
     element: "crystal",
     hp: 700,
@@ -121,6 +127,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   "macaron-queen": {
     id: "macaron-queen",
+    sprite: "/sweetheart/enemies/macaron-queen.webp",
     nameZh: "馬卡龍女王",
     element: "star",
     hp: 1500,
@@ -135,6 +142,7 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
   },
   "cake-titan": {
     id: "cake-titan",
+    sprite: "/sweetheart/enemies/cake-titan.webp",
     nameZh: "蛋糕巨人",
     element: "dream",
     hp: 2400,

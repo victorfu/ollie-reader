@@ -66,8 +66,8 @@ export function TowerPanel({
   onClose,
 }: Props) {
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 lg:inset-x-auto lg:bottom-3 lg:right-3 lg:top-3 lg:items-start">
-      <div className="pointer-events-auto max-h-[52vh] w-full max-w-3xl overflow-y-auto rounded-[16px] border border-black/5 bg-white/92 p-3 shadow-[0_-8px_40px_rgba(150,110,130,0.22)] backdrop-blur-xl lg:max-h-full lg:w-72 lg:shadow-[0_8px_40px_rgba(150,110,130,0.22)]">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-2 landscape:inset-x-auto landscape:bottom-0 landscape:right-0 landscape:top-0 landscape:items-start">
+      <div className="pointer-events-auto max-h-[52vh] w-full max-w-3xl overflow-y-auto rounded-[16px] border border-black/5 bg-white/92 p-3 shadow-[0_-8px_40px_rgba(150,110,130,0.22)] backdrop-blur-xl landscape:max-h-full landscape:w-80 lg:shadow-[0_8px_40px_rgba(150,110,130,0.22)]">
         {tower && pet ? (
           <OccupiedSlot
             tower={tower}
@@ -271,7 +271,7 @@ function EmptySlot({
             type="button"
             onClick={() => onPlace(preview.id)}
             disabled={frosting < previewCost}
-            className="mt-2 min-h-11 w-full rounded-[10px] bg-[#ff6f9f] text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
+            className="sticky bottom-0 mt-2 min-h-11 w-full rounded-[10px] bg-[#ff6f9f] text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
           >
             <span className="flex items-center justify-center gap-1">
               {frosting < previewCost ? (

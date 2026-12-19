@@ -28,6 +28,8 @@ const PREP: HudSnapshot = {
   cakes: 12,
   maxCakes: 12,
   frosting: 1000,
+  earlyBonus: 60,
+  syrup: "waiting",
   prepSeconds: 30,
   kills: 0,
   speed: 1,

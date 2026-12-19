@@ -142,11 +142,12 @@ describe("BattleScreen main loop", () => {
     });
   }
 
-  function render(key = "run-0") {
+  function render(key = "run-0", showTutorial = false) {
     act(() => {
       root.render(
         <BattleScreen
           key={key}
+          showTutorial={showTutorial}
           level={LEVEL}
           availableCharacters={[POCHACCO]}
           audio={AUDIO}
@@ -162,6 +163,35 @@ describe("BattleScreen main loop", () => {
   }
 
   const renders = () => vi.mocked(renderBattle).mock.calls.length;
+
+  it("holds the first countdown until the tutorial is skipped", () => {
+    script.step = vi.fn();
+    render("tutorial", true);
+    frame();
+    expect(script.step).not.toHaveBeenCalled();
+    const skip = [...container.querySelectorAll("button")].find((b) => b.textContent === "跳過教學")!;
+    act(() => skip.click());
+    frame();
+    expect(script.step).toHaveBeenCalled();
+  });
+
+  it("pauses the simulation while browsing all monster portraits and resumes on Escape", () => {
+    script.step = vi.fn();
+    render();
+    const preview = container.querySelector<HTMLButtonElement>("header button:has(img)")!;
+    act(() => preview.click());
+    frame();
+    expect(script.step).not.toHaveBeenCalled();
+    const guide = container.querySelector('[role="dialog"]')!;
+    expect(guide.querySelectorAll("button img")).toHaveLength(10);
+    expect(guide.textContent).toContain("雙倍傷害");
+    act(() => guide.querySelector<HTMLButtonElement>('[aria-label="棒棒糖旋風"]')!.click());
+    expect(guide.textContent).toContain("免疫所有減速");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    frame();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(script.step).toHaveBeenCalled();
+  });
 
   describe("stopping once the battle is over", () => {
     it("stops asking for frames once the result is in and nothing is left to fade", () => {

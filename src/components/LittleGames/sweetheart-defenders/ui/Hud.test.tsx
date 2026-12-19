@@ -36,6 +36,8 @@ function snapshot(phase: HudSnapshot["phase"]): HudSnapshot {
     cakes: 10,
     maxCakes: 10,
     frosting: 289,
+    earlyBonus: 38,
+    syrup: "waiting",
     prepSeconds: 19,
     kills: 40,
     speed: 2,
@@ -109,6 +111,7 @@ describe("the hud keeps a stable footprint across phases", () => {
 
     expect(button).toBeDefined();
     expect(button!.className).not.toContain("invisible");
+    expect(button!.textContent).toContain("+38");
   });
 
   it("renders the same header skeleton in prep and in wave", () => {

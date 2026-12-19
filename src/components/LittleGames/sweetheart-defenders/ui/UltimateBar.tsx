@@ -38,23 +38,18 @@ type Props = {
 };
 
 /**
- * 畫面底部的絕招列。
+ * 絕招列。
  *
  * 大招做成「點畫面上發光的那座塔」對小朋友太難——塔很小、又會被怪蓋住，而且
- * 同一個角色放三座時根本不知道要點哪一座。改成固定在底部的一排頭像：位置永遠
+ * 同一個角色放三座時根本不知道要點哪一座。改成固定位置的頭像：位置永遠
  * 一樣、目標夠大，充滿了就發光跳一下，點下去那個角色的所有塔一起放招。
  *
  * 還沒上場的角色顯示成灰的，順便當作「這場帶了誰」的提醒。
  *
- * 最左邊那顆愛心是隊伍大絕招：放旁邊任何一顆角色絕招它就漲一格，集滿按下去
+ * 第一顆愛心是隊伍大絕招：放旁邊任何一顆角色絕招它就漲一格，集滿按下去
  * 全隊攻擊整張地圖。擺在同一排的理由跟上面一樣——位置固定、目標夠大。
  *
- * 位置：
- * - 預設疊在畫布底部正中央。整列（含那塊半透明底板）都不吃點擊，只有按鈕
- *   本身吃——底板蓋到的塔位，從按鈕之間與四周的空隙仍然點得到。
- * - 畫面比 4:3 還窄長時（直放的平板與手機、全螢幕的 iPad），畫布是被寬度
- *   卡住的，上下本來就有空白，這一列改成排在畫布下方，完全不蓋到地圖。
- *   比 4:3 寬的畫面畫布是被高度卡住的，排到下方會把畫布擠小，所以維持疊放。
+ * 橫向排在戰場右側，直向排在下方，避免遮住塔位。
  */
 export function UltimateBar({
   squad,
@@ -71,12 +66,12 @@ export function UltimateBar({
   return (
     <div
       aria-hidden={hidden ? true : undefined}
-      className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-2 sm:p-3 [@media(max-aspect-ratio:4/3)]:static [@media(max-aspect-ratio:4/3)]:shrink-0 ${
+      className={`pointer-events-none z-10 flex shrink-0 items-center justify-center p-1 lg:p-2 ${
         hidden ? "invisible" : ""
       }`}
     >
       <div
-        className={`pointer-events-none flex items-end gap-2 rounded-[18px] border border-black/5 bg-white/85 p-2 shadow-[0_8px_32px_rgba(150,110,130,0.22)] backdrop-blur-xl ${TUTORIAL_HIGHLIGHT.ultimate}`}
+        className={`pointer-events-none flex items-end gap-1 rounded-[18px] landscape:flex-col landscape:gap-2 [@media(orientation:landscape)_and_(max-height:620px)]:grid [@media(orientation:landscape)_and_(max-height:620px)]:grid-cols-2 border border-black/5 bg-white/85 p-2 shadow-[0_8px_32px_rgba(150,110,130,0.22)] backdrop-blur-xl ${TUTORIAL_HIGHLIGHT.ultimate}`}
       >
         <TeamUltimateButton
           charge={teamCharge}
@@ -135,7 +130,7 @@ function TeamUltimateButton({
         name,
         desc: msg(TEAM_ULTIMATE_DESC_KEY),
       })}
-      className={`pointer-events-auto relative flex size-14 shrink-0 items-center justify-center rounded-full border-2 transition sm:size-16 ${
+      className={`pointer-events-auto relative flex size-11 shrink-0 items-center justify-center rounded-full border-2 transition [@media(min-height:621px)_and_(min-width:640px)]:size-14 ${
         ready
           ? "border-[#ff6f9f] bg-gradient-to-b from-[#ffd3e2] to-[#ff9ebd] shadow-[0_0_0_4px_rgba(255,111,159,0.35)] hover:-translate-y-1 active:scale-95 motion-safe:animate-pulse"
           : "border-black/10 bg-white/70"
@@ -214,7 +209,7 @@ function UltimateButton({
         name: names.name,
         desc: msg(ultimateDescKey(archetype)),
       })}
-      className={`pointer-events-auto relative flex size-14 shrink-0 items-center justify-center rounded-full border-2 transition sm:size-16 ${
+      className={`pointer-events-auto relative flex size-11 shrink-0 items-center justify-center rounded-full border-2 transition [@media(min-height:621px)_and_(min-width:640px)]:size-14 ${
         ready
           ? "border-[#ff6f9f] bg-white shadow-[0_0_0_4px_rgba(255,111,159,0.25)] hover:-translate-y-1 active:scale-95 motion-safe:animate-pulse"
           : "border-black/10 bg-white/70"
@@ -235,7 +230,7 @@ function UltimateButton({
       <img
         src={character.sprite}
         alt=""
-        className="size-10 object-contain sm:size-12"
+        className="size-9 object-contain lg:size-11"
       />
 
       {ready && (

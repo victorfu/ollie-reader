@@ -48,6 +48,11 @@ describe("tutorial step machine", () => {
     expect(advanceTutorial(state, IDLE)).toBe(state);
   });
 
+  it("asks for a new tower after selling the only friend before starting", () => {
+    const ready = run(startTutorial(true), { towerCount: 1 });
+    expect(advanceTutorial(ready, IDLE).step).toBe("tapSlot");
+  });
+
   it("never advances once it is off", () => {
     const off = startTutorial(false);
     expect(

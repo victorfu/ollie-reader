@@ -429,7 +429,7 @@ function drawEnemies(
 ): void {
   for (const enemy of state.enemies) {
     const spec = getEnemy(enemy.kind);
-    // 之後換成正式圖檔時填 spec.sprite；圖還沒載完就先畫程式造型。
+    // 圖片尚未載入或載入失敗時，沿用程式造型。
     const sprite = spec.sprite ? getSprite(spec.sprite) : null;
     drawEnemy(
       ctx,

@@ -168,6 +168,7 @@ export function createBattle(level: CompiledLevel, seed: number): BattleState {
     timeMs: 0,
     phase: "prep",
     waveIndex: 0,
+    syrupUsed: false,
     prepMs: FIRST_PREP_MS,
     frosting: level.spec.startingFrosting,
     cakes: MAX_CAKES,
@@ -307,6 +308,13 @@ function applyCommand(
       return;
     }
 
+    case "syrup": {
+      if (!canUseSyrup(state)) return;
+      for (const enemy of state.enemies) applySlow(enemy, 0.5, 3000);
+      state.syrupUsed = true;
+      return;
+    }
+
     case "startWave": {
       if (state.phase !== "prep") return;
       beginWave(state, level, getEarlyStartBonus(state.prepMs));
@@ -349,6 +357,11 @@ export function setTowerTargeting(
 
   tower.targeting = mode;
   return true;
+}
+
+export function canUseSyrup(state: BattleState): boolean {
+  return state.phase === "wave" && !state.syrupUsed &&
+    state.enemies.some((enemy) => !getEnemy(enemy.kind).slowImmune);
 }
 
 function beginWave(
@@ -1531,6 +1544,7 @@ function checkWaveComplete(state: BattleState, level: CompiledLevel): void {
 
   state.waveIndex += 1;
   state.phase = "prep";
+  state.syrupUsed = false;
   state.prepMs = PREP_MS;
 }
 
