@@ -34,6 +34,7 @@ export function createBattleSoundTracker(
   let bosses = 0;
   let primed = false;
   let windingUp = false;
+  let bashMs = 0;
 
   const countBosses = (state: BattleState): number => {
     let count = 0;
@@ -66,6 +67,10 @@ export function createBattleSoundTracker(
 
       if (primed && state.kills > kills) play("enemyDefeated");
       kills = state.kills;
+
+      const bashNow = state.patrol?.bashMs ?? 0;
+      if (primed && bashNow > bashMs) play("ultimate");
+      bashMs = bashNow;
 
       const bossesNow = countBosses(state);
       if (primed && bossesNow > bosses) play("bossWarn");

@@ -6,6 +6,8 @@ import {
   dealsDamage,
   getSquadCacheKey,
   readSquadCache,
+  readAutoMode,
+  writeAutoMode,
   recommendSquad,
   sanitizeSquad,
   validateSquad,
@@ -238,4 +240,16 @@ describe("validateSquad", () => {
       expect(dealsDamage(character), character.id).toBe(archetype !== "cheer");
     }
   });
+});
+
+it("keeps automatic selection separate from manual squads and other accounts", () => {
+  const storage = makeStorage();
+  writeSquadCache("a", ["shiro"], storage);
+  writeAutoMode("a", true, storage);
+  expect(readAutoMode("a", storage)).toBe(true);
+  expect(readAutoMode("b", storage)).toBe(false);
+  expect(readAutoMode(null, storage)).toBe(false);
+  expect(readSquadCache("a", storage)).toEqual(["shiro"]);
+  writeAutoMode("a", false, storage);
+  expect(readAutoMode("a", storage)).toBe(false);
 });

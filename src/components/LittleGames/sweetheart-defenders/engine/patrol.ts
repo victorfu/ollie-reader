@@ -1,7 +1,9 @@
+import { nearCounter } from "./waveStatus";
 import type { Slam } from "./eliteTactics";
 import { getEnemy } from "../data/enemies";
 import type { LiveEnemy, Vec2 } from "../types";
-import { distance, distanceSquared, type CompiledPath } from "./path";
+import { distance, distanceSquared } from "./path";
+import { HEIGHT, WIDTH } from "../constants";
 
 export const OVEN = { x: 580, y: 227 };
 export const OVEN_RADIUS = 178;
@@ -11,10 +13,18 @@ export function inOvenRange(point: Vec2) {
   return distanceSquared(point, OVEN) <= OVEN_RADIUS ** 2;
 }
 
-export function createPatrol(rally = 920) {
+export const BLOCK_RADIUS = 64;
+export const BASH_RADIUS = 150;
+export const BASH_COOLDOWN_MS = 12_000;
+export const BASH_STUN_MS = 1500;
+export const BASH_MULTIPLIER = 3;
+
+export function createPatrol(rally: Vec2 = { x: 860, y: 90 }) {
   return {
-    rally,
-    position: rally,
+    rally: { ...rally },
+    position: { ...rally },
+    bashMs: 0,
+    watched: null as { uid: number; distance: number } | null,
     hp: 100,
     respawnMs: 0,
     cooldownMs: 0,
@@ -28,48 +38,84 @@ export function createPatrol(rally = 920) {
 
 export type Patrol = ReturnType<typeof createPatrol>;
 
-// 將手指落點投影到最近的道路，回傳沿路里程，避開畫面外的出生點和櫃檯。
-export function rallyAt(path: CompiledPath, point: Vec2): number | null {
-  let closest = 48;
-  let result = null;
-  for (let i = 1; i < path.points.length; i++) {
-    const a = path.points[i - 1];
-    const b = path.points[i];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const length = Math.hypot(dx, dy);
-    if (!length) continue;
-    const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (length * length)));
-    const gap = distance(point, { x: a.x + t * dx, y: a.y + t * dy });
-    if (gap < closest) {
-      closest = gap;
-      result = Math.max(100, Math.min(path.totalLength - 80, path.cumulative[i - 1] + length * t));
+// 保留畫面邊緣的操作空間，騎士、守衛和血條不會跑出畫布。
+export function rallyAt(point: Vec2): Vec2 | null {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  return {
+    x: Math.max(40, Math.min(WIDTH - 40, point.x)),
+    y: Math.max(66, Math.min(HEIGHT - 18, point.y)),
+  };
+}
+
+// 攔截與攻擊分開：移動時和面對首領時都能出手，但不會把首領卡在原地。
+export function choosePatrolAttack(p: Patrol, enemies: LiveEnemy[]) {
+  if (p.hp <= 0 || p.respawnMs > 0) return;
+  const targets = enemies.filter(
+    (enemy) => !getEnemy(enemy.kind).flying && distanceSquared(p.position, enemy) <= BASH_RADIUS ** 2,
+  );
+  const melee = targets
+    .filter((enemy) => distanceSquared(p.position, enemy) <= BLOCK_RADIUS ** 2)
+    .sort((a, b) => a.hp + a.shieldHp - (b.hp + b.shieldHp) || a.remaining - b.remaining)[0];
+
+  // 落單的小怪靠近時先等同伴進圈。若牠會擦身而過，在開始遠離時補盾擊。
+  const previous = p.watched;
+  p.watched = null;
+  if (!p.bashMs && targets.length) {
+    const first = targets[0];
+    const spec = getEnemy(first.kind);
+    const gap = distanceSquared(p.position, first);
+    const passing = !melee && previous?.uid === first.uid && gap > previous.distance;
+    if (
+      targets.length >= 2 ||
+      spec.boss ||
+      spec.armor > 0 ||
+      first.shieldHp > 0 ||
+      nearCounter(first) ||
+      passing
+    ) {
+      return { kind: "bash" as const, targets };
     }
+    p.watched = { uid: first.uid, distance: gap };
   }
-  return result;
+  if (melee && p.cooldownMs === 0) return { kind: "strike" as const, target: melee };
+}
+
+export function isMoving(p: Patrol) {
+  return p.position.x !== p.rally.x || p.position.y !== p.rally.y;
 }
 
 // 隊長與兩名守衛共用耐久，調動時讓出道路。每波休整後回滿，集結點保留。
 export function advancePatrol(p: Patrol, enemies: LiveEnemy[], dt: number, capacity = 3) {
   p.responseMs = Math.max(0, p.responseMs - dt);
   if (p.responseMs === 0) p.response = null;
+  p.bashMs = Math.max(0, p.bashMs - dt);
   p.cooldownMs = Math.max(0, p.cooldownMs - dt);
   if (p.respawnMs > 0) {
     p.respawnMs = Math.max(0, p.respawnMs - dt);
     if (p.respawnMs === 0) {
       p.hp = 100;
-      p.position = p.rally;
+      p.position = { ...p.rally };
     }
     return [];
   }
-  const travel = p.rally - p.position;
-  p.position += Math.sign(travel) * Math.min(Math.abs(travel), dt * 0.42);
-  if (p.position !== p.rally) return [];
+  if (isMoving(p)) {
+    const remaining = distance(p.position, p.rally);
+    const step = dt * 0.42;
+    if (step < remaining) {
+      p.position.x += ((p.rally.x - p.position.x) * step) / remaining;
+      p.position.y += ((p.rally.y - p.position.y) * step) / remaining;
+      return [];
+    }
+    p.position = { ...p.rally };
+  }
 
-  const blocked = enemies.filter((e) => {
-    const spec = getEnemy(e.kind);
-    return !spec.boss && !spec.flying && e.distance >= p.position - 64 && e.distance <= p.position;
-  }).sort((a, b) => b.distance - a.distance).slice(0, capacity);
+  const blocked = enemies
+    .filter((e) => {
+      const spec = getEnemy(e.kind);
+      return !spec.boss && !spec.flying && distanceSquared(p.position, e) <= BLOCK_RADIUS ** 2;
+    })
+    .sort((a, b) => a.remaining - b.remaining)
+    .slice(0, capacity);
   for (const enemy of blocked) {
     if (enemy.stunMs <= 0) p.hp -= dt * (enemy.kind === "chocolate" ? 0.021 : 0.009);
   }

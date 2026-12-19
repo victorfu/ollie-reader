@@ -398,7 +398,7 @@ function SyncBadge({ status, isSignedIn }: { status: SyncStatus; isSignedIn: boo
     idle: null,
     loading: "defenders.sync.loading",
     saving: "defenders.sync.saving",
-    saved: "defenders.sync.saved",
+    saved: null,
     offline: "defenders.sync.offline",
   };
   const labelKey = label[status];

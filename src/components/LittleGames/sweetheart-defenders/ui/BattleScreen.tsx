@@ -1,3 +1,4 @@
+import { Shield } from "lucide-react";
 import { nearCounter, remainingCounts, sameCounts, type Counts } from "../engine/waveStatus";
 import "./battle.css";
 import { BattleIcon, DeviceIcon } from "./BattleIcon";
@@ -6,7 +7,7 @@ import { inDevice } from "../engine/encounter";
 import { Popup } from "./Popup";
 import { captainStats, CAPTAIN_RANKS } from "../engine/captain";
 import { useLanguage } from "../../../../hooks/useLanguage";
-import { CAPTAIN, inOvenRange, rallyAt, titanPhase } from "../engine/patrol";
+import { CAPTAIN, inOvenRange, rallyAt, BASH_COOLDOWN_MS, BASH_MULTIPLIER, BASH_STUN_MS, titanPhase } from "../engine/patrol";
 import {
   useCallback,
   useEffect,
@@ -89,6 +90,7 @@ export type HudSnapshot = {
   notice?: "interrupted" | "cast";
   oven?: "waiting" | "ready" | "used";
   regroup?: number;
+  bashSeconds?: number;
   slamSeconds?: number;
   response?: "dodged" | "interrupted" | null;
   titanHp?: number;
@@ -120,7 +122,7 @@ function CaptainBadge({ kills, onOpen }: { kills: number; onOpen: () => void }) 
     damage: rank.damage, time: rank.interval / 1000, n: rank.capacity,
   });
   return (
-    <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-white/80 px-2 text-[11px] leading-tight shadow-sm hover:bg-white" title={t("defenders.hero.help") + " · " + info}>
+    <button type="button" aria-label={t("defenders.hero.title") + " · Lv." + rank.level} aria-haspopup="dialog" onClick={onOpen} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-white/80 px-2 text-[11px] leading-tight shadow-sm hover:bg-white" title={t("defenders.hero.help") + " · " + info}>
       <img src={CAPTAIN} alt="" className="size-9 object-contain" />
       <span>
         <strong>Lv.{rank.level}</strong>
@@ -165,6 +167,7 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
     remaining: state.phase === "wave" ? remainingCounts(state) : undefined,
     targets,
     danger,
+    bashSeconds: Math.ceil((state.patrol?.bashMs ?? 0) / 1000),
     deviceUsed: event?.used,
     castSeconds: Math.ceil((event?.remaining ?? 0) / 1000),
     notice: event?.noticeMs ? event.interrupted ? "interrupted" : "cast" : undefined,
@@ -205,6 +208,7 @@ function sameSnapshot(a: HudSnapshot, b: HudSnapshot): boolean {
   return (
     sameCounts(a.remaining, b.remaining) &&
     a.danger === b.danger &&
+    a.bashSeconds === b.bashSeconds &&
     a.targets === b.targets &&
     a.deviceUsed === b.deviceUsed &&
     a.castSeconds === b.castSeconds &&
@@ -641,30 +645,61 @@ export function BattleScreen({
     [compiled.slots, toLogicalPoint, stageScale],
   );
 
+  const dragStart = useRef<{ x: number; y: number; id: number } | null>(null);
+
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       if (event.button !== 0 || event.isPrimary === false) return;
       event.currentTarget.focus({ preventScroll: true });
+      const point = toLogicalPoint(event.clientX, event.clientY);
+      const hero = battle.patrol;
+      if (hero && point && hero.hp > 0 && !selectedSlotId &&
+          Math.hypot(point.x - hero.position.x, point.y - hero.position.y + 15) <= Math.max(40, 22 / (stageScale || 1))) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragStart.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
+        return;
+      }
       const slotId = slotAt(event.clientX, event.clientY);
       if (slotId) playSfx("select");
-      else if (level.elite && !selectedSlotId) {
-        const point = toLogicalPoint(event.clientX, event.clientY);
-        if (point && rallyAt(compiled.paths[0], point) !== null) {
-          enqueue({ kind: "rally", point });
-          playSfx("select");
-        }
+      else if (hero && !selectedSlotId && point) {
+        enqueue({ kind: "rally", point });
+        playSfx("select");
       }
       setSelectedSlotId(slotId === selectedSlotId ? null : slotId);
       setPreviewPetId(null);
     },
-    [slotAt, level.elite, selectedSlotId, toLogicalPoint, compiled, enqueue],
+    [slotAt, battle, stageScale, selectedSlotId, toLogicalPoint, enqueue],
   );
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const start = dragStart.current;
+    if (!start || start.id !== event.pointerId) return;
+    dragStart.current = null;
+    viewRef.current.dragTarget = null;
+    if (Math.hypot(start.x - event.clientX, start.y - event.clientY) < 5) {
+      const slot = slotAt(start.x, start.y);
+      if (slot) setSelectedSlotId(slot);
+      else setHeroOpen(true);
+      return;
+    }
+    const point = toLogicalPoint(event.clientX, event.clientY);
+    if (point) {
+      enqueue({ kind: "rally", point });
+      playSfx("select");
+    }
+  };
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (dragStart.current?.id === event.pointerId) {
+        const point = toLogicalPoint(event.clientX, event.clientY);
+        viewRef.current.dragTarget = point && rallyAt(point);
+        viewRef.current.hoveredSlotId = null;
+        return;
+      }
       viewRef.current.hoveredSlotId = slotAt(event.clientX, event.clientY);
     },
-    [slotAt],
+    [slotAt, toLogicalPoint],
   );
 
   const closePanel = useCallback(() => {
@@ -683,6 +718,11 @@ export function BattleScreen({
 
   const stayInBattle = useCallback(() => setConfirmingExit(false), []);
 
+  const bashInfo = t("defenders.hero.bashInfo", {
+    damage: captainStats(hud.kills).damage * BASH_MULTIPLIER,
+    stun: BASH_STUN_MS / 1000,
+    cooldown: BASH_COOLDOWN_MS / 1000,
+  });
   const selectedSlot = selectedSlotId ? compiled.slotById.get(selectedSlotId) : undefined;
   const togglePause = useCallback(() => {
     setResumeNotice(false);
@@ -813,9 +853,15 @@ export function BattleScreen({
                 setPreviewPetId(null);
               }}
               onPointerDown={handlePointerDown}
+              onPointerUp={handlePointerUp}
+              onLostPointerCapture={(event) => {
+                if (dragStart.current?.id !== event.pointerId) return;
+                dragStart.current = null;
+                viewRef.current.dragTarget = null;
+              }}
               onPointerMove={handlePointerMove}
               onPointerLeave={() => { viewRef.current.hoveredSlotId = null; }}
-              className="block touch-manipulation"
+              className={level.elite ? "block touch-none" : "block touch-manipulation"}
             />
             {tutorialStep && (
               <TutorialSlotRings tutorial={tutorial} slots={compiled.slots} />
@@ -890,7 +936,14 @@ export function BattleScreen({
                 <kbd>W</kbd>
               </button>
               <div className="td-readout td-hero" data-warning={!!hud.slamSeconds}>
-                <CaptainBadge kills={hud.kills} onOpen={() => setHeroOpen(true)} />
+                <div className="td-hero-tools">
+                  <CaptainBadge kills={hud.kills} onOpen={() => setHeroOpen(true)} />
+                  <div className="td-bash" data-ready={!hud.regroup && !hud.bashSeconds} title={bashInfo}>
+                    <Shield size={18} fill="currentColor" aria-hidden="true" />
+                    <span><T k="defenders.hero.bash" /></span>
+                    <small>{hud.regroup || hud.bashSeconds ? `${hud.regroup || hud.bashSeconds}s` : t("defenders.hero.auto")}</small>
+                  </div>
+                </div>
                 <div role="status">
                   {hud.titanStage && <div className="text-amber-200">
                     <T k={`defenders.elite.phase${hud.titanStage}`} /> {hud.titanHp}%
@@ -932,6 +985,11 @@ export function BattleScreen({
           <div className="flex items-center gap-3">
             <img src={CAPTAIN} className="size-16 object-contain" alt="" />
             <strong><T k="defenders.hero.xp" /> · {hud.kills} XP</strong>
+          </div>
+          <div className="mt-3 rounded-xl bg-amber-100 p-3 text-sm text-amber-950">
+            <strong><T k="defenders.hero.bash" /> · <T k="defenders.hero.auto" /></strong>
+            <p>{bashInfo}</p>
+            <p className="mt-2"><T k="defenders.hero.move" /></p>
           </div>
           <ol className="mt-3 space-y-2">
             {CAPTAIN_RANKS.map((rank, i) => (

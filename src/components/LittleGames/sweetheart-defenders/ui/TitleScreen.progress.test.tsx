@@ -63,6 +63,14 @@ function cards(dom: HTMLDivElement): HTMLButtonElement[] {
 }
 
 describe("TitleScreen level progress", () => {
+  it("hides successful cloud saves", () => {
+    expect(renderTitle({ syncStatus: "saved" }).querySelector(".td-menu-notes")?.textContent).toBe("");
+  });
+
+  it("still warns when cloud sync is offline", () => {
+    expect(renderTitle({ syncStatus: "offline" }).textContent).toContain("連不上雲端");
+  });
+
   it("shows best stars on cleared levels and best wave on unfinished ones", () => {
     const dom = renderTitle({
       levelStars: { [LEVELS[0].id]: 2 },

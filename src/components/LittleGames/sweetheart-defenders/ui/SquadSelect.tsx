@@ -4,6 +4,8 @@ import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
 import { ENEMIES } from "../data/enemies";
 import { counters } from "./matchup";
 import { useState } from "react";
+import { useAutoSquad } from "../useAutoSquad";
+import { SHOP_CHALLENGE } from "../data/shopChallenge";
 import {
   ArrowLeft,
   Search,
@@ -34,6 +36,8 @@ import { FOCUS_RING_SCOPE } from "./a11y";
 
 type Props = {
   level?: LevelSpec;
+  autoMode?: boolean;
+  onAutoModeChange?: (enabled: boolean) => void;
   /** 關卡名。通常是一個 <T>，英文介面才會帶中文提示。 */
   levelName: ReactNode;
   /** 已擁有的角色（預設班底 ∪ 扭蛋收藏），照 CHARACTERS 順序 */
@@ -53,6 +57,8 @@ type Props = {
  */
 export function SquadSelect({
   level,
+  autoMode = false,
+  onAutoModeChange,
   levelName,
   availableCharacters,
   initialSquadIds,
@@ -61,9 +67,17 @@ export function SquadSelect({
   onBack,
 }: Props) {
   // 第一次玩（沒有存過隊伍）直接給一隊打法齊全的推薦，按「出發」就能玩。
-  const [squadIds, setSquadIds] = useState<string[]>(() =>
+  const [manual, setManual] = useState<string[]>(() =>
     initialSquadIds.length > 0 ? initialSquadIds : recommendSquad(availableCharacters, []),
   );
+  const [elite, setElite] = useState(false);
+  const target = elite && onChallenge ? SHOP_CHALLENGE : level;
+  const plan = useAutoSquad(autoMode ? target : undefined, availableCharacters);
+  const squadIds = autoMode ? plan.ids : manual;
+  const setSquadIds = (ids: string[]) => {
+    if (autoMode) onAutoModeChange?.(false);
+    setManual(ids);
+  };
   const [detailId, setDetailId] = useState<string | null>(null);
   const { t, language } = useLanguage();
 
@@ -77,7 +91,7 @@ export function SquadSelect({
       (!role || role === archetype) && words.join(" ").toLowerCase().includes(search.trim().toLowerCase())
     );
   });
-  const threats = [...new Set(level?.waves.flatMap((wave) => wave.groups.map((g) => g.kind)))];
+  const threats = [...new Set(target?.waves.flatMap((wave) => wave.groups.map((g) => g.kind)))];
   const isFull = squadIds.length >= MAX_SQUAD_SIZE;
   // 全員應援打不掉任何怪：擋住出發並說明原因（規則在 squad.ts）。
   const validation = validateSquad(squadIds);
@@ -121,6 +135,22 @@ export function SquadSelect({
           <T k="defenders.squad.heading" />
         </h1>
         <strong className="td-destination">{levelName}</strong>
+        {level && onAutoModeChange && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoMode}
+            className="td-auto-switch"
+            onClick={() => {
+              playSfx("select");
+              if (autoMode) setElite(false);
+              onAutoModeChange(!autoMode);
+            }}
+          >
+            <T k="defenders.auto.mode" />
+            <i aria-hidden="true" />
+          </button>
+        )}
       </header>
 
       <main className="td-formation">
@@ -310,6 +340,7 @@ export function SquadSelect({
                   })}
                   className="td-member"
                 >
+                  {autoMode && <b aria-hidden="true">{index + 1}</b>}
                   <img src={member.sprite} alt="" className="size-11 object-contain" />
                 </button>
               ) : (
@@ -319,7 +350,17 @@ export function SquadSelect({
           </div>
 
           <p className="mt-2 text-center text-xs text-slate-500">
-            {isFull ? (
+            {autoMode ? (
+              <span role="status">
+                {plan.busy ? (
+                  <T k="defenders.auto.testing" params={{ done: plan.done, total: plan.total }} />
+                ) : plan.result?.cleared ? (
+                  <T k="defenders.auto.clear" params={{ cakes: plan.result.cakes }} />
+                ) : (
+                  <T k={plan.result ? "defenders.auto.best" : "defenders.auto.fallback"} />
+                )}
+              </span>
+            ) : isFull ? (
               <T k="defenders.squad.full" />
             ) : (
               <T k="defenders.squad.slotsLeft" params={{ n: MAX_SQUAD_SIZE - squadIds.length }} />
@@ -359,29 +400,50 @@ export function SquadSelect({
               </p>
             </div>
           )}
-          {onChallenge && (
-            <button
-              type="button"
-              disabled={!validation.ok}
-              onClick={() => onChallenge(squadIds)}
-              className="td-challenge"
-            >
-              <img src="/sweetheart/captain.webp" alt="" className="size-12 object-contain" />
-              <span>
-                <strong className="block text-sm">
-                  <T k="defenders.elite.start" />
-                </strong>
-                <span className="text-xs">
-                  <T k="defenders.elite.info" />
+          {onChallenge && (autoMode || elite) ? (
+            <div className="td-auto-target">
+              <button type="button" aria-pressed={!elite} onClick={() => setElite(false)}>
+                <T k="defenders.auto.story" />
+              </button>
+              <button type="button" aria-pressed={elite} onClick={() => setElite(true)}>
+                <img
+                  src="/sweetheart/captain.webp"
+                  className="mx-auto size-6 object-contain"
+                  alt={t("defenders.hero.title")}
+                />
+                <T k="defenders.auto.practice" />
+              </button>
+            </div>
+          ) : (
+            onChallenge && (
+              <button
+                type="button"
+                disabled={!validation.ok}
+                onClick={() => onChallenge(squadIds)}
+                className="td-challenge"
+              >
+                <img src="/sweetheart/captain.webp" alt="" className="size-12 object-contain" />
+                <span>
+                  <strong className="block text-sm">
+                    <T k="defenders.elite.start" />
+                  </strong>
+                  <span className="text-xs">
+                    <T k="defenders.elite.info" />
+                  </span>
                 </span>
-              </span>
-              <Swords size={18} aria-hidden="true" />
-            </button>
+                <Swords size={18} aria-hidden="true" />
+              </button>
+            )
           )}
           <div className="td-party-actions">
-            <button type="button" onClick={autoFill} disabled={isFull} className="td-brass">
+            <button
+              type="button"
+              onClick={autoMode ? () => setSquadIds([...squadIds]) : autoFill}
+              disabled={autoMode ? plan.busy : isFull}
+              className="td-brass"
+            >
               <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
-              <T k="defenders.squad.recommend" />
+              <T k={autoMode ? "defenders.auto.adjust" : "defenders.squad.recommend"} />
             </button>
             <button type="button" onClick={clear} disabled={squadIds.length === 0} className="td-brass">
               <Eraser size={15} strokeWidth={2} aria-hidden="true" />
@@ -389,12 +451,16 @@ export function SquadSelect({
             </button>
             <button
               type="button"
-              onClick={() => onStart(squadIds)}
-              disabled={!validation.ok}
+              onClick={() => (elite && onChallenge ? onChallenge(squadIds) : onStart(squadIds))}
+              disabled={!validation.ok || plan.busy}
               className="td-embark"
             >
               <BattleIcon icon="horn" />
-              <T k="defenders.squad.go" params={{ count: squadIds.length, max: MAX_SQUAD_SIZE }} />
+              {elite ? (
+                <T k="defenders.auto.eliteGo" />
+              ) : (
+                <T k="defenders.squad.go" params={{ count: squadIds.length, max: MAX_SQUAD_SIZE }} />
+              )}
             </button>
           </div>
         </aside>

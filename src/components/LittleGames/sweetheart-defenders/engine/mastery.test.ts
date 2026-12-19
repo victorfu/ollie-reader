@@ -78,7 +78,7 @@ describe("餅乾騎士", () => {
     const state = createBattle(elite, 9);
     state.kills = 50;
     const saved = snapshotBattle(state, elite, ["shiro"])!;
-    const restored = restoreBattle(parseBattleSnapshot({ ...saved, version: 2 })!, elite)!;
+    const restored = restoreBattle(parseBattleSnapshot({ ...saved, version: 2, rally: 920 })!, elite)!;
     expect(captainStats(restored.kills)).toMatchObject({ level: 3, capacity: 4 });
     expect(captainStats(createBattle(elite, 9).kills).level).toBe(1);
     expect([14, 15, 49, 50, 99, 100, 500].map((kills) => captainStats(kills).level))

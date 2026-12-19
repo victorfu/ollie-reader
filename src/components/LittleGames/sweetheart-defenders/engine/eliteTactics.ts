@@ -1,6 +1,6 @@
 import { getEnemy } from "../data/enemies";
 import type { LiveEnemy, Vec2 } from "../types";
-import { distanceSquared, pointAtDistance, type CompiledPath } from "./path";
+import { distanceSquared } from "./path";
 import { titanPhase, type Patrol } from "./patrol";
 
 export const SLAM_RADIUS = 130;
@@ -29,12 +29,12 @@ export function inSlipstream(enemy: LiveEnemy, enemies: LiveEnemy[]) {
 }
 
 // 鎖定的是出招瞬間的位置。暈眩暫停蓄力，冰糖可直接打斷。
-export function advanceSlam(patrol: Patrol, titan: LiveEnemy, path: CompiledPath, dt: number) {
+export function advanceSlam(patrol: Patrol, titan: LiveEnemy, dt: number) {
   if (titan.stunMs > 0) return;
   if (!patrol.slam) {
     patrol.slamCooldown = Math.max(0, patrol.slamCooldown - dt);
     if (patrol.slamCooldown === 0 && patrol.hp > 0) {
-      patrol.slam = { center: pointAtDistance(path, patrol.position), remaining: SLAM_WINDUP_MS };
+      patrol.slam = { center: { ...patrol.position }, remaining: SLAM_WINDUP_MS };
     }
     return;
   }
@@ -44,7 +44,7 @@ export function advanceSlam(patrol: Patrol, titan: LiveEnemy, path: CompiledPath
   patrol.slam = null;
   patrol.slamCooldown = titanPhase(titan) === 1 ? 11000 : 7000;
   if (patrol.hp <= 0) return;
-  const hit = distanceSquared(pointAtDistance(path, patrol.position), center) <= SLAM_RADIUS ** 2;
+  const hit = distanceSquared(patrol.position, center) <= SLAM_RADIUS ** 2;
   if (hit) {
     patrol.hp = 0;
     patrol.respawnMs = 9000;

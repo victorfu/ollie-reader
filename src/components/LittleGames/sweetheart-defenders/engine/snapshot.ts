@@ -1,9 +1,10 @@
 import { MAX_RANK } from "../data/mastery";
-import { createPatrol } from "./patrol";
+import { createPatrol, rallyAt } from "./patrol";
+import { pointAtDistance } from "./path";
 import { MAX_CAKES, MAX_SQUAD_SIZE } from "../constants";
 import { getCharacter } from "../data/characters";
 import { SPEC_PATHS, type SpecPath } from "../data/specialisations";
-import type { BattleState, LiveTower, TowerLevel } from "../types";
+import type { BattleState, LiveTower, TowerLevel, Vec2 } from "../types";
 import { createBattle, type CompiledLevel } from "./simulation";
 import { isTargetingMode, type TargetingMode } from "./targeting";
 
@@ -18,7 +19,7 @@ import { isTargetingMode, type TargetingMode } from "./targeting";
  *
  * 欄位有任何增減都要把 BATTLE_SNAPSHOT_VERSION 往上加。只讀取明確支援的舊版格式。
  */
-export const BATTLE_SNAPSHOT_VERSION = 3;
+export const BATTLE_SNAPSHOT_VERSION = 4;
 
 export type TowerSnapshot = {
   mastery?: LiveTower["mastery"];
@@ -37,7 +38,7 @@ export type TowerSnapshot = {
 };
 
 export type BattleSnapshot = {
-  rally?: number; // 只有精英挑戰有集結點
+  rally?: number | Vec2; // 只有精英挑戰有集結點
   version: typeof BATTLE_SNAPSHOT_VERSION;
   levelId: string;
   /** 關卡的指紋：地圖在兩次部署之間被重畫的話，舊快照就不該再套上去 */
@@ -82,7 +83,7 @@ export function snapshotBattle(
     slotCount: level.slots.length,
     waveCount: level.spec.waves.length,
     squadIds: [...squadIds],
-    ...(state.patrol && { rally: state.patrol.rally }),
+    ...(state.patrol && { rally: { ...state.patrol.rally } }),
     waveIndex: state.waveIndex,
     timeMs: state.timeMs,
     prepMs: state.prepMs,
@@ -177,9 +178,22 @@ function parseTower(raw: unknown): TowerSnapshot | null {
  */
 export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
   if (!isRecord(raw)) return null;
-  // v1 只有故事，v2 加入精英存檔。兩者均未開放專精技能。
-  if (raw.version !== BATTLE_SNAPSHOT_VERSION && raw.version !== 2 && raw.version !== 1) return null;
-  if (raw.rally !== undefined && (raw.version === 1 || raw.levelId !== "shop-path" || !isAmount(raw.rally))) return null;
+  // v2、v3 的精英集結點以路徑里程儲存，v4 改成地圖座標。
+  if (!isCount(raw.version) || raw.version < 1 || raw.version > BATTLE_SNAPSHOT_VERSION) return null;
+  let rally: BattleSnapshot["rally"];
+  if (raw.rally !== undefined) {
+    if (raw.version === 1 || raw.levelId !== "shop-path") return null;
+    if (isAmount(raw.rally)) {
+      rally = raw.rally;
+    } else {
+      if (raw.version < 4 || !isRecord(raw.rally)) return null;
+      const { x, y } = raw.rally;
+      if (!isAmount(x) || !isAmount(y)) return null;
+      const point = rallyAt({ x, y });
+      if (!point || point.x !== x || point.y !== y) return null;
+      rally = point;
+    }
+  }
   if (typeof raw.levelId !== "string") return null;
 
   const { squadIds, towers, ultimateCharge, zoneTimers, speed } = raw;
@@ -229,7 +243,7 @@ export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
   for (const rawTower of towers) {
     const tower = parseTower(rawTower);
     if (!tower || usedSlots.has(tower.slotId)) return null;
-    if (tower.mastery && raw.version !== BATTLE_SNAPSHOT_VERSION) return null;
+    if (tower.mastery && raw.version < 3) return null;
     usedSlots.add(tower.slotId);
     parsedTowers.push(tower);
   }
@@ -240,7 +254,7 @@ export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
     slotCount: raw.slotCount,
     waveCount: raw.waveCount,
     squadIds: [...squadIds],
-    ...(raw.rally !== undefined && { rally: raw.rally }),
+    ...(rally !== undefined && { rally }),
     waveIndex: raw.waveIndex,
     timeMs: raw.timeMs,
     prepMs: raw.prepMs,
@@ -272,7 +286,15 @@ export function restoreBattle(
 ): BattleState | null {
   if (snapshot.levelId !== level.spec.id) return null;
   if (!!level.spec.elite !== (snapshot.rally !== undefined)) return null;
-  if (snapshot.rally !== undefined && (snapshot.rally < 100 || snapshot.rally > level.paths[0].totalLength - 80)) return null;
+  let destination = snapshot.rally;
+  if (typeof destination === "number") {
+    if (!Number.isFinite(destination) || destination < 100 || destination > level.paths[0].totalLength - 80) return null;
+    destination = pointAtDistance(level.paths[0], destination);
+  }
+  if (destination) {
+    const point = rallyAt(destination);
+    if (!point || point.x !== destination.x || point.y !== destination.y) return null;
+  }
   if (snapshot.slotCount !== level.slots.length) return null;
   if (snapshot.waveCount !== level.spec.waves.length) return null;
   if (snapshot.waveIndex >= level.spec.waves.length) return null;
@@ -312,7 +334,7 @@ export function restoreBattle(
 
   return {
     ...createBattle(level, snapshot.rngState),
-    ...(snapshot.rally !== undefined && { patrol: createPatrol(snapshot.rally) }),
+    ...(destination && { patrol: createPatrol(destination) }),
     timeMs: snapshot.timeMs,
     phase: "prep",
     waveIndex: snapshot.waveIndex,

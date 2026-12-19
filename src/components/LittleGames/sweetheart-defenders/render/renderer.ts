@@ -50,6 +50,7 @@ import {
 } from "./towerFx";
 
 export type ViewState = {
+  dragTarget?: Vec2 | null;
   /** 被點開的塔位；會畫出射程圈 */
   selectedSlotId: string | null;
   /** 滑鼠停在哪個塔位 */
@@ -130,8 +131,8 @@ export function renderBattle(
   drawEffects(ctx, state, "splash", reducedMotion);
   if (state.patrol?.slam) drawSlam(ctx, state.patrol.slam, reducedMotion);
   drawEnemies(ctx, state, level, reducedMotion);
-  if (state.patrol) drawPatrol(ctx, state.patrol, level.paths[0], reducedMotion ? 0 : state.timeMs);
   drawTowers(ctx, state, level, reducedMotion);
+  if (state.patrol) drawPatrol(ctx, state.patrol, reducedMotion ? 0 : state.timeMs, view.dragTarget);
   drawProjectiles(ctx, state);
   drawBeams(ctx, state);
   drawEffects(ctx, state, "pop", reducedMotion);

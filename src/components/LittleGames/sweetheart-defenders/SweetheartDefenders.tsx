@@ -10,6 +10,8 @@ import { useCampaignSave } from "./useCampaignSave";
 import { useTowerRoster } from "./useTowerRoster";
 import {
   readSquadCache,
+  readAutoMode,
+  writeAutoMode,
   sanitizeSquad,
   validateSquad,
   writeSquadCache,
@@ -106,6 +108,7 @@ function SweetheartSession({
   } = useCampaignSave();
   // 能放上塔位的角色來自扭蛋機的收藏，不是這個遊戲自己的解鎖表。
   const roster = useTowerRoster();
+  const [autoMode, setAutoMode] = useState(() => readAutoMode(uid));
   const audio = useAudioSettings();
   // 新手教學只在第一關、只教一次；「看過了」記在這台裝置。
   const tutorial = useTutorialFlag(uid);
@@ -182,12 +185,12 @@ function SweetheartSession({
       setRunReward(null);
       playSfx("place");
       // 記住這次的隊伍，下次進關直接帶入，不用每場重挑。
-      writeSquadCache(uid, squadIds);
+      if (!autoMode) writeSquadCache(uid, squadIds);
       // 新的一場從頭開始;舊的存檔點(如果有)不再有效。
       writeBattleSnapshot(uid, null);
       setScreen({ kind: "battle", levelId, squadIds, elite, runId: 0 });
     },
-    [uid, save.levelStars, clearSettlementTimer],
+    [uid, save.levelStars, clearSettlementTimer, autoMode],
   );
 
   // runId 換掉會讓 BattleScreen 整個重建，戰鬥狀態自然歸零。
@@ -238,6 +241,11 @@ function SweetheartSession({
     return (
       <SquadSelect
         level={level}
+        autoMode={autoMode}
+        onAutoModeChange={(enabled) => {
+          setAutoMode(enabled);
+          writeAutoMode(uid, enabled);
+        }}
         levelName={<T k={levelNameKey(level.id)} />}
         availableCharacters={roster.available}
         // 上次的隊伍過一遍 sanitize：換帳號或收藏變動後，沒擁有的角色要拿掉。
@@ -255,8 +263,9 @@ function SweetheartSession({
 
   // 只有被選進隊伍的角色能上場。萬一過濾完是空的（快取被改、收藏縮水），
   // 退回整個 roster——遊戲不可以變成無塔可放。
-  const squadCharacters = roster.available.filter((character) =>
-    screen.squadIds.includes(character.id),
+  // 保留選隊畫面的順序，讓試打順序、建塔面板和 1–5 熱鍵一致。
+  const squadCharacters = screen.squadIds.flatMap((id) =>
+    roster.available.filter((character) => character.id === id),
   );
   const battleCharacters =
     squadCharacters.length > 0 ? squadCharacters : roster.available;

@@ -1,6 +1,14 @@
+import type { Vec2 } from "../types";
 import { SLAM_RADIUS, SLAM_WINDUP_MS, type Slam } from "../engine/eliteTactics";
-import { CAPTAIN, OVEN, OVEN_RADIUS, type Patrol } from "../engine/patrol";
-import { pointAtDistance, type CompiledPath } from "../engine/path";
+import {
+  BASH_RADIUS,
+  BLOCK_RADIUS,
+  isMoving,
+  CAPTAIN,
+  OVEN,
+  OVEN_RADIUS,
+  type Patrol,
+} from "../engine/patrol";
 import { getSprite } from "./sprites";
 
 export function drawOven(ctx: CanvasRenderingContext2D, patrol: Patrol) {
@@ -17,18 +25,44 @@ export function drawOven(ctx: CanvasRenderingContext2D, patrol: Patrol) {
   ctx.restore();
 }
 
-export function drawPatrol(ctx: CanvasRenderingContext2D, patrol: Patrol, path: CompiledPath, time: number) {
-  const dest = pointAtDistance(path, patrol.rally);
+export function drawPatrol(
+  ctx: CanvasRenderingContext2D,
+  patrol: Patrol,
+  time: number,
+  dragTarget?: Vec2 | null,
+) {
+  const dest = dragTarget ?? patrol.rally;
+  const pos = patrol.position;
+  const moving = isMoving(patrol);
   ctx.save();
   ctx.strokeStyle = "#0d817b";
-  ctx.lineWidth = 4;
+  if ((moving || dragTarget) && patrol.hp > 0) {
+    ctx.setLineDash([8, 7]);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+    ctx.lineTo(dest.x, dest.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(dest.x, dest.y, 30, 0, Math.PI * 2);
+  ctx.arc(dest.x, dest.y, BLOCK_RADIUS, 0, Math.PI * 2);
+  ctx.fillStyle = "#16a88f18";
+  ctx.fill();
   ctx.stroke();
   if (patrol.hp > 0) {
-    const pos = pointAtDistance(path, patrol.position);
+    if (patrol.bashMs === 0) {
+      ctx.save();
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = "#9c5508b0";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, BASH_RADIUS, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     const sprite = getSprite(CAPTAIN);
-    const moving = patrol.position !== patrol.rally;
     const bob = time ? Math.sin(time / (moving ? 55 : 300)) * (moving ? 4 : 1.5) : 0;
     ctx.translate(pos.x, pos.y);
     ctx.fillStyle = "rgba(58,35,21,0.22)";
@@ -39,13 +73,13 @@ export function drawPatrol(ctx: CanvasRenderingContext2D, patrol: Patrol, path: 
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(sprite, -40, -17 - bob, 32, 32);
       ctx.drawImage(sprite, 8, -17 - bob, 32, 32);
-      const swing = time && patrol.cooldownMs > 600 ? 5 : 0;
+      const swing = time && patrol.cooldownMs > 480 ? 5 : 0;
       ctx.drawImage(sprite, -29 - swing, -53 + bob, 58, 60);
     }
     ctx.fillStyle = "#493028";
     ctx.fillRect(-28, -66, 56, 8);
     ctx.fillStyle = "#63efbf";
-    ctx.fillRect(-26, -64, 52 * patrol.hp / 100, 4);
+    ctx.fillRect(-26, -64, (52 * patrol.hp) / 100, 4);
   }
   ctx.restore();
 }

@@ -189,3 +189,20 @@ export function writeSquadCache(
     // 無痕模式或容量滿了：下次進關重選一次而已，不用讓遊戲中斷。
   }
 }
+
+// 模式與上次手動隊伍分開保存，讓關掉自動選隊時還能回到原本的陣容。
+export function readAutoMode(uid: string | null, storage = defaultStorage()): boolean {
+  try {
+    return storage?.getItem(`ollie-sweetheart-defenders-auto-v1:${uid ?? GUEST_KEY}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeAutoMode(uid: string | null, enabled: boolean, storage = defaultStorage()) {
+  try {
+    storage?.setItem(`ollie-sweetheart-defenders-auto-v1:${uid ?? GUEST_KEY}`, enabled ? "1" : "0");
+  } catch {
+    // 儲存空間不可用時，這一次的切換仍然生效。
+  }
+}

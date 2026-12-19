@@ -3,7 +3,7 @@ import { CHAPTERS } from "../data/chapters";
 import { captainStats } from "./captain";
 import { MASTERY_COST, TRACKS } from "../data/mastery";
 import { advanceSlam, escortTarget, inSlipstream, SLAM_RADIUS } from "./eliteTactics";
-import { advancePatrol, createPatrol, inOvenRange, OVEN, OVEN_RADIUS, rallyAt, titanPhase } from "./patrol";
+import { BASH_RADIUS, BASH_COOLDOWN_MS, BASH_MULTIPLIER, BASH_STUN_MS, choosePatrolAttack, advancePatrol, createPatrol, inOvenRange, OVEN, OVEN_RADIUS, rallyAt, titanPhase } from "./patrol";
 import { FIRST_PREP_MS, HEIGHT, MAX_CAKES, PREP_MS, WIDTH } from "../constants";
 import {
   ARCHETYPE_BY_ELEMENT,
@@ -272,10 +272,10 @@ function applyCommand(
     case "rally": {
       const patrol = state.patrol;
       if (!patrol) return;
-      const destination = rallyAt(level.paths[0], command.point);
+      const destination = rallyAt(command.point);
       if (destination === null) return;
       patrol.rally = destination;
-      if (state.phase === "prep") patrol.position = destination;
+      if (state.phase === "prep") patrol.position = { ...destination };
       return;
     }
     case "oven": {
@@ -518,11 +518,23 @@ function updateEnemies(
   const patrol = state.patrol;
   const captain = patrol && captainStats(state.kills);
   const blocked = patrol && captain ? advancePatrol(patrol, state.enemies, dtMs, captain.capacity) : [];
-  if (patrol && captain && blocked.length && patrol.cooldownMs === 0) {
-    const target = blocked[0];
-    patrol.cooldownMs = captain.interval;
-    addBeam(state, [pointAtDistance(level.paths[0], patrol.position), { x: target.x, y: target.y }], "#ffb52e", 6);
-    strike(state, level, target, captain.damage);
+  if (patrol && captain) {
+    const attack = choosePatrolAttack(patrol, state.enemies);
+    if (attack) {
+      patrol.cooldownMs = captain.interval;
+      if (attack.kind === "bash") {
+        patrol.bashMs = BASH_COOLDOWN_MS;
+        addEffect(state, "splash", patrol.position, BASH_RADIUS, "#ffb128");
+        for (const enemy of attack.targets) {
+          applyStun(enemy, BASH_STUN_MS);
+          strike(state, level, enemy, captain.damage * BASH_MULTIPLIER);
+        }
+      } else {
+        const { target } = attack;
+        addBeam(state, [{ ...patrol.position }, { x: target.x, y: target.y }], "#ffb52e", 6);
+        strike(state, level, target, captain.damage);
+      }
+    }
   }
   if (patrol) {
     // 先讀取整隊移動前的位置，避免陣列順序改變協同判定。
@@ -603,13 +615,13 @@ function updateEnemies(
   if (patrol) {
     const titan = state.enemies.find((enemy) => enemy.kind === "cake-titan");
     if (titan) {
-      const impact = advanceSlam(patrol, titan, level.paths[0], dtMs);
+      const impact = advanceSlam(patrol, titan, dtMs);
       if (impact) {
         addEffect(state, "splash", impact.center, SLAM_RADIUS, "#ed4261");
         if (!impact.hit) {
           patrol.response = "dodged";
           patrol.responseMs = 2000;
-          const from = pointAtDistance(level.paths[0], patrol.position);
+          const from = { ...patrol.position };
           addBeam(state, [from, { x: titan.x, y: titan.y }], "#13bb99", 8);
           strike(state, level, titan, titan.maxHp * 0.03);
         }
@@ -1615,7 +1627,7 @@ function defeatEnemy(
   if (state.patrol && enemy.kind === "cake-titan") state.patrol.slam = null;
   state.kills += 1;
   if (state.patrol && captainStats(state.kills - 1).next === state.kills) {
-    const center = pointAtDistance(level.paths[0], state.patrol.position);
+    const center = state.patrol.position;
     addEffect(state, "heal", center, 80, "#ffbd21");
   }
   addEffect(state, "pop", enemy, spec.radius * 1.8, spec.palette.body);
