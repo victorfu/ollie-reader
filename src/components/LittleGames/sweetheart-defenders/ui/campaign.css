@@ -380,6 +380,11 @@
   font-weight: 700;
   font-size: 14px;
 }
+.td-filters > div > select {
+  appearance: none;
+  padding-inline-end: 36px;
+  cursor: pointer;
+}
 .td-filters label {
   flex: 1;
   min-width: 0;

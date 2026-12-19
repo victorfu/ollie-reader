@@ -294,15 +294,20 @@
   color: #d7b9a2;
 }
 .td-battle kbd {
-  position: absolute;
-  right: -4px;
-  top: -5px;
+  text-align: center;
   font: bold 10px/17px system-ui;
   min-width: 19px;
   border-radius: 6px;
   background: #301719;
   color: #ffe4ab;
   border: 1px solid #c5935c;
+}
+.td-power kbd {
+  flex: none;
+  margin-inline-start: auto;
+  min-width: 22px;
+  line-height: 20px;
+  font-size: 12px;
 }
 .td-power[data-warning="true"]:enabled {
   background: #bd2544;
@@ -813,6 +818,7 @@
   color: #fff5dc;
 }
 .td-portraits kbd {
+  position: absolute;
   z-index: 1;
   top: -4px;
   right: -5px;

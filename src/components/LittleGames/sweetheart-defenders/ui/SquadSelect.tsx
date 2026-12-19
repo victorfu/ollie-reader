@@ -4,7 +4,18 @@ import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
 import { ENEMIES } from "../data/enemies";
 import { counters } from "./matchup";
 import { useState } from "react";
-import { ArrowLeft, Search, Check, Crosshair, Eraser, Heart, Info, Sparkles, Swords } from "lucide-react";
+import {
+  ArrowLeft,
+  Search,
+  Check,
+  ChevronDown,
+  Crosshair,
+  Eraser,
+  Heart,
+  Info,
+  Sparkles,
+  Swords,
+} from "lucide-react";
 import { playSfx } from "../audio";
 import { MAX_SQUAD_SIZE } from "../constants";
 import { getTowerStats } from "../engine/combat";
@@ -125,18 +136,25 @@ export function SquadSelect({
                 aria-label={t("defenders.menu.search")}
               />
             </label>
-            <select
-              aria-label={t("defenders.menu.all")}
-              value={role}
-              onChange={(event) => setRole(event.target.value)}
-            >
-              <option value="">{t("defenders.menu.all")}</option>
-              {roles.map((key) => (
-                <option key={key} value={key}>
-                  {t(`defenders.archetype.${key}`)}
-                </option>
-              ))}
-            </select>
+            <div className="relative flex shrink-0 items-center">
+              <select
+                aria-label={t("defenders.menu.all")}
+                value={role}
+                onChange={(event) => setRole(event.target.value)}
+              >
+                <option value="">{t("defenders.menu.all")}</option>
+                {roles.map((key) => (
+                  <option key={key} value={key}>
+                    {t(`defenders.archetype.${key}`)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={16}
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 text-[#fff0ce]"
+              />
+            </div>
           </div>
           {/* 圖例：每個圖示後面接自己的標籤，不把一句話拆成好幾段來翻譯。 */}
           <p className="td-legend">
