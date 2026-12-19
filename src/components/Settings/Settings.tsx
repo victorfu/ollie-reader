@@ -25,9 +25,7 @@ import { WordPracticeSettings } from "../WordPractice/WordPracticeSettings";
 import { Toast } from "../common/Toast";
 import { LanguagePicker } from "../common/LanguagePicker";
 import { T } from "../common/T";
-import type { TTSMode, TTSEngine, ComputeMode } from "../../types/pdf";
-import type { MessageKey } from "../../i18n/translate";
-import { getComputeStatusSync, refreshComputeBase, type ComputeStatus } from "../../services/localBackend";
+import type { TTSMode, TTSEngine } from "../../types/pdf";
 
 const THEME_OPTIONS = [
   { id: "light", label: "settings.theme.light", icon: Sun },
@@ -40,7 +38,6 @@ const CATEGORIES = [
   { id: "appearance", label: "settings.category.appearance", icon: Palette },
   { id: "audio", label: "settings.category.audio", icon: Volume2 },
   { id: "translation", label: "settings.translation.title", icon: Languages },
-  { id: "advanced", label: "settings.category.advanced", icon: SlidersHorizontal },
   { id: "game", label: "settings.category.game", icon: Gamepad2 },
   { id: "wordPractice", label: "nav.wordPractice", icon: SpellCheck },
 ] as const;
@@ -63,13 +60,9 @@ export const Settings = () => {
     error,
     updateTtsMode,
     updateSpeechRate,
-    computeMode,
-    updateComputeMode,
   } = useSettings();
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [computeStatus, setComputeStatus] = useState<ComputeStatus>(getComputeStatusSync);
-  const [redetecting, setRedetecting] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
@@ -101,25 +94,6 @@ export const Settings = () => {
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleComputeModeChange = async (mode: ComputeMode) => {
-    if (redetecting) return;
-    updateComputeMode(mode);
-    if (mode !== "cloud") {
-      setRedetecting(true);
-      await refreshComputeBase();
-      setRedetecting(false);
-    }
-    setComputeStatus(getComputeStatusSync());
-  };
-
-  const handleRedetect = async () => {
-    if (redetecting) return;
-    setRedetecting(true);
-    await refreshComputeBase();
-    setRedetecting(false);
-    setComputeStatus(getComputeStatusSync());
   };
 
   const handleResetGameProgress = async () => {
@@ -329,7 +303,7 @@ export const Settings = () => {
                           className="radio radio-primary mt-1"
                           checked={ttsMode === "api" && ttsEngine === "openai"}
                           onChange={() => handleTtsModeChange("api", "openai")}
-                          disabled={saving || computeMode === "local"}
+                          disabled={saving}
                         />
                         <div className="flex-1">
                           <div className="font-medium">
@@ -380,83 +354,6 @@ export const Settings = () => {
                         </span>
                       </div>
                     </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Advanced: compute backend */}
-              {activeCategory === "advanced" && (
-                <div className="space-y-6">
-                  {/* 運算後端 / 連線模式 */}
-                  <div>
-                    <h3 className="text-lg font-semibold mb-3">
-                      <T k="settings.compute.title" />
-                    </h3>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      <T k="settings.compute.description" />
-                    </p>
-
-                    <div className="space-y-3">
-                      {(
-                        [
-                          { id: "auto", name: "settings.compute.auto", desc: "settings.compute.autoDesc" },
-                          { id: "local", name: "settings.compute.local", desc: "settings.compute.localDesc" },
-                          { id: "cloud", name: "settings.compute.cloud", desc: "settings.compute.cloudDesc" },
-                        ] as { id: ComputeMode; name: MessageKey; desc: MessageKey }[]
-                      ).map((opt) => (
-                        <label
-                          key={opt.id}
-                          className="flex items-start gap-3 p-4 border border-border-hairline rounded-lg cursor-pointer hover:bg-base-200/60 transition-colors"
-                        >
-                          <input
-                            type="radio"
-                            name="computeMode"
-                            className="radio radio-primary mt-1"
-                            checked={computeMode === opt.id}
-                            onChange={() => handleComputeModeChange(opt.id)}
-                            disabled={redetecting}
-                          />
-                          <div className="flex-1">
-                            <div className="font-medium">
-                              <T k={opt.name} />
-                            </div>
-                            <div className="text-sm text-muted-foreground">
-                              <T k={opt.desc} />
-                            </div>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-
-                    {computeMode !== "cloud" && (
-                      <div className="mt-3 flex items-center gap-3 border-l-2 border-border-hairline pl-4">
-                        <span className="text-sm text-base-content/70">
-                          <T
-                            k="settings.compute.current"
-                            params={{
-                              backend: t(
-                                computeStatus.usingLocal
-                                  ? "settings.compute.usingLocal"
-                                  : "settings.compute.usingCloud",
-                              ),
-                            }}
-                          />
-                          {computeMode === "local" && computeStatus.localReachable === false ? (
-                            <T k="settings.compute.unreachable" />
-                          ) : null}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={handleRedetect}
-                          disabled={redetecting}
-                        >
-                          <T
-                            k={redetecting ? "settings.compute.detecting" : "settings.compute.redetect"}
-                          />
-                        </button>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}

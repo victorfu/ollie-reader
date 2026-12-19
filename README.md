@@ -32,7 +32,7 @@ The UI follows macOS Human Interface Guidelines adapted for the web: a collapsib
 
 | Feature | What it does |
 |---|---|
-| **PDF Reader** (閱讀器) | Opens local or remote PDFs with `react-pdf`; supports word or range selection, bilingual lookup, translation, TTS, and saving words or translated sentences. Page text comes from the PDF.js text layer in the browser. OIKID booking records can load lesson PDFs through the desktop sidecar or the standalone server when either has OIKID credentials. |
+| **PDF Reader** (閱讀器) | Opens local or remote PDFs with `react-pdf`; supports word or range selection, bilingual lookup, translation, TTS, and saving words or translated sentences. Page text comes from the PDF.js text layer in the browser. OIKID booking records can load lesson PDFs through the standalone server when it has OIKID credentials. |
 | **Smart Vocabulary Book** (生詞本) | One newest-first feed of saved words and translated sentences, filterable by all/words/sentences, with search across both. Words store bilingual AI definitions and examples, tags, flashcards, and pronunciation practice through the Web Speech API. Smart review prioritises unseen, older, remembered, and forgotten items; it is not an SM-2-style spaced-repetition scheduler. Words on the bundled CEFR list show their level (A1–C2) as a badge; other words show an estimate (≈B1) if one was stored earlier. |
 | **Word Practice** (單字練習) | An English homework book. One button starts today's homework from the vocabulary book: 5 new words by default (3–10 in the parent settings), chosen missed-first, then by level A1→C2, then oldest saved first, plus due review words (up to 10 by default, 0–20 in the parent settings). Each new word gets its own page: look and listen, copy it three times, write it from memory, fill it into its example sentence with the word blanked out (skipped when no saved example uses the word), and write a sentence (only checked locally for the word and a minimum length), then a dictation of the new and review words, where the word, a sentence, and the word are read aloud and typed. Wrong words are corrected by copying them three times, and a word spelled right moves up a spaced-review ladder (1, 3, 7, 14, 30 days) while a missed one comes back sooner. When the homework is handed in, all its sentences go to Gemini in a single request for a short Traditional Chinese comment and, when needed, a corrected sentence; parents read the sentences and comments on the finished screen and in the history. A failed review leaves the homework complete and can be retried. Nothing else in Word Practice calls Gemini. Handing in a homework pays gacha coins into the wallet shared with Word Adventure, kept a bit below the adventure's rate: 20 for handing in, 3 per correct dictation word, 10 for a perfect dictation, plus 10 for the day's first homework and a streak bonus of 5 per extra day in a row (up to 20). The coins are paid in the same transaction that completes the homework, so they are never paid twice, and the finished screen shows where they came from. The amounts, the starting CEFR level, and abandoning a homework live in a collapsed parent-settings section. Progress saves to Firestore after every step, so Ollie can rest and continue from the same place. |
 | **English Speech** (英文演講) | Splits and translates pasted text with Gemini, organises reusable speech collections, supports drag-to-reorder sentences, per-word lookup, and sentence/all-speech playback. |
@@ -43,7 +43,7 @@ The UI follows macOS Human Interface Guidelines adapted for the web: a collapsib
 | **Basic Academic Competency Test** (基本學力測驗) | Chinese, mathematics, and English papers with section/full-paper sessions, immediate feedback, wrong-answer retry, local best-score tracking, and random mixed-subject papers. |
 | **Word Adventure & Gacha** | Runs vocabulary quiz stages and boss battles from the learner's word pool, with achievements and cloud-synced tokens used by the Popular Character Gacha collection. |
 | **Little Games** (小遊戲) | The game hub opens each game in its own browser tab: Word Adventure, Popular Character Gacha, Cinnamoroll 3D Companion (大耳狗 3D 夥伴; pet his head and he reacts, in development, no save data), Sweetheart Defenders (tower defence, in development, cloud save), Mushroom Adventure, Meteor Glider, and Bunny Jumper. |
-| **Settings** (設定) | Theme, speech mode (Edge TTS, system voices, or OpenAI), speech rate, compute backend (`auto`/`local`/`cloud`), the gacha empty-capsule rate, a device-only "show all gacha entries" view, and game progress reset. |
+| **Settings** (設定) | Theme, speech mode (Edge TTS, system voices, or OpenAI), speech rate, the gacha empty-capsule rate, a device-only "show all gacha entries" view, and game progress reset. |
 | **Desktop Companion** | Adds a loopback FastAPI service and PySide6 menu-bar app. Piper and Kokoro run offline. Edge TTS, OIKID, and remote URL fetching still need network access. |
 
 ## Tech stack
@@ -68,7 +68,7 @@ The UI follows macOS Human Interface Guidelines adapted for the web: a collapsib
 - A Firebase project configured for Google Auth, Firestore, App Check with reCAPTCHA v3, and Firebase AI Logic
 - An `allowedUsers/{email}` Firestore document for each authorised account, backed by matching Firestore Security Rules
 - A Supabase project with a private `ollie-reader` Storage bucket, Firebase Third-Party Auth, and RLS policies matching the Firebase user ID
-- For backend TTS/URL/OIKID/Podcast features, the standalone [`server/`](server/README.md) API (or, except for Podcasts, the optional desktop sidecar)
+- For backend TTS/URL/OIKID/Podcast features, the standalone [`server/`](server/README.md) API
 
 Firestore security rules live in [`firestore.rules`](firestore.rules) and indexes in [`firestore.indexes.json`](firestore.indexes.json): each allow-listed user can reach only their own data, so every query on a shared collection must filter by `userId`. Supabase policies/schema are deployment infrastructure kept outside the repository. The standalone Next.js API in [`server/`](server/README.md) provides Edge TTS, URL fetching, OIKID bookings, version checks, and Podcast resolution.
 
@@ -152,18 +152,15 @@ npm run build-cefr        # Rebuild src/data/cefr/cefrLevels.json (needs network
 
 The `dev*` and `setup:server` scripts run on Windows, macOS, and Linux without `make`. The root `Makefile` exposes equivalent Web targets (`make install`, `make dev`, `make web-dev`, `make build`, `make lint`, `make web-test`, and `make preview`), server targets (`make server-setup`, `server-dev`, `server-build`, `server-start`, `server-lint`, and `server-test`), aggregate setup/test targets, the exam-image crop utility, and all desktop workflows. Run `make help` for the complete list.
 
-## Compute and speech modes
+## Speech modes
 
-PDF text always comes from the browser: `react-pdf` renders each page with its PDF.js text layer, which also supplies the text for page actions. Reader settings separate two concerns:
+PDF text always comes from the browser: `react-pdf` renders each page with its PDF.js text layer, which also supplies the text for page actions.
 
-- **Speech:** the browser's system voices or backend AI speech.
-- **Compute location:** `auto` uses the desktop sidecar when it is available and otherwise the cloud API; `local` requires the sidecar; `cloud` skips local detection.
+The Web app sends Edge TTS, URL fetching and OIKID requests directly to the configured API. It does not probe the desktop companion.
 
-Compute location applies to Edge TTS, URL fetching, and OIKID booking records. Podcasts always use the server API, and Supabase Storage is accessed directly from the browser.
+New accounts default to Edge TTS. Existing system speech preferences are preserved. Edge requires network access and uses the standalone Next.js API. Edge cloud requests use `VITE_ETTS_API_BASE_URL`; other cloud features continue using `VITE_API_BASE_URL`. Legacy engines are treated as Edge TTS. The Web app no longer calls the Piper or Kokoro endpoints, which remain available in the desktop sidecar.
 
-New accounts default to Edge TTS. Existing system speech preferences are preserved. Edge requires network access and works through either the desktop sidecar or the standalone Next.js API. Edge cloud requests use `VITE_ETTS_API_BASE_URL`; other cloud features continue using `VITE_API_BASE_URL`. In `auto` mode, a reachable desktop sidecar is preferred; `local` requires desktop, and `cloud` uses the configured cloud endpoint. Legacy engines are treated as Edge TTS. The Web app no longer calls the Piper or Kokoro endpoints, which remain available in the desktop sidecar.
-
-OpenAI is an opt-in, metered AI voice in Settings. On a cache miss it sends text through the authenticated server to OpenAI unless compute mode is local-only. Audio is cached in memory and IndexedDB for up to seven days on the device. Changing speed reuses the same OpenAI recording. See [speech limits](server/README.md#post-apiopenaispeech).
+OpenAI is an opt-in, metered AI voice in Settings. On a cache miss it sends text through the authenticated server to OpenAI. Audio is cached in memory and IndexedDB for up to seven days on the device. Changing speed reuses the same OpenAI recording. See [speech limits](server/README.md#post-apiopenaispeech).
 
 For local server development, run `npm run setup:server` once; `npm run dev` then starts the server alongside Vite. The development template sets `VITE_API_BASE_URL`, `VITE_ETTS_API_BASE_URL`, and `VITE_PODCAST_API_BASE_URL` to `http://localhost:3000`. Use the deployed HTTPS API base in `.env.production`. `fetch-url` streams downloads up to 50 MiB. See the [server guide](server/README.md) for API contracts, server-only OIKID/Firebase configuration, validation, and Vercel deployment settings.
 
@@ -187,7 +184,7 @@ npm ci
 npm run dev
 ```
 
-Existing Firebase frontend configuration is still required for app sign-in. Podcasts use `VITE_PODCAST_API_BASE_URL` when set; otherwise development defaults to `http://localhost:3000` and production uses `VITE_API_BASE_URL`. This prevents a legacy cloud URL in local settings from intercepting the Podcast routes. The desktop compute-mode setting does not affect Podcasts.
+Existing Firebase frontend configuration is still required for app sign-in. Podcasts use `VITE_PODCAST_API_BASE_URL` when set; otherwise development defaults to `http://localhost:3000` and production uses `VITE_API_BASE_URL`. This prevents a legacy cloud URL in local settings from intercepting the Podcast routes.
 
 Primary live test link: [Storytime: Sweeter than Honey](https://podcasts.apple.com/tw/podcast/storytime-sweeter-than-honey/id1567336024?i=1000539350317).
 

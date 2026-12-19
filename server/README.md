@@ -121,7 +121,7 @@ Default allowed origins are `http://localhost:5173`, `http://127.0.0.1:5173`, `h
 1. Import this repository into a separate Vercel project, select the Next.js preset, set **Root Directory** to `server`, and use **Node.js 24.x**. Use `npm ci` for installation and `npm run build` for the build.
 2. Configure the server environment variables above as needed. Deploy the API and verify the curl example against its HTTPS URL.
 3. Set `VITE_ETTS_API_BASE_URL=https://server-one-xi-16.vercel.app` in the frontend's root `.env.production` (base URL only, without `/api/etts`). Add the same value as the GitHub Actions repository variable `VITE_ETTS_API_BASE_URL`; both Firebase Hosting workflows write `.env.production` for the Vite build. For local development, root `.env.development` uses `http://localhost:3000`. Rebuild/deploy the frontend for this build-time setting to take effect.
-4. In Ollie Reader, select AI speech (Edge TTS) and compute mode `cloud`. Speak an uncached short phrase, verify a successful `/api/etts` request to the configured host and listen to the audio. Repeat in `auto` without desktop, then in `local` with desktop running.
+4. In Ollie Reader, select AI speech (Edge TTS). Speak an uncached short phrase, verify a successful `/api/etts` request to the configured host and listen to the audio.
 
 If the new frontend variable is empty, Edge cloud requests continue using `VITE_API_BASE_URL`. The general compute base can point at this server once its OIKID environment and deployment have been verified; see the general-endpoint routing instructions above. OpenAI speech always uses the general API base.
 

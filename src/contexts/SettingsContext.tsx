@@ -6,14 +6,12 @@ import type {
   TTSMode,
   TTSEngine,
   ReadingMode,
-  ComputeMode,
   VocabularyPanelMode,
 } from "../types/pdf";
 import {
   readVocabularyPanelMode,
   writeVocabularyPanelMode,
 } from "../utils/vocabularyPanelPreferences";
-import { getComputeMode, setComputeMode } from "../services/localBackend";
 
 interface SettingsProviderProps {
   children: ReactNode;
@@ -41,7 +39,6 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
   const [showChineseTranslation, setShowChineseTranslation] = useState<boolean>(
     getShowChineseTranslationFromStorage,
   );
-  const [computeMode, setComputeModeState] = useState<ComputeMode>(getComputeMode);
   const [vocabularyPanelMode, setVocabularyPanelMode] =
     useState<VocabularyPanelMode>(readVocabularyPanelMode);
   const [loading, setLoading] = useState(true);
@@ -146,11 +143,6 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
     setShowChineseTranslation(show);
   }, []);
 
-  const updateComputeMode = useCallback((mode: ComputeMode) => {
-    setComputeMode(mode);
-    setComputeModeState(mode);
-  }, []);
-
   const updateVocabularyPanelMode = useCallback((mode: VocabularyPanelMode) => {
     writeVocabularyPanelMode(mode);
     setVocabularyPanelMode(mode);
@@ -163,7 +155,6 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
       speechRate,
       readingMode,
       showChineseTranslation,
-      computeMode,
       vocabularyPanelMode,
       loading,
       error,
@@ -171,7 +162,6 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
       updateSpeechRate,
       updateReadingMode,
       updateShowChineseTranslation,
-      updateComputeMode,
       updateVocabularyPanelMode,
     }),
     [
@@ -180,7 +170,6 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
       speechRate,
       readingMode,
       showChineseTranslation,
-      computeMode,
       vocabularyPanelMode,
       loading,
       error,
@@ -188,7 +177,6 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
       updateSpeechRate,
       updateReadingMode,
       updateShowChineseTranslation,
-      updateComputeMode,
       updateVocabularyPanelMode,
     ],
   );

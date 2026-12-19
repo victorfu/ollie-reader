@@ -2,11 +2,11 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { API_BASE_URL } from "../constants/api";
+
 const mocks = vi.hoisted(() => ({
   auth: { user: { uid: "user-1" } as { uid: string } | null },
-  fetchWithComputeBase: vi.fn(),
   apiFetch: vi.fn(),
-  getComputeMode: vi.fn(() => "cloud" as const),
   loadPdfFromCache: vi.fn(),
   savePdfToCache: vi.fn(),
   saveScrollPosition: vi.fn(),
@@ -22,11 +22,6 @@ vi.mock("../hooks/useAuth", () => ({
   useAuth: () => mocks.auth,
 }));
 
-vi.mock("../services/localBackend", () => ({
-  fetchWithComputeBase: mocks.fetchWithComputeBase,
-  getComputeMode: mocks.getComputeMode,
-  localUnavailableMessage: () => "本機 sidecar 未連線",
-}));
 
 vi.mock("../utils/apiUtil", () => ({ apiFetch: mocks.apiFetch }));
 vi.mock("../services/pdfSessionCache", () => ({
@@ -177,7 +172,7 @@ describe("PdfProvider document lifecycle", () => {
     expect(state().pdfUrl).toBe("blob:remote.pdf");
     expect(state().selectedFile?.name).toBe("cached-scan.pdf");
     expect(state().initialScrollPosition).toBe(125);
-    expect(mocks.fetchWithComputeBase).not.toHaveBeenCalled();
+    expect(mocks.apiFetch).not.toHaveBeenCalled();
     // A legacy entry without a document id is re-saved with one.
     expect(mocks.savePdfToCache).toHaveBeenCalledWith(
       "user-1",
@@ -283,7 +278,7 @@ describe("PdfProvider document lifecycle", () => {
       expect.any(String),
       undefined,
     );
-    expect(mocks.fetchWithComputeBase).not.toHaveBeenCalled();
+    expect(mocks.apiFetch).not.toHaveBeenCalled();
   });
 
   it("accepts a PDF extension when the browser leaves MIME empty", async () => {
@@ -297,17 +292,18 @@ describe("PdfProvider document lifecycle", () => {
   });
 
   it("publishes and caches a URL-fetched PDF with a single request", async () => {
-    mocks.fetchWithComputeBase.mockResolvedValueOnce(pdfResponse());
+    mocks.apiFetch.mockResolvedValueOnce(pdfResponse());
 
     await act(async () => {
       await state().loadPdfFromUrl("https://example.com/lesson.pdf");
     });
     await flushAsyncWork();
 
-    expect(mocks.fetchWithComputeBase).toHaveBeenCalledTimes(1);
-    const fetcher = mocks.fetchWithComputeBase.mock.calls[0][2];
-    await fetcher("https://api.example/api/fetch-url", { method: "GET" });
-    expect(mocks.apiFetch).toHaveBeenCalledWith("https://api.example/api/fetch-url", { method: "GET", includeAuthToken: true });
+    expect(mocks.apiFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.apiFetch).toHaveBeenCalledWith(
+      `${API_BASE_URL}/api/fetch-url?url=https%3A%2F%2Fexample.com%2Flesson.pdf&follow_redirects=true`,
+      { signal: expect.any(AbortSignal), includeAuthToken: true },
+    );
     expect(state().pdfUrl).toBe("blob:remote.pdf");
     expect(state().selectedFile?.type).toBe("application/pdf");
     expect(state().isLoadingFromUrl).toBe(false);
@@ -316,7 +312,7 @@ describe("PdfProvider document lifecycle", () => {
 
   it("does not let an in-flight URL download repopulate cleared state", async () => {
     const download = deferred<Response>();
-    mocks.fetchWithComputeBase.mockReturnValueOnce(download.promise);
+    mocks.apiFetch.mockReturnValueOnce(download.promise);
 
     let loadPromise!: Promise<void>;
     act(() => {
@@ -336,7 +332,7 @@ describe("PdfProvider document lifecycle", () => {
 
   it("ignores a stale URL download after a local PDF is selected", async () => {
     const remoteDownload = deferred<Response>();
-    mocks.fetchWithComputeBase.mockReturnValueOnce(remoteDownload.promise);
+    mocks.apiFetch.mockReturnValueOnce(remoteDownload.promise);
 
     let remotePromise!: Promise<void>;
     act(() => {

@@ -7,10 +7,6 @@ vi.mock("../services/settingsService", () => ({
   getUserSettings: vi.fn().mockResolvedValue(null),
   saveUserSettings: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../services/localBackend", () => ({
-  getComputeMode: () => "auto",
-  setComputeMode: vi.fn(),
-}));
 
 import { SettingsProvider } from "./SettingsContext";
 import { useSettings } from "../hooks/useSettings";

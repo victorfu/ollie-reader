@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     speechRate: 1,
   },
   updateTtsMode: vi.fn(),
-  fetchWithComputeBase: vi.fn(),
+  apiFetch: vi.fn(),
   getCacheKey: vi.fn((text: string) => text),
   getPendingRequest: vi.fn(),
   setPendingRequest: vi.fn(),
@@ -26,10 +26,6 @@ vi.mock("../hooks/useSettings", () => ({
     updateTtsMode: mocks.updateTtsMode,
   }),
 }));
-vi.mock("../services/localBackend", () => ({
-  getComputeMode: vi.fn(() => "auto"),
-  fetchWithComputeBase: mocks.fetchWithComputeBase,
-}));
 vi.mock("../services/ttsCache", () => ({
   ttsCache: {
     getCacheKey: mocks.getCacheKey,
@@ -39,10 +35,8 @@ vi.mock("../services/ttsCache", () => ({
     set: mocks.setCache,
   },
 }));
-vi.mock("../utils/apiUtil", () => ({ apiFetch: vi.fn() }));
+vi.mock("../utils/apiUtil", () => ({ apiFetch: mocks.apiFetch }));
 
-import { apiFetch } from "../utils/apiUtil";
-import { getComputeMode } from "../services/localBackend";
 import { useSpeechState } from "../hooks/useSpeechState";
 import type { SpeechContextType } from "./SpeechContextType";
 import { SpeechProvider } from "./SpeechContext";
@@ -193,6 +187,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.removeItem("ollie-reader-compute-mode");
   vi.useRealTimers();
   if (root) act(() => root?.unmount());
   host?.remove();
@@ -249,19 +244,20 @@ describe("SpeechProvider request ownership", () => {
     expect(speech().isSpeaking).toBe(true);
     act(() => second.onended?.());
     expect(speech().isSpeaking).toBe(false);
-    expect(mocks.fetchWithComputeBase).not.toHaveBeenCalled();
+    expect(mocks.apiFetch).not.toHaveBeenCalled();
   });
 
   it("caches authenticated OpenAI speech at natural speed and replays locally", async () => {
+    localStorage.setItem("ollie-reader-compute-mode", "local");
     mocks.settings.ttsEngine = "openai";
     mocks.settings.speechRate = 0.7;
     const blob = new Blob([new Uint8Array(48)], { type: "audio/wav" });
     mocks.getCache.mockResolvedValueOnce(null).mockResolvedValueOnce(blob);
-    vi.mocked(apiFetch).mockResolvedValueOnce({ ok: true, blob: async () => blob } as Response);
+    mocks.apiFetch.mockResolvedValueOnce({ ok: true, blob: async () => blob });
     await mountProvider();
     act(() => speech().speak("hello"));
     await flushPromises();
-    expect(apiFetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/openai\/speech$/), expect.objectContaining({
+    expect(mocks.apiFetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/openai\/speech$/), expect.objectContaining({
       includeAuthToken: true, includeAppCheckToken: true, body: JSON.stringify({ text: "hello" }),
     }));
     expect(mocks.getCacheKey).toHaveBeenCalledWith("hello", 1, "openai", "gpt-realtime-2.1-mini:marin:v1");
@@ -271,34 +267,19 @@ describe("SpeechProvider request ownership", () => {
     expect(MockAudio.instances[1]).toMatchObject({ playbackRate: 0.7 });
     act(() => MockAudio.instances[1].onended?.());
     await playback;
-    expect(apiFetch).toHaveBeenCalledOnce();
-    expect(mocks.fetchWithComputeBase).not.toHaveBeenCalled();
-  });
-
-  it("never sends OpenAI audio requests in local-only mode", async () => {
-    mocks.settings.ttsEngine = "openai";
-    mocks.getCache.mockResolvedValue(null);
-    vi.mocked(getComputeMode).mockReturnValueOnce("local");
-    await mountProvider();
-    await act(async () => {
-      await expect(speech().speakAsync("hello")).rejects.toThrow("需要雲端");
-    });
-    expect(apiFetch).not.toHaveBeenCalled();
-    expect(mocks.setCache).not.toHaveBeenCalled();
+    expect(mocks.apiFetch).toHaveBeenCalledOnce();
   });
 
   it("routes API speech through Edge with its cloud base and cache namespace", async () => {
     mocks.getCache.mockResolvedValue(null);
-    mocks.fetchWithComputeBase.mockResolvedValue({ ok: true, blob: async () => new Blob(["audio"]) });
+    mocks.apiFetch.mockResolvedValue({ ok: true, blob: async () => new Blob(["audio"]) });
     mocks.createObjectURL.mockReturnValue("blob:audio");
     await mountProvider();
     act(() => speech().speak("hello"));
     await flushPromises();
-    expect(mocks.fetchWithComputeBase).toHaveBeenCalledWith(
-      "/api/etts",
+    expect(mocks.apiFetch).toHaveBeenCalledWith(
+      `${ETTS_API_BASE_URL}/api/etts`,
       expect.objectContaining({ method: "POST", body: JSON.stringify({ text: "hello", speed: 1 }), signal: expect.any(AbortSignal) }),
-      expect.any(Function),
-      ETTS_API_BASE_URL,
     );
     expect(mocks.setCache).toHaveBeenCalledOnce();
     expect(mocks.getCacheKey).toHaveBeenCalledWith("hello", 1, "edge");
@@ -310,13 +291,13 @@ describe("SpeechProvider request ownership", () => {
     [null, "TTS API 錯誤: 504"],
   ])("surfaces error detail or HTTP status for %j", async (body, message) => {
     mocks.getCache.mockResolvedValue(null);
-    mocks.fetchWithComputeBase.mockResolvedValue({
+    mocks.apiFetch.mockResolvedValue({
       ok: false, status: 504,
       json: async () => { if (body === null) throw new SyntaxError("not JSON"); return body; },
     });
     await mountProvider();
     await act(async () => { await expect(speech().speakAsync("hello")).rejects.toThrow(message); });
-    expect(mocks.fetchWithComputeBase).toHaveBeenCalledOnce();
+    expect(mocks.apiFetch).toHaveBeenCalledOnce();
     expect(mocks.setCache).not.toHaveBeenCalled();
     expect(MockAudio.instances).toHaveLength(0);
   });
@@ -324,7 +305,7 @@ describe("SpeechProvider request ownership", () => {
   it("falls back to the system voice when the API request fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.getCache.mockResolvedValue(null);
-    mocks.fetchWithComputeBase.mockRejectedValue(new TypeError("Failed to fetch"));
+    mocks.apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
     await mountProvider();
     act(() => speech().speak("apple"));
     await flushPromises();
@@ -340,7 +321,7 @@ describe("SpeechProvider request ownership", () => {
   it("falls back to the system voice when the API answers with an error", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.getCache.mockResolvedValue(null);
-    mocks.fetchWithComputeBase.mockResolvedValue({
+    mocks.apiFetch.mockResolvedValue({
       ok: false, status: 429, json: async () => ({ detail: "quota" }),
     });
     await mountProvider();
@@ -352,7 +333,7 @@ describe("SpeechProvider request ownership", () => {
   it("does not fall back when the API speech was cancelled", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.getCache.mockResolvedValue(null);
-    mocks.fetchWithComputeBase.mockImplementation(
+    mocks.apiFetch.mockImplementation(
       (_path: string, init: { signal: AbortSignal }) =>
         new Promise((_resolve, reject) => {
           init.signal.addEventListener("abort", () =>
@@ -440,7 +421,7 @@ describe("SpeechProvider request ownership", () => {
         pendingRequest = request;
       },
     );
-    mocks.fetchWithComputeBase
+    mocks.apiFetch
       .mockImplementationOnce(
         (_path: string, options: RequestInit) =>
           new Promise((_resolve, reject) => {
@@ -458,12 +439,12 @@ describe("SpeechProvider request ownership", () => {
 
     act(() => speech().speak("same"));
     await flushPromises();
-    expect(mocks.fetchWithComputeBase).toHaveBeenCalledTimes(1);
+    expect(mocks.apiFetch).toHaveBeenCalledTimes(1);
 
     act(() => speech().speak("same"));
     await flushPromises();
 
-    expect(mocks.fetchWithComputeBase).toHaveBeenCalledTimes(2);
+    expect(mocks.apiFetch).toHaveBeenCalledTimes(2);
     expect(MockAudio.instances.map((audio) => audio.src)).toEqual([
       "blob:latest",
     ]);
@@ -523,7 +504,7 @@ describe("SpeechProvider request ownership", () => {
 
     const playback = speech().speakAsync("browser speech");
     expect(spokenUtterances).toHaveLength(1);
-    expect(mocks.fetchWithComputeBase).not.toHaveBeenCalled();
+    expect(mocks.apiFetch).not.toHaveBeenCalled();
     act(() => spokenUtterances[0].onend?.());
 
     await expect(playback).resolves.toBeUndefined();

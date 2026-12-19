@@ -3,7 +3,6 @@ import type {
   TTSMode,
   TTSEngine,
   ReadingMode,
-  ComputeMode,
   VocabularyPanelMode,
 } from "../types/pdf";
 
@@ -14,8 +13,6 @@ export type SettingsContextValue = {
   readingMode: ReadingMode;
   showChineseTranslation: boolean;
   vocabularyPanelMode: VocabularyPanelMode;
-  computeMode: ComputeMode;
-  updateComputeMode: (mode: ComputeMode) => void;
   loading: boolean;
   error: string | null;
   updateTtsMode: (mode: TTSMode, engine?: TTSEngine) => Promise<void>;

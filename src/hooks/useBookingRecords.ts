@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { apiFetch } from "../utils/apiUtil";
-import { fetchWithComputeBase } from "../services/localBackend";
-import { OIKID_BOOKING_RECORDS_PATH } from "../constants/api";
+import { API_BASE_URL, OIKID_BOOKING_RECORDS_PATH } from "../constants/api";
 import { isAbortError } from "../utils/errorUtils";
 import type { BookingRecord, BookingRecordsResponse } from "../types/oikid";
 
@@ -68,20 +67,16 @@ export function useBookingRecords(): UseBookingRecordsReturn {
     setIsLoading(true);
     setError(null);
 
-    // 雲端帶 Firebase token；本機 sidecar 會忽略它。
-    const authedFetcher = (url: string, init?: RequestInit) =>
-      apiFetch(url, { ...init, includeAuthToken: true });
-
     for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
       // 檢查是否已被取消
       if (controller.signal.aborted) return;
 
       try {
-        const response = await fetchWithComputeBase(
-          OIKID_BOOKING_RECORDS_PATH,
-          { method: "GET", signal: controller.signal },
-          authedFetcher,
-        );
+        const response = await apiFetch(`${API_BASE_URL}${OIKID_BOOKING_RECORDS_PATH}`, {
+          method: "GET",
+          signal: controller.signal,
+          includeAuthToken: true,
+        });
 
         if (!response.ok) {
           let detail = `取得預約記錄失敗: ${response.status}`;

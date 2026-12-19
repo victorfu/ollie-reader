@@ -14,7 +14,6 @@ import {
 } from "./SpeechContextType";
 import { API_BASE_URL, ETTS_API_BASE_URL, ETTS_PATH } from "../constants/api";
 import { useSettings } from "../hooks/useSettings";
-import { fetchWithComputeBase, getComputeMode } from "../services/localBackend";
 import { ttsCache } from "../services/ttsCache";
 import { apiFetch } from "../utils/apiUtil";
 import { isAbortError } from "../utils/errorUtils";
@@ -68,9 +67,6 @@ async function fetchTTSBlob(
   }
 
   const fetchPromise = (async () => {
-    if (openai && getComputeMode() === "local") {
-      throw new Error("OpenAI 語音需要雲端服務");
-    }
     const options = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -81,7 +77,7 @@ async function fetchTTSBlob(
       ? await apiFetch(`${API_BASE_URL}/api/openai/speech`, {
           ...options, includeAuthToken: true, includeAppCheckToken: true,
         })
-      : await fetchWithComputeBase(ETTS_PATH, options, apiFetch, ETTS_API_BASE_URL);
+      : await apiFetch(`${ETTS_API_BASE_URL}${ETTS_PATH}`, options);
 
     if (!response.ok) {
       let message = `TTS API 錯誤: ${response.status}`;

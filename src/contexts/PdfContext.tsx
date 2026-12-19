@@ -7,12 +7,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
-import { FETCH_URL_PATH } from "../constants/api";
-import {
-  fetchWithComputeBase,
-  getComputeMode,
-  localUnavailableMessage,
-} from "../services/localBackend";
+import { API_BASE_URL, FETCH_URL_PATH } from "../constants/api";
 import { pdfSessionCache } from "../services/pdfSessionCache";
 import { apiFetch } from "../utils/apiUtil";
 import { isAbortError } from "../utils/errorUtils";
@@ -261,11 +256,9 @@ export const PdfProvider = ({ children }: PdfProviderProps) => {
           url,
           follow_redirects: "true",
         });
-        const response = await fetchWithComputeBase(
-          `${FETCH_URL_PATH}?${params.toString()}`,
-          { signal: request.controller.signal },
-          // 雲端帶 Firebase token；本機 sidecar 會忽略它。
-          (target, init) => apiFetch(target, { ...init, includeAuthToken: true }),
+        const response = await apiFetch(
+          `${API_BASE_URL}${FETCH_URL_PATH}?${params.toString()}`,
+          { signal: request.controller.signal, includeAuthToken: true },
         );
 
         if (!response.ok) {
@@ -326,14 +319,7 @@ export const PdfProvider = ({ children }: PdfProviderProps) => {
           loadError instanceof Error
             ? loadError.message
             : "載入 PDF 時發生未知錯誤";
-        const isConnectionError = /Failed to fetch|CORS|NetworkError/i.test(
-          message,
-        );
-        setError(
-          getComputeMode() === "local" && isConnectionError
-            ? localUnavailableMessage()
-            : message,
-        );
+        setError(message);
         setSelectedFile(null);
         setPdfUrl(null);
         throw loadError;

@@ -42,13 +42,11 @@ vi.mock("../../hooks/useSettings", () => ({
     ttsEngine: "edge",
     speechRate: 1,
     readingMode: "word",
-    computeMode: "cloud",
     loading: false,
     error: null,
     updateTtsMode: updateSettingMock,
     updateSpeechRate: updateSettingMock,
     updateReadingMode: updateSettingMock,
-    updateComputeMode: vi.fn(),
   }),
 }));
 
@@ -56,13 +54,6 @@ vi.mock("../../services/gameProgressService", () => ({
   resetGameProgress: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("../../services/localBackend", () => ({
-  getComputeStatusSync: () => ({
-    usingLocal: false,
-    localReachable: false,
-  }),
-  refreshComputeBase: vi.fn().mockResolvedValue(undefined),
-}));
 
 import { Settings } from "./Settings";
 import { LanguageProvider } from "../../contexts/LanguageContext";
@@ -88,14 +79,6 @@ function openAudioSettings(): void {
     (candidate) => candidate.textContent?.trim() === "語音",
   );
   if (!button) throw new Error("audio settings category not found");
-  act(() => button.click());
-}
-
-function openAdvancedSettings(): void {
-  const button = [...container.querySelectorAll("button")].find(
-    (candidate) => candidate.textContent?.trim() === "進階",
-  );
-  if (!button) throw new Error("advanced settings category not found");
   act(() => button.click());
 }
 
@@ -199,12 +182,12 @@ describe("Settings PDF interaction", () => {
 
   it("does not expose a manual PDF text parsing mode", () => {
     renderSettings();
-    openAdvancedSettings();
+    expect(container.textContent).not.toContain("進階");
 
     expect(container.querySelector('input[name="textParsingMode"]')).toBeNull();
     expect(container.textContent).not.toContain("前端解析");
     expect(container.textContent).not.toContain("後端解析");
-    expect(container.textContent).toContain("運算後端");
+    expect(container.textContent).not.toContain("運算後端");
   });
 });
 
@@ -228,13 +211,13 @@ describe("Settings speech modes", () => {
       .toContain(mode === "api" ? "Edge TTS" : "系統語音");
   });
 
-  it("tells the user Edge works through desktop or cloud and needs network", () => {
+  it("tells the user Edge uses the server and needs network", () => {
     settingsState.ttsMode = "api";
     renderSettings();
     openAudioSettings();
 
     expect(container.textContent).toContain("需連網");
-    expect(container.textContent).toContain("桌面 App 或雲端服務");
+    expect(container.textContent).toContain("雲端服務");
   });
 
   it("selects Edge directly from system speech", async () => {
@@ -254,6 +237,7 @@ describe("Settings speech modes", () => {
     openAudioSettings();
     const radio = [...container.querySelectorAll<HTMLInputElement>('input[name="ttsMode"]')]
       .find((input) => input.closest("label")?.textContent?.includes("OpenAI"));
+    expect(radio?.disabled).toBe(false);
     await act(async () => radio!.click());
     expect(updateSettingMock).toHaveBeenCalledExactlyOnceWith("api", "openai");
   });
