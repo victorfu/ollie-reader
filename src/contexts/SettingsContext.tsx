@@ -2,9 +2,9 @@ import { useState, useEffect, useCallback, useMemo, type ReactNode } from "react
 import { useAuth } from "../hooks/useAuth";
 import { getUserSettings, saveUserSettings } from "../services/settingsService";
 import { SettingsContext } from "./SettingsContextType";
-import type { UserSettings } from "../types/settings";
 import type {
   TTSMode,
+  TTSEngine,
   ReadingMode,
   ComputeMode,
   VocabularyPanelMode,
@@ -35,6 +35,7 @@ const getShowChineseTranslationFromStorage = (): boolean => {
 export const SettingsProvider = ({ children }: SettingsProviderProps) => {
   const { user } = useAuth();
   const [ttsMode, setTtsMode] = useState<TTSMode>("browser");
+  const [ttsEngine, setTtsEngine] = useState<TTSEngine>("edge");
   const [speechRate, setSpeechRate] = useState<number>(1);
   const [readingMode, setReadingMode] = useState<ReadingMode>("word");
   const [showChineseTranslation, setShowChineseTranslation] = useState<boolean>(
@@ -48,7 +49,9 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
 
   // Load user settings when user logs in
   useEffect(() => {
+    let active = true;
     const loadSettings = async () => {
+      setTtsEngine("edge");
       if (!user) {
         setTtsMode("browser"); // Default when logged out
         setSpeechRate(1); // Default when logged out
@@ -62,40 +65,38 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
 
       try {
         const settings = await getUserSettings(user.uid);
+        if (!active) return;
         if (settings) {
+          setTtsEngine(settings.ttsEngine ?? "edge");
           setTtsMode(settings.ttsMode);
           setSpeechRate(settings.speechRate ?? 1);
           setReadingMode(settings.readingMode ?? "word");
         } else {
           // No settings found, use defaults
-          setTtsMode("browser");
+          setTtsMode("api");
           setSpeechRate(1);
           setReadingMode("word");
         }
       } catch (err) {
+        if (!active) return;
         const message =
           err instanceof Error ? err.message : "Failed to load settings";
         setError(message);
         console.error("Error loading settings:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     void loadSettings();
+    return () => { active = false; };
   }, [user]);
 
   // Generic setting update helper (for Firestore-synced settings)
   const updateSetting = useCallback(
-    async <
-      K extends keyof Pick<
-        UserSettings,
-        "ttsMode" | "speechRate" | "readingMode"
-      >,
-    >(
-      key: K,
-      value: UserSettings[K],
-      setter: (value: UserSettings[K]) => void,
+    async (
+      changes: Parameters<typeof saveUserSettings>[1],
+      apply: () => void,
     ): Promise<void> => {
       if (!user) {
         setError("User not authenticated");
@@ -105,8 +106,8 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
       setError(null);
 
       try {
-        await saveUserSettings(user.uid, { [key]: value });
-        setter(value);
+        await saveUserSettings(user.uid, changes);
+        apply();
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "Failed to update settings";
@@ -118,25 +119,21 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
   );
 
   const updateTtsMode = useCallback(
-    (mode: TTSMode) => updateSetting("ttsMode", mode, setTtsMode),
+    (mode: TTSMode, engine: TTSEngine = "edge") =>
+      updateSetting({ ttsMode: mode, ttsEngine: engine }, () => {
+        setTtsMode(mode);
+        setTtsEngine(engine);
+      }),
     [updateSetting],
   );
 
   const updateSpeechRate = useCallback(
-    (rate: number) => updateSetting("speechRate", rate, (value) => {
-      if (value !== undefined) {
-        setSpeechRate(value);
-      }
-    }),
+    (rate: number) => updateSetting({ speechRate: rate }, () => setSpeechRate(rate)),
     [updateSetting],
   );
 
   const updateReadingMode = useCallback(
-    (mode: ReadingMode) => updateSetting("readingMode", mode, (value) => {
-      if (value !== undefined) {
-        setReadingMode(value);
-      }
-    }),
+    (mode: ReadingMode) => updateSetting({ readingMode: mode }, () => setReadingMode(mode)),
     [updateSetting],
   );
 
@@ -162,7 +159,7 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
   const value = useMemo(
     () => ({
       ttsMode,
-      ttsEngine: "edge" as const,
+      ttsEngine,
       speechRate,
       readingMode,
       showChineseTranslation,
@@ -179,6 +176,7 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
     }),
     [
       ttsMode,
+      ttsEngine,
       speechRate,
       readingMode,
       showChineseTranslation,

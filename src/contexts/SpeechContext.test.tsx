@@ -27,6 +27,7 @@ vi.mock("../hooks/useSettings", () => ({
   }),
 }));
 vi.mock("../services/localBackend", () => ({
+  getComputeMode: vi.fn(() => "auto"),
   fetchWithComputeBase: mocks.fetchWithComputeBase,
 }));
 vi.mock("../services/ttsCache", () => ({
@@ -40,6 +41,8 @@ vi.mock("../services/ttsCache", () => ({
 }));
 vi.mock("../utils/apiUtil", () => ({ apiFetch: vi.fn() }));
 
+import { apiFetch } from "../utils/apiUtil";
+import { getComputeMode } from "../services/localBackend";
 import { useSpeechState } from "../hooks/useSpeechState";
 import type { SpeechContextType } from "./SpeechContextType";
 import { SpeechProvider } from "./SpeechContext";
@@ -138,6 +141,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.settings.ttsMode = "api";
   mocks.settings.ttsEngine = "edge";
+  mocks.settings.speechRate = 1;
   mocks.getPendingRequest.mockReturnValue(null);
   mocks.setCache.mockResolvedValue(undefined);
   root = null;
@@ -246,6 +250,41 @@ describe("SpeechProvider request ownership", () => {
     act(() => second.onended?.());
     expect(speech().isSpeaking).toBe(false);
     expect(mocks.fetchWithComputeBase).not.toHaveBeenCalled();
+  });
+
+  it("caches authenticated OpenAI speech at natural speed and replays locally", async () => {
+    mocks.settings.ttsEngine = "openai";
+    mocks.settings.speechRate = 0.7;
+    const blob = new Blob([new Uint8Array(48)], { type: "audio/wav" });
+    mocks.getCache.mockResolvedValueOnce(null).mockResolvedValueOnce(blob);
+    vi.mocked(apiFetch).mockResolvedValueOnce({ ok: true, blob: async () => blob } as Response);
+    await mountProvider();
+    act(() => speech().speak("hello"));
+    await flushPromises();
+    expect(apiFetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/openai\/speech$/), expect.objectContaining({
+      includeAuthToken: true, includeAppCheckToken: true, body: JSON.stringify({ text: "hello" }),
+    }));
+    expect(mocks.getCacheKey).toHaveBeenCalledWith("hello", 1, "openai", "gpt-realtime-2.1-mini:marin:v1");
+    expect(mocks.setCache).toHaveBeenCalledWith("hello", blob);
+    const playback = speech().speakAsync("hello");
+    await flushPromises();
+    expect(MockAudio.instances[1]).toMatchObject({ playbackRate: 0.7 });
+    act(() => MockAudio.instances[1].onended?.());
+    await playback;
+    expect(apiFetch).toHaveBeenCalledOnce();
+    expect(mocks.fetchWithComputeBase).not.toHaveBeenCalled();
+  });
+
+  it("never sends OpenAI audio requests in local-only mode", async () => {
+    mocks.settings.ttsEngine = "openai";
+    mocks.getCache.mockResolvedValue(null);
+    vi.mocked(getComputeMode).mockReturnValueOnce("local");
+    await mountProvider();
+    await act(async () => {
+      await expect(speech().speakAsync("hello")).rejects.toThrow("需要雲端");
+    });
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(mocks.setCache).not.toHaveBeenCalled();
   });
 
   it("routes API speech through Edge with its cloud base and cache namespace", async () => {

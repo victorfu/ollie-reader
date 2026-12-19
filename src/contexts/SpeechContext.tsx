@@ -6,15 +6,15 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
-import type { TTSMode } from "../types/pdf";
+import type { TTSEngine, TTSMode } from "../types/pdf";
 import {
   SpeechContext,
   type SpeakOptions,
   type SpeechContextType,
 } from "./SpeechContextType";
-import { ETTS_API_BASE_URL, ETTS_PATH } from "../constants/api";
+import { API_BASE_URL, ETTS_API_BASE_URL, ETTS_PATH } from "../constants/api";
 import { useSettings } from "../hooks/useSettings";
-import { fetchWithComputeBase } from "../services/localBackend";
+import { fetchWithComputeBase, getComputeMode } from "../services/localBackend";
 import { ttsCache } from "../services/ttsCache";
 import { apiFetch } from "../utils/apiUtil";
 import { isAbortError } from "../utils/errorUtils";
@@ -39,9 +39,14 @@ interface PendingAsyncSpeech {
 async function fetchTTSBlob(
   text: string,
   speechRate: number,
-  signal?: AbortSignal,
+  engine: TTSEngine,
+  signal: AbortSignal,
 ): Promise<Blob> {
-  const cacheKey = ttsCache.getCacheKey(text, speechRate, "edge");
+  const openai = engine === "openai";
+  // OpenAI audio is always synthesized at natural speed. Adjust it locally.
+  const cacheKey = openai
+    ? ttsCache.getCacheKey(text.trim(), 1, engine, "gpt-realtime-2.1-mini:marin:v1")
+    : ttsCache.getCacheKey(text, speechRate, "edge");
 
   const pendingRequest = ttsCache.getPendingRequest(cacheKey);
   if (pendingRequest) {
@@ -63,19 +68,21 @@ async function fetchTTSBlob(
   }
 
   const fetchPromise = (async () => {
-    const response = await fetchWithComputeBase(
-      ETTS_PATH,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal,
-        body: JSON.stringify({ text, speed: speechRate }),
-      },
-      apiFetch,
-      ETTS_API_BASE_URL,
-    );
+    if (openai && getComputeMode() === "local") {
+      throw new Error("OpenAI 語音需要雲端服務");
+    }
+    const options = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify(openai ? { text: text.trim() } : { text, speed: speechRate }),
+    };
+    const response = openai
+      ? await apiFetch(`${API_BASE_URL}/api/openai/speech`, {
+          ...options, includeAuthToken: true, includeAppCheckToken: true,
+        })
+      : await fetchWithComputeBase(ETTS_PATH, options, apiFetch, ETTS_API_BASE_URL);
 
-    // API 錯誤直接呈現，讓使用者知道 Edge TTS 未能完成合成。
     if (!response.ok) {
       let message = `TTS API 錯誤: ${response.status}`;
       try {
@@ -92,6 +99,10 @@ async function fetchTTSBlob(
     }
 
     const blob = await response.blob();
+    signal.throwIfAborted();
+    if (openai && (blob.type !== "audio/wav" || blob.size <= 44)) {
+      throw new Error("OpenAI 語音格式錯誤");
+    }
     await ttsCache.set(cacheKey, blob);
     signal?.throwIfAborted();
     return blob;
@@ -220,6 +231,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       setIsLoadingAudio(false);
 
       const audio = new Audio(audioUrl);
+      if (ttsEngine === "openai") audio.playbackRate = speechRate;
       currentAudioRef.current = audio;
       setIsSpeaking(true);
 
@@ -266,7 +278,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
         throw error;
       }
     },
-    [cleanupAudioUrl, isCurrentOperation],
+    [cleanupAudioUrl, isCurrentOperation, speechRate, ttsEngine],
   );
 
   const speakWithAPI = useCallback(
@@ -282,6 +294,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
         const blob = await fetchTTSBlob(
           text,
           speechRate,
+          ttsEngine,
           controller.signal,
         );
         if (!isCurrentOperation(generation)) return;
@@ -297,6 +310,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
     },
     [
       speechRate,
+      ttsEngine,
       isCurrentOperation,
       playAudioBlob,
     ],
@@ -358,7 +372,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
         return new Promise((resolve, reject) => {
           const timeoutId = window.setTimeout(() => {
             if (isCurrentOperation(generation)) stopSpeaking();
-          }, SPEECH_TIMEOUT_MS);
+          }, ttsEngine === "openai" ? 210_000 : SPEECH_TIMEOUT_MS);
           pendingAsyncRef.current = {
             generation,
             timeoutId,
@@ -377,6 +391,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
               const blob = await fetchTTSBlob(
                 text,
                 speechRate,
+                ttsEngine,
                 controller.signal,
               );
               if (!isCurrentOperation(generation)) return;
@@ -452,6 +467,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       pickEnglishVoice,
       speechRate,
       speechSupported,
+      ttsEngine,
       ttsMode,
       stopSpeaking,
       isCurrentOperation,

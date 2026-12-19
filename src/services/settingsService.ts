@@ -1,7 +1,7 @@
 import { doc, getDoc, setDoc, serverTimestamp } from "../utils/firestore";
 import { db } from "../utils/firebaseUtil";
 import type { UserSettings } from "../types/settings";
-import type { TTSMode, ReadingMode } from "../types/pdf";
+import type { ReadingMode } from "../types/pdf";
 
 const SETTINGS_COLLECTION = "userSettings";
 
@@ -19,9 +19,8 @@ export const getUserSettings = async (
       const data = docSnap.data();
       return {
         userId,
-        ttsMode: (data.ttsMode as TTSMode) || "browser",
-        // 舊帳號儲存的引擎選擇統一遷移為 Edge，保留原本的語音模式。
-        ttsEngine: "edge",
+        ttsMode: data.ttsMode === "browser" ? "browser" : "api",
+        ttsEngine: data.ttsEngine === "openai" ? "openai" : "edge",
         speechRate: (data.speechRate as number) ?? 1,
         readingMode: (data.readingMode as ReadingMode) || "word",
         translationModel: typeof data.translationModel === "string" ? data.translationModel : null,
@@ -43,7 +42,7 @@ export const getUserSettings = async (
 export const saveUserSettings = async (
   userId: string,
   settings: Partial<
-    Pick<UserSettings, "ttsMode" | "speechRate" | "readingMode" | "translationModel">
+    Pick<UserSettings, "ttsMode" | "ttsEngine" | "speechRate" | "readingMode" | "translationModel">
   >,
 ): Promise<void> => {
   try {
@@ -56,7 +55,6 @@ export const saveUserSettings = async (
         docRef,
         {
           ...settings,
-          ttsEngine: "edge",
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -66,8 +64,8 @@ export const saveUserSettings = async (
       await setDoc(docRef, {
         ...settings,
         userId,
-        ttsMode: settings.ttsMode || "browser",
-        ttsEngine: "edge",
+        ttsMode: settings.ttsMode || "api",
+        ttsEngine: settings.ttsEngine ?? "edge",
         speechRate: settings.speechRate ?? 1,
         readingMode: settings.readingMode || "word",
         createdAt: serverTimestamp(),

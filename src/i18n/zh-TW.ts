@@ -120,6 +120,8 @@ export const zhTW = {
   "settings.tts.description": "選擇文字轉語音的服務",
   "settings.tts.browser": "系統語音",
   "settings.tts.browserDesc": "使用瀏覽器內建的語音引擎（推薦）",
+  "settings.tts.openai": "OpenAI（高品質）",
+  "settings.tts.openaiDesc": "AI 合成語音，會透過雲端將文字傳送至 OpenAI，依用量計費。「只用本機」模式下無法使用。",
   "settings.tts.api": "AI 語音（Edge TTS）",
   "settings.tts.apiDesc": "微軟神經語音；需連網，可透過桌面 App 或雲端服務使用",
   "settings.rate.title": "語速設定",

@@ -209,7 +209,7 @@ describe("Settings PDF interaction", () => {
 });
 
 describe("Settings speech modes", () => {
-  it.each(["browser", "api"])("offers only system speech and Edge in %s mode", (mode) => {
+  it.each(["browser", "api"])("offers system speech, Edge and OpenAI in %s mode", (mode) => {
     settingsState.ttsMode = mode;
     renderSettings();
     openAudioSettings();
@@ -218,7 +218,8 @@ describe("Settings speech modes", () => {
     const labels = radios.map(
       (radio) => radio.closest("label")?.textContent ?? "",
     );
-    expect(labels).toHaveLength(2);
+    expect(labels).toHaveLength(3);
+    expect(labels.some((label) => label.includes("OpenAI"))).toBe(true);
     expect(labels.some((l) => l.includes("系統語音"))).toBe(true);
     expect(labels.some((l) => l.includes("Edge TTS"))).toBe(true);
     expect(container.textContent).not.toMatch(/Piper|Kokoro/);
@@ -245,7 +246,16 @@ describe("Settings speech modes", () => {
     );
     if (!edgeRadio) throw new Error("edge engine radio not found");
     await act(async () => edgeRadio.click());
-    expect(updateSettingMock).toHaveBeenCalledExactlyOnceWith("api");
+    expect(updateSettingMock).toHaveBeenCalledExactlyOnceWith("api", "edge");
+  });
+
+  it("selects OpenAI together with API mode", async () => {
+    renderSettings();
+    openAudioSettings();
+    const radio = [...container.querySelectorAll<HTMLInputElement>('input[name="ttsMode"]')]
+      .find((input) => input.closest("label")?.textContent?.includes("OpenAI"));
+    await act(async () => radio!.click());
+    expect(updateSettingMock).toHaveBeenCalledExactlyOnceWith("api", "openai");
   });
 });
 

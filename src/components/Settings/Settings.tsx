@@ -25,7 +25,7 @@ import { WordPracticeSettings } from "../WordPractice/WordPracticeSettings";
 import { Toast } from "../common/Toast";
 import { LanguagePicker } from "../common/LanguagePicker";
 import { T } from "../common/T";
-import type { TTSMode, ComputeMode } from "../../types/pdf";
+import type { TTSMode, TTSEngine, ComputeMode } from "../../types/pdf";
 import type { MessageKey } from "../../i18n/translate";
 import { getComputeStatusSync, refreshComputeBase, type ComputeStatus } from "../../services/localBackend";
 
@@ -57,6 +57,7 @@ export const Settings = () => {
     useGachaMissRate();
   const {
     ttsMode,
+    ttsEngine,
     speechRate,
     loading,
     error,
@@ -74,12 +75,12 @@ export const Settings = () => {
   const [resetSuccess, setResetSuccess] = useState(false);
   const [activeCategory, setActiveCategory] = useState<CategoryId>("appearance");
 
-  const handleTtsModeChange = async (mode: TTSMode) => {
+  const handleTtsModeChange = async (mode: TTSMode, engine: TTSEngine = "edge") => {
     setSaving(true);
     setSaveSuccess(false);
 
     try {
-      await updateTtsMode(mode);
+      await updateTtsMode(mode, engine);
       setSaveSuccess(true);
     } catch (err) {
       console.error("Failed to save settings:", err);
@@ -307,7 +308,7 @@ export const Settings = () => {
                           type="radio"
                           name="ttsMode"
                           className="radio radio-primary mt-1"
-                          checked={ttsMode === "api"}
+                          checked={ttsMode === "api" && ttsEngine !== "openai"}
                           onChange={() => handleTtsModeChange("api")}
                           disabled={saving}
                         />
@@ -317,6 +318,25 @@ export const Settings = () => {
                           </div>
                           <div className="text-sm text-muted-foreground">
                             <T k="settings.tts.apiDesc" />
+                          </div>
+                        </div>
+                      </label>
+
+                      <label className="flex items-start gap-3 p-4 border border-border-hairline rounded-lg cursor-pointer hover:bg-base-200/60 transition-colors">
+                        <input
+                          type="radio"
+                          name="ttsMode"
+                          className="radio radio-primary mt-1"
+                          checked={ttsMode === "api" && ttsEngine === "openai"}
+                          onChange={() => handleTtsModeChange("api", "openai")}
+                          disabled={saving || computeMode === "local"}
+                        />
+                        <div className="flex-1">
+                          <div className="font-medium">
+                            <T k="settings.tts.openai" />
+                          </div>
+                          <div className="text-sm text-muted-foreground">
+                            <T k="settings.tts.openaiDesc" />
                           </div>
                         </div>
                       </label>

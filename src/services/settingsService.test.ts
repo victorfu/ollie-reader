@@ -25,7 +25,7 @@ function storedSettings(data: Record<string, unknown>, exists = true): void {
   } as Awaited<ReturnType<typeof getDoc>>);
 }
 
-describe("Edge-only speech settings", () => {
+describe("Speech settings", () => {
   it.each(["edge", "piper", "kokoro", "google", "chatterbox", "", undefined, null, 42])(
     "loads %s as Edge while preserving the user's API speech settings",
     async (ttsEngine) => {
@@ -52,16 +52,17 @@ describe("Edge-only speech settings", () => {
     expect(await getUserSettings("reader")).toMatchObject({ ttsEngine: "edge", ttsMode: "browser" });
   });
 
-  it("replaces the stored legacy engine on the next settings update", async () => {
-    storedSettings({ ttsEngine: "kokoro", ttsMode: "api" });
+  it("preserves OpenAI when changing unrelated settings", async () => {
+    storedSettings({ ttsEngine: "openai", ttsMode: "api" });
+    expect((await getUserSettings("reader"))?.ttsEngine).toBe("openai");
     await saveUserSettings("reader", { speechRate: 1.2 });
+    expect(vi.mocked(setDoc).mock.calls[0][1]).not.toHaveProperty("ttsEngine");
+  });
 
-    expect(setDoc).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ ttsEngine: "edge", speechRate: 1.2 }),
-      { merge: true },
-    );
-    expect(vi.mocked(setDoc).mock.calls[0][1]).not.toHaveProperty("ttsMode");
+  it("defaults to Edge for new accounts without speech settings", async () => {
+    storedSettings({}, false);
+    await saveUserSettings("reader", { speechRate: 1 });
+    expect(vi.mocked(setDoc).mock.calls[0][1]).toMatchObject({ ttsMode: "api", ttsEngine: "edge" });
   });
 
   it("creates new accounts with Edge and the requested speech mode", async () => {

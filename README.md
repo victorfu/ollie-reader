@@ -43,7 +43,7 @@ The UI follows macOS Human Interface Guidelines adapted for the web: a collapsib
 | **Basic Academic Competency Test** (基本學力測驗) | Chinese, mathematics, and English papers with section/full-paper sessions, immediate feedback, wrong-answer retry, local best-score tracking, and random mixed-subject papers. |
 | **Word Adventure & Gacha** | Runs vocabulary quiz stages and boss battles from the learner's word pool, with achievements and cloud-synced tokens used by the Popular Character Gacha collection. |
 | **Little Games** (小遊戲) | The game hub opens each game in its own browser tab: Word Adventure, Popular Character Gacha, Cinnamoroll 3D Companion (大耳狗 3D 夥伴; pet his head and he reacts, in development, no save data), Sweetheart Defenders (tower defence, in development, cloud save), Mushroom Adventure, Meteor Glider, and Bunny Jumper. |
-| **Settings** (設定) | Theme, speech mode (system voices or Edge TTS), speech rate, compute backend (`auto`/`local`/`cloud`), the gacha empty-capsule rate, a device-only "show all gacha entries" view, and game progress reset. |
+| **Settings** (設定) | Theme, speech mode (Edge TTS, system voices, or OpenAI), speech rate, compute backend (`auto`/`local`/`cloud`), the gacha empty-capsule rate, a device-only "show all gacha entries" view, and game progress reset. |
 | **Desktop Companion** | Adds a loopback FastAPI service and PySide6 menu-bar app. Piper and Kokoro run offline. Edge TTS, OIKID, and remote URL fetching still need network access. |
 
 ## Tech stack
@@ -161,7 +161,9 @@ PDF text always comes from the browser: `react-pdf` renders each page with its P
 
 Compute location applies to Edge TTS, URL fetching, and OIKID booking records. Podcasts always use the server API, and Supabase Storage is accessed directly from the browser.
 
-The Web app supports system speech and Edge TTS. Edge requires network access and works through either the desktop sidecar or the standalone Next.js API. Edge cloud requests use `VITE_ETTS_API_BASE_URL`; other cloud features continue using `VITE_API_BASE_URL`. In `auto` mode, a reachable desktop sidecar is preferred; `local` requires desktop, and `cloud` uses the configured cloud endpoint. Legacy engine preferences are treated as Edge TTS and saved as Edge on the next settings update; the system/API speech mode is preserved. The Web app no longer calls the Piper or Kokoro endpoints, which remain available in the desktop sidecar.
+New accounts default to Edge TTS. Existing system speech preferences are preserved. Edge requires network access and works through either the desktop sidecar or the standalone Next.js API. Edge cloud requests use `VITE_ETTS_API_BASE_URL`; other cloud features continue using `VITE_API_BASE_URL`. In `auto` mode, a reachable desktop sidecar is preferred; `local` requires desktop, and `cloud` uses the configured cloud endpoint. Legacy engines are treated as Edge TTS. The Web app no longer calls the Piper or Kokoro endpoints, which remain available in the desktop sidecar.
+
+OpenAI is an opt-in, metered AI voice in Settings. On a cache miss it sends text through the authenticated server to OpenAI unless compute mode is local-only. Audio is cached in memory and IndexedDB for up to seven days on the device. Changing speed reuses the same OpenAI recording. See [speech limits](server/README.md#post-apiopenaispeech).
 
 For local server development, run `npm run setup:server` once; `npm run dev` then starts the server alongside Vite. The development template sets `VITE_API_BASE_URL`, `VITE_ETTS_API_BASE_URL`, and `VITE_PODCAST_API_BASE_URL` to `http://localhost:3000`. Use the deployed HTTPS API base in `.env.production`. `fetch-url` streams downloads up to 50 MiB. See the [server guide](server/README.md) for API contracts, server-only OIKID/Firebase configuration, validation, and Vercel deployment settings.
 

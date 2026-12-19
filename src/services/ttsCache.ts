@@ -34,8 +34,10 @@ class TTSCacheService {
   private enforceLimitTimer: number | null = null;
   private entryCount = 0; // Track entry count to avoid frequent limit checks
 
+  private readonly ready: Promise<void>;
+
   constructor() {
-    this.initDB()
+    this.ready = this.initDB()
       .then(() => {
         // Best-effort pruning at startup
         void this.prune();
@@ -60,6 +62,7 @@ class TTSCacheService {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
 
+      request.onblocked = () => resolve();
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         this.db = request.result;
@@ -135,7 +138,8 @@ class TTSCacheService {
       return memEntry.blob;
     }
 
-    // Check IndexedDB
+    // Avoid a paid cache miss while IndexedDB is still opening after a reload.
+    await this.ready;
     if (!this.db) return null;
 
     try {

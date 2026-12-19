@@ -118,6 +118,8 @@ export const en: Record<MessageKey, string> = {
   "settings.tts.description": "Choose the text-to-speech service",
   "settings.tts.browser": "System voice",
   "settings.tts.browserDesc": "Uses the browser’s built-in speech engine (recommended)",
+  "settings.tts.openai": "OpenAI (high quality)",
+  "settings.tts.openaiDesc": "AI-generated voice. Sends text to OpenAI via the cloud and incurs API charges. Unavailable in local-only mode.",
   "settings.tts.api": "AI voice (Edge TTS)",
   "settings.tts.apiDesc": "Microsoft neural voices; needs the internet, through the desktop app or the cloud service",
   "settings.rate.title": "Speech speed",

@@ -60,6 +60,12 @@ Vercel documents a [4.5 MB request/response payload limit](https://vercel.com/do
 
 After deploying and configuring the server, set the frontend's `VITE_API_BASE_URL` to its base URL to route the four general cloud endpoints here. `VITE_ETTS_API_BASE_URL` remains an independent speech override. For local development use `http://localhost:3000`. Rebuild the frontend after changing these build-time variables. Frontend development settings point to port 3000; production defaults and the GitHub Actions API variable point to `https://server-one-xi-16.vercel.app`. Deploy the new server routes and configure its server-only environment before rebuilding/deploying Web. Updating these settings does not itself deploy either service.
 
+## POST /api/openai/speech
+
+Send JSON `{"text":"Hello!"}` with the same Firebase ID token, allow-list and App Check setup as the Realtime teacher. Requires server-side `OPENAI_API_KEY` with access to `gpt-realtime-2.1-mini`. Each request uses a separate Realtime WebSocket and requests verbatim reading with the Marin voice. Check pronunciation and fidelity with representative text before rollout.
+
+The endpoint accepts up to 1,000 UTF-16 code units and buffers up to 4,000,000 PCM bytes with a 25-second deadline. Only a completed response returns 24 kHz mono WAV. Client cancellation closes the upstream socket. The browser handles playback speed and caching.
+
 ## POST /api/etts
 
 Send `Content-Type: application/json`:
@@ -117,7 +123,7 @@ Default allowed origins are `http://localhost:5173`, `http://127.0.0.1:5173`, `h
 3. Set `VITE_ETTS_API_BASE_URL=https://server-one-xi-16.vercel.app` in the frontend's root `.env.production` (base URL only, without `/api/etts`). Add the same value as the GitHub Actions repository variable `VITE_ETTS_API_BASE_URL`; both Firebase Hosting workflows write `.env.production` for the Vite build. For local development, root `.env.development` uses `http://localhost:3000`. Rebuild/deploy the frontend for this build-time setting to take effect.
 4. In Ollie Reader, select AI speech (Edge TTS) and compute mode `cloud`. Speak an uncached short phrase, verify a successful `/api/etts` request to the configured host and listen to the audio. Repeat in `auto` without desktop, then in `local` with desktop running.
 
-If the new frontend variable is empty, Edge cloud requests continue using `VITE_API_BASE_URL`. The general compute base can point at this server once its OIKID environment and deployment have been verified; see the general-endpoint routing instructions above. The Web app's API speech uses only Edge TTS.
+If the new frontend variable is empty, Edge cloud requests continue using `VITE_API_BASE_URL`. The general compute base can point at this server once its OIKID environment and deployment have been verified; see the general-endpoint routing instructions above. OpenAI speech always uses the general API base.
 
 Edge TTS uses Microsoft's network service through a community package, just like desktop. An upstream `403` is surfaced as `502` with an update hint. Network availability must be smoke-tested from the actual Vercel deployment; unit tests mock the upstream service. Runtime errors are logged by status and safe message without input text or audio.
 

@@ -2,8 +2,7 @@ export type ReadingMode = "word" | "selection";
 
 export type TTSMode = "browser" | "api";
 
-// Web 的 API 語音固定使用 Edge TTS，可透過桌面服務或雲端呼叫。
-export type TTSEngine = "edge";
+export type TTSEngine = "edge" | "openai";
 
 // 運算後端連線模式（per-device，存 localStorage，不同步 Firestore）
 export type ComputeMode = "auto" | "local" | "cloud";
