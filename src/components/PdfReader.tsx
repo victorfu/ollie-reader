@@ -284,7 +284,6 @@ function PdfReader() {
     onFileChange: onInputChange,
     onDrop,
     onDragOver,
-    onOpenBookingDrawer: () => setDrawerOpen(true),
     onClearCache: pdfUrl ? handleClearCache : undefined,
     isClearingCache,
   };
@@ -313,7 +312,7 @@ function PdfReader() {
   return (
     <div className="relative flex h-[calc(100dvh-var(--reader-chrome-h))] w-full flex-col">
 
-      {/* Upload Area + 課程紀錄按鈕 — the page's drop target until a PDF is
+      {/* Upload Area — the page's drop target until a PDF is
           open, after which the same controls live in the viewer's header row
           so the reader spends its height on the page instead of on a second
           bar. */}
