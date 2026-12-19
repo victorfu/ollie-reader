@@ -7,13 +7,31 @@ import { SquadSelect } from "./ui/SquadSelect";
 import { TitleScreen } from "./ui/TitleScreen";
 import { useCampaignSave } from "./useCampaignSave";
 import { useTowerRoster } from "./useTowerRoster";
-import { readSquadCache, sanitizeSquad, writeSquadCache } from "./squad";
-import { readScreenSession, writeScreenSession } from "./screenSession";
+import {
+  readSquadCache,
+  sanitizeSquad,
+  validateSquad,
+  writeSquadCache,
+} from "./squad";
+import {
+  readBattleSnapshot,
+  readScreenSession,
+  writeBattleSnapshot,
+  writeScreenSession,
+} from "./screenSession";
+import type { BattleSnapshot } from "./engine/snapshot";
 import { useAudioSettings } from "./useAudioSettings";
 import { playMusic, playSfx, stopMusic } from "./audio";
 import { SETTLEMENT_TIMEOUT_MS } from "./constants";
 import type { MessageKey } from "../../../i18n/translate";
 import { T } from "../../common/T";
+import { levelNameKey } from "./ui/names";
+import {
+  describeRunReward,
+  pendingGuestCoins,
+  type RunRewardSummary,
+} from "./ui/rewards";
+import { useTutorialFlag } from "./ui/useTutorialFlag";
 
 type Props = {
   onExit?: () => void;
@@ -28,6 +46,8 @@ type Screen =
       /** 這一場帶進來的隊伍；重試沿用，回路線頁重進才重選 */
       squadIds: string[];
       runId: number;
+      /** 重新載入前存下的戰鬥快照；只有接回來的那一場有，重試就丟掉 */
+      resume?: BattleSnapshot;
     };
 
 /**
@@ -57,6 +77,18 @@ function SweetheartSession({
   // 整頁 reload(部署自動更新、iPad 回收分頁、錯誤重試)後,回到上次
   // 所在關卡的選隊畫面,而不是把打到一半的人丟回標題頁。
   const [screen, setScreen] = useState<Screen>(() => {
+    // 有打到一半的戰鬥(每一波開打前存的快照)就直接接回去。讀的時候已經
+    // 驗過版本與內容,壞掉或套不上現在地圖的快照會被丟掉,走下面的老路。
+    const resume = readBattleSnapshot(uid);
+    if (resume) {
+      return {
+        kind: "battle",
+        levelId: resume.levelId,
+        squadIds: resume.squadIds,
+        runId: 0,
+        resume,
+      };
+    }
     const levelId = readScreenSession(uid);
     return levelId ? { kind: "squad", levelId } : { kind: "title" };
   });
@@ -65,12 +97,19 @@ function SweetheartSession({
     status,
     isSignedIn,
     lastRecovery,
+    guestCredit,
+    dismissGuestCredit,
     recordResult,
   } = useCampaignSave();
   // 能放上塔位的角色來自扭蛋機的收藏，不是這個遊戲自己的解鎖表。
   const roster = useTowerRoster();
   const audio = useAudioSettings();
+  // 新手教學只在第一關、只教一次；「看過了」記在這台裝置。
+  const tutorial = useTutorialFlag(uid);
   const [lastCoinsEarned, setLastCoinsEarned] = useState(0);
+  // 這一場兩份獎勵的狀態，用**結算前**的進度算好存起來：結算後領獎紀錄就
+  // 寫進存檔了，再算只會全部變成「已領過」。
+  const [runReward, setRunReward] = useState<RunRewardSummary | null>(null);
   const [isSettling, setIsSettling] = useState(false);
   const [settlementError, setSettlementError] = useState<MessageKey | null>(null);
   const [deferredRecoveryRequestId, setDeferredRecoveryRequestId] = useState<
@@ -100,8 +139,10 @@ function SweetheartSession({
     settlementIdRef.current += 1;
     clearSettlementTimer();
     setDeferredRecoveryRequestId(null);
+    // 自己決定離開的戰鬥不留存檔點,下次進來不會被拉回去。
+    writeBattleSnapshot(uid, null);
     setScreen({ kind: "title" });
-  }, [clearSettlementTimer]);
+  }, [clearSettlementTimer, uid]);
 
   useEffect(() => {
     writeScreenSession(uid, screen.kind === "title" ? null : screen.levelId);
@@ -125,6 +166,9 @@ function SweetheartSession({
   const startBattle = useCallback(
     (levelId: string, squadIds: string[]) => {
       if (!isLevelUnlocked(levelId, save.levelStars)) return;
+      // 全員應援的隊伍一滴血都打不掉;選隊畫面已經擋了,這裡再守一次。
+      const validation = validateSquad(squadIds);
+      if (!validation.ok && validation.reason === "noAttacker") return;
       settlementIdRef.current += 1;
       settlementPendingRef.current = false;
       clearSettlementTimer();
@@ -132,9 +176,12 @@ function SweetheartSession({
       setSettlementError(null);
       setDeferredRecoveryRequestId(null);
       setLastCoinsEarned(0);
+      setRunReward(null);
       playSfx("place");
       // 記住這次的隊伍，下次進關直接帶入，不用每場重挑。
       writeSquadCache(uid, squadIds);
+      // 新的一場從頭開始;舊的存檔點(如果有)不再有效。
+      writeBattleSnapshot(uid, null);
       setScreen({ kind: "battle", levelId, squadIds, runId: 0 });
     },
     [uid, save.levelStars, clearSettlementTimer],
@@ -146,14 +193,17 @@ function SweetheartSession({
     settlementIdRef.current += 1;
     clearSettlementTimer();
     setLastCoinsEarned(0);
+    setRunReward(null);
     setSettlementError(null);
     setDeferredRecoveryRequestId(null);
+    // 重來是全新的一場:存檔點清掉,也不再帶著舊快照。
+    writeBattleSnapshot(uid, null);
     setScreen((current) =>
       current.kind === "battle"
-        ? { ...current, runId: current.runId + 1 }
+        ? { ...current, runId: current.runId + 1, resume: undefined }
         : current,
     );
-  }, [clearSettlementTimer]);
+  }, [clearSettlementTimer, uid]);
 
   const level =
     screen.kind === "battle" || screen.kind === "squad"
@@ -170,6 +220,11 @@ function SweetheartSession({
         syncStatus={status}
         isSignedIn={isSignedIn}
         audio={audio}
+        guestCoinsPending={isSignedIn ? 0 : pendingGuestCoins(save)}
+        guestCredit={guestCredit?.coins ?? 0}
+        onDismissGuestCredit={dismissGuestCredit}
+        tutorialDone={tutorial.done}
+        onReplayTutorial={tutorial.reset}
         onStart={openSquadSelect}
         onExit={onExit}
       />
@@ -179,7 +234,7 @@ function SweetheartSession({
   if (screen.kind === "squad") {
     return (
       <SquadSelect
-        levelName={level.nameZh}
+        levelName={<T k={levelNameKey(level.id)} />}
         availableCharacters={roster.available}
         // 上次的隊伍過一遍 sanitize：換帳號或收藏變動後，沒擁有的角色要拿掉。
         initialSquadIds={sanitizeSquad(readSquadCache(uid), roster.available)}
@@ -231,6 +286,11 @@ function SweetheartSession({
         coinsEarned={displayedCoinsEarned}
         isSettling={isSettling}
         settlementError={displayedSettlementError}
+        reward={runReward ?? undefined}
+        showTutorial={level.id === LEVELS[0].id && !tutorial.done}
+        onTutorialDone={tutorial.markDone}
+        resumeFrom={screen.resume ?? null}
+        onCheckpoint={(snapshot) => writeBattleSnapshot(uid, snapshot)}
         onExit={backToTitle}
         onRetry={retry}
         onFinished={(outcome) => {
@@ -242,6 +302,9 @@ function SweetheartSession({
           setSettlementError(null);
           setDeferredRecoveryRequestId(null);
           setLastCoinsEarned(0);
+          setRunReward(
+            describeRunReward({ progress: save, level, outcome, isSignedIn }),
+          );
 
           // 雲端寫入沒有上限，連線卡住時這個 promise 可能永遠不回來。時間到就
           // 放開畫面：recordResult 在送雲端之前已經把星數寫進本機，所以進度

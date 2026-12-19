@@ -1,5 +1,7 @@
 import { MAX_SQUAD_SIZE } from "./constants";
-import { ARCHETYPE_BY_ELEMENT } from "./data/elements";
+import { getCharacter } from "./data/characters";
+import { ARCHETYPE_BASE, ARCHETYPE_BY_ELEMENT } from "./data/elements";
+import type { MessageKey } from "../../../i18n/translate";
 import { defaultStorage, type SaveStorage } from "./storage";
 import { RARITIES, type TowerArchetype, type TowerCharacter } from "./types";
 
@@ -28,6 +30,40 @@ export function sanitizeSquad(
   }
 
   return squad;
+}
+
+/** 這隻角色自己打不打得了怪。應援只幫夥伴加速，傷害是 0。 */
+export function dealsDamage(character: TowerCharacter): boolean {
+  return ARCHETYPE_BASE[ARCHETYPE_BY_ELEMENT[character.elements[0]]].damage > 0;
+}
+
+export type SquadValidation =
+  | { ok: true }
+  | { ok: false; reason: "empty" }
+  | { ok: false; reason: "noAttacker"; messageKey: MessageKey };
+
+/**
+ * 這支隊伍能不能出發。
+ *
+ * 全員應援的隊伍放得上塔位卻一滴血都打不掉，進去只能看著蛋糕被偷光——
+ * 在選隊畫面就擋下來，並說明原因。空隊伍沒有訊息：「出發」鈕本來就是灰的。
+ */
+export function validateSquad(squadIds: readonly string[]): SquadValidation {
+  if (squadIds.length === 0) return { ok: false, reason: "empty" };
+
+  const hasAttacker = squadIds.some((id) => {
+    const character = getCharacter(id);
+    return character !== undefined && dealsDamage(character);
+  });
+  if (!hasAttacker) {
+    return {
+      ok: false,
+      reason: "noAttacker",
+      messageKey: "defenders.squad.needAttacker",
+    };
+  }
+
+  return { ok: true };
 }
 
 /**

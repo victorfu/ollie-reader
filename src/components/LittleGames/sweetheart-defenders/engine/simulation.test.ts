@@ -5,7 +5,7 @@ import {
   stepSimulation,
   type CompiledLevel,
 } from "./simulation";
-import { getPlaceCost } from "./economy";
+import { getPlaceCost, getPlacementCost } from "./economy";
 import { getCharacter, DEFAULT_ROSTER_IDS } from "../data/characters";
 import { LEVELS } from "../data/levels";
 import {
@@ -514,7 +514,7 @@ describe("full 10-wave run on 店門小徑", () => {
       if (placed < slotIds.length) {
         const characterId = build[placed % build.length];
         const pet = getCharacter(characterId)!;
-        if (state.frosting >= getPlaceCost(pet)) {
+        if (state.frosting >= getPlacementCost(state.towers, pet)) {
           commands.push({
             kind: "placeTower",
             slotId: slotIds[placed],

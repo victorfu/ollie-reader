@@ -5,6 +5,7 @@ import { Popup } from "./Popup";
 import type { TowerCharacter } from "../types";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
+import { CharacterName } from "./CharacterName";
 
 type Props = {
   availableCharacterIds: string[];
@@ -98,11 +99,11 @@ function DexCard({
         }`}
       />
       <span
-        className={`mt-0.5 text-center text-[10px] font-medium leading-tight ${
+        className={`mt-0.5 text-center text-[10px] font-medium leading-tight [overflow-wrap:anywhere] ${
           unlocked ? "text-slate-700" : "text-slate-400"
         }`}
       >
-        {unlocked ? character.nameZh : "？？？"}
+        {unlocked ? <CharacterName character={character} /> : "？？？"}
       </span>
     </button>
   );

@@ -1,12 +1,18 @@
 import { Heart } from "lucide-react";
 import { ARCHETYPE_BY_ELEMENT, ELEMENT_COLOR } from "../data/elements";
-import {
-  TEAM_ULTIMATE,
-  ULTIMATES,
-  ultimateStatusFor,
-} from "../data/ultimates";
+import { ultimateStatusFor } from "../data/ultimates";
 import type { TowerCharacter } from "../types";
 import { useLanguage } from "../../../../hooks/useLanguage";
+import { msg } from "../../../../i18n/translate";
+import { T } from "../../../common/T";
+import {
+  TEAM_ULTIMATE_DESC_KEY,
+  TEAM_ULTIMATE_NAME_KEY,
+  characterName,
+  ultimateDescKey,
+  ultimateNameKey,
+} from "./names";
+import { TUTORIAL_HIGHLIGHT } from "./tutorial";
 
 type Props = {
   /** 這一場帶進來的隊伍，照選隊順序 */
@@ -69,7 +75,9 @@ export function UltimateBar({
         hidden ? "invisible" : ""
       }`}
     >
-      <div className="pointer-events-none flex items-end gap-2 rounded-[18px] border border-black/5 bg-white/85 p-2 shadow-[0_8px_32px_rgba(150,110,130,0.22)] backdrop-blur-xl">
+      <div
+        className={`pointer-events-none flex items-end gap-2 rounded-[18px] border border-black/5 bg-white/85 p-2 shadow-[0_8px_32px_rgba(150,110,130,0.22)] backdrop-blur-xl ${TUTORIAL_HIGHLIGHT.ultimate}`}
+      >
         <TeamUltimateButton
           charge={teamCharge}
           anyOnField={placed.size > 0}
@@ -106,6 +114,7 @@ function TeamUltimateButton({
   // 大絕招是打怪的，場上沒怪時模擬層不會放；按鈕跟著暗掉。
   const ready = charged && hasEnemies;
   const { t } = useLanguage();
+  const name = msg(TEAM_ULTIMATE_NAME_KEY);
 
   return (
     <button
@@ -114,15 +123,18 @@ function TeamUltimateButton({
       disabled={!ready}
       aria-label={
         ready
-          ? t("defenders.ult.teamReady", { name: TEAM_ULTIMATE.nameZh })
+          ? t("defenders.ult.teamReady", { name })
           : charged
-            ? t("defenders.ult.teamNoTargets", { name: TEAM_ULTIMATE.nameZh })
+            ? t("defenders.ult.teamNoTargets", { name })
             : t("defenders.ult.teamCharging", {
-                name: TEAM_ULTIMATE.nameZh,
+                name,
                 percent: Math.round(charge * 100),
               })
       }
-      title={`${TEAM_ULTIMATE.nameZh}：${TEAM_ULTIMATE.descZh}`}
+      title={t("defenders.ult.tooltip", {
+        name,
+        desc: msg(TEAM_ULTIMATE_DESC_KEY),
+      })}
       className={`pointer-events-auto relative flex size-14 shrink-0 items-center justify-center rounded-full border-2 transition sm:size-16 ${
         ready
           ? "border-[#ff6f9f] bg-gradient-to-b from-[#ffd3e2] to-[#ff9ebd] shadow-[0_0_0_4px_rgba(255,111,159,0.35)] hover:-translate-y-1 active:scale-95 motion-safe:animate-pulse"
@@ -150,7 +162,7 @@ function TeamUltimateButton({
 
       {ready && (
         <span className="absolute -bottom-1 whitespace-nowrap rounded-full bg-[#ff6f9f] px-1.5 text-[10px] font-bold text-white shadow-sm">
-          {TEAM_ULTIMATE.nameZh}
+          <T k={TEAM_ULTIMATE_NAME_KEY} />
         </span>
       )}
     </button>
@@ -171,13 +183,15 @@ function UltimateButton({
   onCast: () => void;
 }) {
   const archetype = ARCHETYPE_BY_ELEMENT[character.elements[0]];
-  const ultimate = ULTIMATES[archetype];
   // 跟模擬層同一條判斷：按鈕亮著就一定放得出去，不會按了白白扣掉充能。
   const status = ultimateStatusFor({ archetype, onField, charge, hasEnemies });
   const ready = status === "ready";
   const color = ELEMENT_COLOR[character.elements[0]];
-  const { t } = useLanguage();
-  const names = { character: character.nameZh, name: ultimate.nameZh };
+  const { t, language } = useLanguage();
+  const names = {
+    character: characterName(character, language),
+    name: msg(ultimateNameKey(archetype)),
+  };
 
   return (
     <button
@@ -186,7 +200,7 @@ function UltimateButton({
       disabled={!ready}
       aria-label={
         status === "notOnField"
-          ? t("defenders.ult.notOnField", { character: character.nameZh })
+          ? t("defenders.ult.notOnField", { character: names.character })
           : status === "ready"
             ? t("defenders.ult.ready", names)
             : status === "noTargets"
@@ -196,7 +210,10 @@ function UltimateButton({
                   percent: Math.round(charge * 100),
                 })
       }
-      title={`${ultimate.nameZh}：${ultimate.descZh}`}
+      title={t("defenders.ult.tooltip", {
+        name: names.name,
+        desc: msg(ultimateDescKey(archetype)),
+      })}
       className={`pointer-events-auto relative flex size-14 shrink-0 items-center justify-center rounded-full border-2 transition sm:size-16 ${
         ready
           ? "border-[#ff6f9f] bg-white shadow-[0_0_0_4px_rgba(255,111,159,0.25)] hover:-translate-y-1 active:scale-95 motion-safe:animate-pulse"
@@ -223,7 +240,7 @@ function UltimateButton({
 
       {ready && (
         <span className="absolute -bottom-1 rounded-full bg-[#ff6f9f] px-1.5 text-[10px] font-bold text-white shadow-sm">
-          {ultimate.nameZh}
+          <T k={ultimateNameKey(archetype)} />
         </span>
       )}
     </button>

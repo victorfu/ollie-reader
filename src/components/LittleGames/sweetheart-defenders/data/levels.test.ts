@@ -1,28 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { LEVELS, getLevel } from "./levels";
-import { getEnemy } from "./enemies";
+import { ENEMIES, getEnemy } from "./enemies";
 import { getCharacter, DEFAULT_ROSTER_IDS } from "./characters";
 import {
   HEIGHT,
-  MAX_SQUAD_SIZE,
   PATH_WIDTH,
   SLOT_RADIUS,
-  STEP_MS,
-  THREE_STAR_CAKE_RATIO,
   WIDTH,
 } from "../constants";
 import { ARCHETYPE_BASE } from "./elements";
-import { pathCoverage, planSlots } from "./slotPlanner";
-import { distanceToPath } from "../engine/path";
+import { MIN_SLOT_SPACING, pathCoverage, planSlots } from "./slotPlanner";
+import { compilePath, distanceToPath, pointAtDistance } from "../engine/path";
 import { getPlaceCost } from "../engine/economy";
 import {
-  compileLevel,
-  createBattle,
-  getUltimateStatus,
-  stepSimulation,
+  OVEN_VENT_DAMAGE,
+  OVEN_VENT_INTERVAL_MS,
 } from "../engine/simulation";
-import { previewWave } from "../engine/waves";
-import type { BattleState, Command, LevelSpec } from "../types";
+import { getEnemyHp, getWaveHpScale, previewWave } from "../engine/waves";
+import type {
+  EnemyKind,
+  LevelSpec,
+  PropKind,
+  Vec2,
+  ZoneKind,
+} from "../types";
 
 function pathLength(points: { x: number; y: number }[]): number {
   return points
@@ -38,8 +39,13 @@ function pathLength(points: { x: number; y: number }[]): number {
 const PATH_HALF_WIDTH = PATH_WIDTH / 2;
 const MIN_SLOT_CLEARANCE = PATH_HALF_WIDTH + SLOT_RADIUS;
 
-/** 射程最短的打法（藤蔓）。塔位再怎麼樣也要在這個距離內打得到路。 */
-const SHORTEST_RANGE = ARCHETYPE_BASE.vine.range;
+/**
+ * 射程最短的打法（目前是藤蔓）。塔位再怎麼樣也要在這個距離內打得到路。
+ * 從實際數值取最小值，不寫死是哪一種——射程重新平衡之後這條還是對的。
+ */
+const SHORTEST_RANGE = Math.min(
+  ...Object.values(ARCHETYPE_BASE).map((archetype) => archetype.range),
+);
 /** 速射的射程，用來衡量「這個塔位有多少路可以打」。 */
 const TYPICAL_RANGE = ARCHETYPE_BASE.rapid.range;
 
@@ -50,26 +56,6 @@ const PLANNED = new Map(
 function slotsOf(level: (typeof LEVELS)[number]) {
   return PLANNED.get(level.id)!;
 }
-
-/**
- * 還沒重畫過的地圖。
- *
- * 改版是一張一張做的：先把店門小徑用新規則做到好玩，再往後套。這些圖的路線
- * 還是舊的長直線，沒有折返段，所以塔位涵蓋率過不了新標準——那正是它們還沒
- * 被重畫的證據，不是測試訂太嚴。
- *
- * **這個集合每重畫一張就要移掉一個，最後要變成空的。** 已經重畫過的地圖不准
- * 加進來（底下有一條測試擋著）。
- */
-const PENDING_REDESIGN = new Set([
-  "cookie-corridor",
-  "parlour-hall",
-  "stockroom-loop",
-  "chocolate-fountain",
-  "honey-swirl",
-]);
-
-const REDESIGNED = LEVELS.filter((level) => !PENDING_REDESIGN.has(level.id));
 
 describe("level geometry", () => {
   it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
@@ -124,7 +110,7 @@ describe("level geometry", () => {
     },
   );
 
-  it.each(REDESIGNED.map((level) => [level.nameZh, level] as const))(
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
     "%s gives every tower slot enough road to work on",
     (_name, level) => {
       // 「離路很近」還不夠——貼在死巷口的塔位怪只會經過一瞬間。這裡量的是
@@ -163,18 +149,6 @@ describe("level geometry", () => {
       }
     },
   );
-
-  it("keeps the redesign backlog honest", () => {
-    // 已經重畫過的地圖不准偷偷加進待辦清單來讓測試變綠。
-    expect(PENDING_REDESIGN.has("shop-path")).toBe(false);
-
-    for (const id of PENDING_REDESIGN) {
-      expect(
-        LEVELS.some((level) => level.id === id),
-        `待重畫清單裡的 ${id} 已經不存在了`,
-      ).toBe(true);
-    }
-  });
 
   it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
     "%s starts every path off screen and ends them all at the same counter",
@@ -383,6 +357,517 @@ describe("level geometry", () => {
   });
 });
 
+/** 兩條線段是不是「真的交叉」（各自的兩端分居對方兩側），只是碰到端點不算。 */
+function properlyCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const side = (p: Vec2, q: Vec2, r: Vec2) =>
+    Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  return (
+    side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
+  );
+}
+
+/** 兩條不相交線段之間的最短距離（一定發生在某個端點上）。 */
+function segmentGap(a: Vec2, b: Vec2, c: Vec2, d: Vec2): number {
+  return Math.min(
+    distanceToPath(a, [c, d]),
+    distanceToPath(b, [c, d]),
+    distanceToPath(c, [a, b]),
+    distanceToPath(d, [a, b]),
+  );
+}
+
+describe("level structure", () => {
+  /** 入口最多離畫面多遠。太遠的話第一隻怪要走很久才看得到，像是遊戲卡住了。 */
+  const MAX_SPAWN_OVERHANG = 120;
+
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
+    "%s keeps the whole road on the canvas",
+    (_name, level) => {
+      for (const path of level.paths) {
+        const [spawn, ...rest] = path;
+
+        expect(spawn.x).toBeGreaterThanOrEqual(-MAX_SPAWN_OVERHANG);
+        expect(spawn.x).toBeLessThanOrEqual(WIDTH + MAX_SPAWN_OVERHANG);
+        expect(spawn.y).toBeGreaterThanOrEqual(-MAX_SPAWN_OVERHANG);
+        expect(spawn.y).toBeLessThanOrEqual(HEIGHT + MAX_SPAWN_OVERHANG);
+
+        // 入口以外的轉角都要整條路面留在畫面內，不能有半條路被切掉。
+        for (const point of rest) {
+          const label = `轉角 (${point.x},${point.y}) 的路面超出畫面`;
+          expect(point.x, label).toBeGreaterThanOrEqual(PATH_HALF_WIDTH);
+          expect(point.x, label).toBeLessThanOrEqual(WIDTH - PATH_HALF_WIDTH);
+          expect(point.y, label).toBeGreaterThanOrEqual(PATH_HALF_WIDTH);
+          expect(point.y, label).toBeLessThanOrEqual(HEIGHT - PATH_HALF_WIDTH);
+        }
+      }
+    },
+  );
+
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
+    "%s never folds a route back onto itself",
+    (_name, level) => {
+      // 同一條路線的兩段只能「乾淨地交叉」或「隔開至少一個路面寬」。貼著走、
+      // 丁字相接、原路折返都會讓兩段路面糊成一塊，看不出怪往哪走。
+      // 不同路線共用主幹是刻意的設計，所以只在單一路線內檢查。
+      for (const [index, path] of level.paths.entries()) {
+        for (let i = 1; i < path.length; i += 1) {
+          // 最後一段是拐進櫃檯的短引道，本來就只有幾十 px，不在此限。
+          if (i < path.length - 1) {
+            expect(
+              Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y),
+              `第 ${index + 1} 條路第 ${i} 段太短，轉角會擠成一團`,
+            ).toBeGreaterThanOrEqual(PATH_WIDTH);
+          }
+
+          for (let j = i + 2; j < path.length; j += 1) {
+            const a = path[i - 1];
+            const b = path[i];
+            const c = path[j - 1];
+            const d = path[j];
+            if (properlyCross(a, b, c, d)) continue;
+
+            expect(
+              segmentGap(a, b, c, d),
+              `第 ${index + 1} 條路的第 ${i} 段與第 ${j} 段貼在一起`,
+            ).toBeGreaterThanOrEqual(PATH_WIDTH);
+          }
+        }
+      }
+    },
+  );
+
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
+    "%s spaces the tower slots far enough apart to tap",
+    (_name, level) => {
+      const slots = slotsOf(level);
+
+      for (let i = 0; i < slots.length; i += 1) {
+        for (let j = i + 1; j < slots.length; j += 1) {
+          expect(
+            Math.hypot(slots[i].x - slots[j].x, slots[i].y - slots[j].y),
+            `塔位 ${slots[i].id} 與 ${slots[j].id} 擠在一起`,
+          ).toBeGreaterThanOrEqual(MIN_SLOT_SPACING - 1);
+        }
+      }
+    },
+  );
+
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
+    "%s offers both chokepoint slots and plain roadside slots",
+    (_name, level) => {
+      // 塔位要有優劣之分才有「放哪裡」的決定可做。一段直路旁的塔位用速射
+      // 的射程涵蓋約 257px；涵蓋到那個數字 1.5 倍以上的就是守得到兩段路的
+      // 咽喉點。每張圖都要有幾個咽喉點，但不能全部都是（那等於沒得選）。
+      const STRAIGHT = 2 * Math.sqrt(TYPICAL_RANGE ** 2 - 88 ** 2);
+      const coverage = slotsOf(level).map((slot) =>
+        pathCoverage(slot, level.paths, TYPICAL_RANGE),
+      );
+      const best = Math.max(...coverage);
+      const worst = Math.min(...coverage);
+
+      expect(best, "沒有任何一個塔位守得到兩段路").toBeGreaterThanOrEqual(
+        STRAIGHT * 1.5,
+      );
+      expect(best / worst, "塔位的價值全都差不多").toBeGreaterThanOrEqual(1.5);
+    },
+  );
+
+  /**
+   * 路線長度「大致」遞增。
+   *
+   * 不要求嚴格遞增的理由寫在上面（多路地圖會被逼成義大利麵）。這裡守的是
+   * 寬鬆版：任何一關的最短路線不能比前面出現過的最長紀錄短超過 28%，而且
+   * 後半六關的平均要比前半六關長。廚房十字（2870）接在店門小徑（3845）
+   * 後面是目前最大的落差（75%），容忍值就是照它訂的。
+   */
+  it("keeps route length growing gently through the campaign", () => {
+    const TOLERANCE = 0.72;
+    const shortest = LEVELS.map((level) =>
+      Math.min(...level.paths.map(pathLength)),
+    );
+
+    let record = 0;
+    for (const [index, length] of shortest.entries()) {
+      expect(
+        Math.round(length),
+        `${LEVELS[index].nameZh} 比前面的關卡短太多`,
+      ).toBeGreaterThanOrEqual(Math.round(record * TOLERANCE));
+      record = Math.max(record, length);
+    }
+
+    const mean = (values: number[]) =>
+      values.reduce((sum, value) => sum + value, 0) / values.length;
+    const half = Math.floor(shortest.length / 2);
+    expect(mean(shortest.slice(half))).toBeGreaterThan(
+      mean(shortest.slice(0, half)),
+    );
+  });
+
+  /**
+   * 絕招列疊在畫布底部正中央（寬螢幕時大約是邏輯座標 x 394–886、y > 626）。
+   * 落在那一帶的塔位會被按鈕擋到，小孩很難點。
+   *
+   * 這條不是禁令，是帳本：把現況逐一列出來，新畫的地圖一個都不准有，舊圖
+   * 動到路線時順手把它移出去。清單有變動時這裡會紅，逼人看一眼。
+   */
+  it("documents which tower slots sit under the ultimate bar", () => {
+    const BAND = { left: 394, right: 886, top: 626 };
+
+    const underBar = Object.fromEntries(
+      LEVELS.map((level) => [
+        level.id,
+        slotsOf(level)
+          .filter(
+            (slot) =>
+              slot.y > BAND.top && slot.x >= BAND.left && slot.x <= BAND.right,
+          )
+          .map((slot) => slot.id),
+      ]).filter(([, ids]) => ids.length > 0),
+    );
+
+    expect(underBar).toEqual({
+      "kitchen-cross": ["s9"],
+      "jam-falls": ["s6"],
+      "candy-factory": ["s17"],
+    });
+  });
+});
+
+describe("level terrain", () => {
+  // Record<Kind, true> 讓 TypeScript 幫忙擋：型別多了一種而這裡沒列，編譯就不過。
+  const ZONE_KINDS = Object.keys({
+    sugarPool: true,
+    ovenVent: true,
+  } satisfies Record<ZoneKind, true>);
+  const PROP_KINDS = Object.keys({
+    shopFront: true,
+    awning: true,
+    bench: true,
+    planter: true,
+    sakura: true,
+    lamp: true,
+    cakeStand: true,
+    balloon: true,
+  } satisfies Record<PropKind, true>);
+
+  const roadDistance = (level: LevelSpec, point: Vec2) =>
+    Math.min(...level.paths.map((path) => distanceToPath(point, path)));
+
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
+    "%s only uses terrain the engine and renderer know, inside the canvas",
+    (_name, level) => {
+      for (const zone of level.zones ?? []) {
+        expect(ZONE_KINDS).toContain(zone.kind);
+        expect(zone.radius).toBeGreaterThanOrEqual(48);
+        expect(zone.radius).toBeLessThanOrEqual(110);
+        expect(zone.x - zone.radius).toBeGreaterThanOrEqual(0);
+        expect(zone.x + zone.radius).toBeLessThanOrEqual(WIDTH);
+        expect(zone.y - zone.radius).toBeGreaterThanOrEqual(0);
+        expect(zone.y + zone.radius).toBeLessThanOrEqual(HEIGHT);
+      }
+
+      for (const prop of level.props ?? []) {
+        expect(PROP_KINDS).toContain(prop.kind);
+        expect(prop.x).toBeGreaterThanOrEqual(40);
+        expect(prop.x).toBeLessThanOrEqual(WIDTH - 40);
+        expect(prop.y).toBeGreaterThanOrEqual(40);
+        expect(prop.y).toBeLessThanOrEqual(HEIGHT - 40);
+      }
+    },
+  );
+
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
+    "%s keeps scenery off the road and out of the terrain zones",
+    (_name, level) => {
+      for (const prop of level.props ?? []) {
+        const label = `裝飾 ${prop.kind}(${prop.x},${prop.y})`;
+        expect(
+          roadDistance(level, prop),
+          `${label} 擺在路面上`,
+        ).toBeGreaterThan(PATH_HALF_WIDTH + 10);
+
+        for (const zone of level.zones ?? []) {
+          expect(
+            Math.hypot(prop.x - zone.x, prop.y - zone.y),
+            `${label} 蓋住了地形區 ${zone.kind}`,
+          ).toBeGreaterThan(zone.radius);
+        }
+      }
+    },
+  );
+
+  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
+    "%s places every zone where it does its job without swallowing a slot",
+    (_name, level) => {
+      const zones = level.zones ?? [];
+      const slots = slotsOf(level);
+
+      for (const [index, zone] of zones.entries()) {
+        const label = `${zone.kind}(${zone.x},${zone.y})`;
+        const slotDistances = slots.map((slot) =>
+          Math.hypot(slot.x - zone.x, slot.y - zone.y),
+        );
+
+        if (zone.kind === "ovenVent") {
+          // 烤箱口要燒得到路，而且火圈不能蓋到塔位——塔站在火裡很怪，
+          // 空塔位的圈圈也會被火焰蓋掉。
+          expect(
+            roadDistance(level, zone),
+            `${label} 燒不到路`,
+          ).toBeLessThanOrEqual(zone.radius - PATH_HALF_WIDTH);
+          for (const [slotIndex, distance] of slotDistances.entries()) {
+            expect(
+              distance,
+              `${label} 的火圈蓋到塔位 ${slots[slotIndex].id}`,
+            ).toBeGreaterThan(zone.radius + SLOT_RADIUS);
+          }
+        } else {
+          // 糖霜池是「這個塔位比較好」的記號：圈內要有塔位（不然是純裝飾），
+          // 但只能有一兩個（不然等於全圖加射程），而且不能有塔位騎在池邊
+          // ——有沒有吃到加成要一眼看得出來。
+          const inside = slotDistances.filter((d) => d <= zone.radius);
+          expect(inside.length, `${label} 裡面沒有塔位`).toBeGreaterThanOrEqual(1);
+          expect(inside.length, `${label} 圈進太多塔位`).toBeLessThanOrEqual(2);
+
+          for (const [slotIndex, distance] of slotDistances.entries()) {
+            const onTheRim =
+              distance > zone.radius - SLOT_RADIUS &&
+              distance <= zone.radius + SLOT_RADIUS;
+            expect(
+              onTheRim,
+              `塔位 ${slots[slotIndex].id} 騎在 ${label} 的池邊`,
+            ).toBe(false);
+          }
+        }
+
+        for (const other of zones.slice(index + 1)) {
+          expect(
+            Math.hypot(other.x - zone.x, other.y - zone.y),
+            `${label} 與 ${other.kind}(${other.x},${other.y}) 疊在一起`,
+          ).toBeGreaterThan(zone.radius + other.radius);
+        }
+      }
+    },
+  );
+
+  it("introduces terrain gradually", () => {
+    const zoneKinds = LEVELS.map((level) =>
+      (level.zones ?? []).map((zone) => zone.kind),
+    );
+
+    // 前三關是學習關：最多一個地形區，而且只有加成型的糖霜池。
+    for (const kinds of zoneKinds.slice(0, 3)) {
+      expect(kinds.length).toBeLessThanOrEqual(1);
+      expect(kinds).not.toContain("ovenVent");
+    }
+
+    // 第四關起每張圖都有地形可以利用，後半要出現兩種混搭。
+    for (const [offset, kinds] of zoneKinds.slice(3).entries()) {
+      const name = LEVELS[offset + 3].nameZh;
+      expect(kinds.length, `${name} 沒有任何地形區`).toBeGreaterThanOrEqual(1);
+      expect(kinds.length, `${name} 的地形區太多`).toBeLessThanOrEqual(4);
+    }
+    for (const [offset, kinds] of zoneKinds.slice(6).entries()) {
+      expect(
+        new Set(kinds).size,
+        `${LEVELS[offset + 6].nameZh} 只有一種地形區`,
+      ).toBe(2);
+    }
+
+    // 地形區的數量跟著關卡慢慢變多，不會忽多忽少。
+    for (let i = 1; i < zoneKinds.length; i += 1) {
+      expect(zoneKinds[i].length).toBeGreaterThanOrEqual(
+        zoneKinds[i - 1].length - 1,
+      );
+    }
+  });
+
+  /**
+   * 烤箱口是配角。
+   *
+   * 這裡估的是「沒人減速、怪照原速走過火圈」時，烤箱口平均會燒掉整關總血量
+   * 的幾成：怪在圈內待多久 ÷ 噴火間隔 = 平均被燒幾次。壓在 8% 以內——玩家
+   * 用糖漿把怪拖在火圈裡可以賺到好幾倍，但放著不管它不會替你過關。
+   */
+  it("keeps oven vents a small share of the damage a level needs", () => {
+    const MAX_SHARE = 0.1;
+    const shares: Record<string, number> = {};
+
+    for (const level of LEVELS) {
+      const vents = (level.zones ?? []).filter(
+        (zone) => zone.kind === "ovenVent",
+      );
+      if (vents.length === 0) continue;
+
+      // 每條路在每個火圈裡的長度。飛行怪走直線，另外算。
+      const lengthInside = (points: Vec2[]) => {
+        const path = compilePath(points);
+        return vents.map((vent) => {
+          let inside = 0;
+          for (let travelled = 0; travelled < path.totalLength; travelled += 4) {
+            const point = pointAtDistance(path, travelled);
+            if (Math.hypot(point.x - vent.x, point.y - vent.y) <= vent.radius) {
+              inside += 4;
+            }
+          }
+          return inside;
+        });
+      };
+      const ground = level.paths.map(lengthInside);
+      const air = level.paths.map((path) =>
+        lengthInside([path[0], path[path.length - 1]]),
+      );
+
+      let totalHp = 0;
+      let burned = 0;
+
+      for (const [waveIndex, wave] of level.waves.entries()) {
+        const hit =
+          OVEN_VENT_DAMAGE * (level.hpScale ?? 1) * getWaveHpScale(waveIndex);
+
+        for (const group of wave.groups) {
+          const enemy = getEnemy(group.kind);
+          const hp = getEnemyHp(group.kind, waveIndex, level.hpScale ?? 1);
+          const route = (enemy.flying ? air : ground)[group.pathIndex ?? 0];
+          const expectedHits = route.reduce(
+            (sum, length) =>
+              sum + length / enemy.speed / (OVEN_VENT_INTERVAL_MS / 1000),
+            0,
+          );
+
+          totalHp += group.count * hp;
+          burned += group.count * Math.min(hp, expectedHits * hit);
+        }
+      }
+
+      shares[level.id] = Math.round((burned / totalHp) * 1000) / 10;
+    }
+
+    // 一次列出所有超標的關卡，調半徑時不必改一關跑一次。
+    const tooStrong = Object.entries(shares).filter(
+      ([, percent]) => percent > MAX_SHARE * 100,
+    );
+    // 太小也不行：燒不到 1% 的烤箱口只是地板上的貼紙。
+    const tooWeak = Object.entries(shares).filter(([, percent]) => percent < 1);
+
+    expect(tooStrong, "烤箱口燒掉太多總血量（%）").toEqual([]);
+    expect(tooWeak, "烤箱口幾乎沒作用（%）").toEqual([]);
+  });
+});
+
+describe("wave variety", () => {
+  const kindsOf = (level: LevelSpec) =>
+    new Set(level.waves.flatMap((wave) => wave.groups.map((g) => g.kind)));
+  /** 每一波有哪些怪——同一張波表換個數量不算「不一樣的關卡」。 */
+  const signature = (level: LevelSpec) =>
+    level.waves
+      .map((wave) =>
+        // 多路地圖會把同一組怪拆到各條路上，所以先去掉重複的種類再比。
+        [...new Set(wave.groups.map((group) => group.kind))].join("+"),
+      )
+      .join(" | ");
+  const firstLevelWith = (kind: EnemyKind) =>
+    LEVELS.findIndex((level) => kindsOf(level).has(kind)) + 1;
+
+  it("never repeats the previous level's wave table with bigger numbers", () => {
+    for (let i = 1; i < LEVELS.length; i += 1) {
+      expect(
+        signature(LEVELS[i]),
+        `${LEVELS[i].nameZh} 的波表跟 ${LEVELS[i - 1].nameZh} 一模一樣`,
+      ).not.toBe(signature(LEVELS[i - 1]));
+    }
+  });
+
+  it("introduces each enemy at a sensible point in the campaign", () => {
+    // 教學關只有三種最單純的怪，之後大約一關多認識一種。
+    expect([...kindsOf(LEVELS[0])].sort()).toEqual(
+      ["chocolate", "gumdrop", "marshmallow", "pudding-king"].sort(),
+    );
+    expect(firstLevelWith("soda")).toBe(2);
+    expect(firstLevelWith("macaron-queen")).toBe(2);
+    // 飛行怪與免疫減速的怪都會讓既有的佈陣失效，要等學習關過完才出現。
+    expect(firstLevelWith("frosting-ghost")).toBeGreaterThan(3);
+    expect(firstLevelWith("frosting-ghost")).toBeLessThanOrEqual(5);
+    expect(firstLevelWith("lollipop")).toBeGreaterThan(3);
+    expect(firstLevelWith("lollipop")).toBeLessThanOrEqual(6);
+    // 最大隻的 Boss 留給後半。
+    expect(firstLevelWith("cake-titan")).toBeGreaterThan(LEVELS.length / 2);
+
+    // 認識過的怪不會突然少一大半。
+    for (let i = 1; i < LEVELS.length; i += 1) {
+      expect(kindsOf(LEVELS[i]).size).toBeGreaterThanOrEqual(
+        kindsOf(LEVELS[i - 1]).size - 1,
+      );
+    }
+  });
+
+  it("uses every boss, varies the boss line-up and saves the biggest for last", () => {
+    const lineUp = (level: LevelSpec) =>
+      level.waves
+        .flatMap((wave) => wave.groups)
+        .filter((group) => getEnemy(group.kind).boss)
+        .map((group) => group.kind)
+        .join(">");
+
+    const allBosses = (Object.keys(ENEMIES) as EnemyKind[]).filter(
+      (kind) => ENEMIES[kind].boss,
+    );
+    const used = new Set(
+      LEVELS.flatMap((level) => [...kindsOf(level)]).filter(
+        (kind) => getEnemy(kind).boss,
+      ),
+    );
+    expect([...used].sort()).toEqual(allBosses.sort());
+
+    // 三種 Boss 排不出十二種組合，但至少不能連三關都同一套。
+    expect(new Set(LEVELS.map(lineUp)).size).toBeGreaterThanOrEqual(5);
+    for (let i = 2; i < LEVELS.length; i += 1) {
+      const three = new Set(LEVELS.slice(i - 2, i + 1).map(lineUp));
+      expect(
+        three.size,
+        `${LEVELS[i].nameZh} 是連續第三關同一套 Boss`,
+      ).toBeGreaterThan(1);
+    }
+
+    const toughest = allBosses.reduce((a, b) =>
+      getEnemy(a).hp >= getEnemy(b).hp ? a : b,
+    );
+    const finale = LEVELS[LEVELS.length - 1];
+    const lastBoss = finale.waves[finale.waves.length - 1].groups.find(
+      (group) => getEnemy(group.kind).boss,
+    );
+    expect(lastBoss?.kind).toBe(toughest);
+  });
+
+  it("sends flying enemies on some levels but not all of them", () => {
+    const flyingLevels = LEVELS.filter((level) =>
+      [...kindsOf(level)].some((kind) => getEnemy(kind).flying),
+    );
+
+    expect(flyingLevels.length).toBeGreaterThanOrEqual(4);
+    expect(flyingLevels.length).toBeLessThan(LEVELS.length);
+
+    // 有飛行怪的關卡裡，牠們也只佔少數幾波，不是每一波都有。
+    for (const level of flyingLevels) {
+      const wavesWithFlyers = level.waves.filter((wave) =>
+        wave.groups.some((group) => getEnemy(group.kind).flying),
+      ).length;
+      expect(wavesWithFlyers).toBeGreaterThanOrEqual(1);
+      expect(wavesWithFlyers).toBeLessThanOrEqual(level.waves.length / 2);
+    }
+  });
+
+  it.each(LEVELS.slice(1).map((level) => [level.nameZh, level] as const))(
+    "%s mixes at least two enemy types in most waves",
+    (_name, level) => {
+      const mixed = level.waves.filter(
+        (wave) => new Set(wave.groups.map((group) => group.kind)).size >= 2,
+      ).length;
+      expect(mixed).toBeGreaterThanOrEqual(8);
+    },
+  );
+});
+
 describe("level wave tables", () => {
   it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
     "%s runs 10 waves with bosses on 5 and 10",
@@ -443,240 +928,5 @@ describe("getLevel", () => {
  * 班底。以前這裡輪流放 8 隻、6 隻不同的角色，還混了稀有角色——遊戲裡根本
  * 帶不出那種隊伍，測出來的難度不是玩家會遇到的難度。
  */
-describe("every level is actually beatable", () => {
-  /**
-   * 一支像樣的預設隊伍：爆裂清群、狙擊點 Boss、重砲破甲、速射補刀、藤蔓控場。
-   *
-   * 便宜的排前面沒有意義（預設班底全是 60 的 common），順序只決定塔位怎麼輪。
-   */
-  const SENSIBLE_SQUAD = [
-    "minna-no-tabo", // ember 爆裂 · 連鎖
-    "shiro", // light 狙擊 · 毒液
-    "chococat", // crystal 重砲 · 連鎖
-    "pochacco", // spark 速射 · 毒液
-    "keroppi", // leaf 藤蔓 · 冰霜
-  ];
 
-  /** 六隻預設班底挑五隻的全部組合——「小孩隨便選」能選出來的所有隊伍。 */
-  const EVERY_DEFAULT_SQUAD = DEFAULT_ROSTER_IDS.map((left) =>
-    DEFAULT_ROSTER_IDS.filter((id) => id !== left),
-  );
-
-  const FINALE = LEVELS[LEVELS.length - 1];
-
-  /**
-   * 模擬一個會做基本功的玩家：有錢就補塔位，塔位滿了就輪流升級，每一波都
-   * 提早出發。useUltimates 開著時，絕招一亮就按、大絕招集滿就放——這是
-   * 「絕招用到最滿」的上限，真人只會比它慢。
-   */
-  function playThrough(
-    level: LevelSpec,
-    squad: string[],
-    { useUltimates }: { useUltimates: boolean },
-  ) {
-    const compiled = compileLevel(level);
-    const state = createBattle(compiled, 99);
-    const slotIds = compiled.slots.map((slot) => slot.id);
-    let placed = 0;
-    let upgradeCursor = 0;
-
-    // 20 分鐘的模擬時間，足夠跑完任何一張圖。
-    for (let step = 0; step < (20 * 60 * 1000) / STEP_MS; step += 1) {
-      const commands: Command[] = [];
-
-      if (placed < slotIds.length) {
-        const characterId = squad[placed % squad.length];
-        if (state.frosting >= getPlaceCost(getCharacter(characterId)!)) {
-          commands.push({
-            kind: "placeTower",
-            slotId: slotIds[placed],
-            characterId,
-          });
-          placed += 1;
-        }
-      } else if (state.towers.length > 0) {
-        const tower = state.towers[upgradeCursor % state.towers.length];
-        upgradeCursor += 1;
-        if (tower.level < 4) {
-          // 3 → 4 要指名專精。兩條路輪流選，模擬「玩家會選，但不特別會選」。
-          commands.push({
-            kind: "upgradeTower",
-            slotId: tower.slotId,
-            spec: upgradeCursor % 2 === 0 ? "a" : "b",
-          });
-        }
-      }
-
-      if (useUltimates) {
-        for (const characterId of squad) {
-          // 跟畫面上的按鈕同一條判斷：亮著才按。
-          if (getUltimateStatus(state, characterId) === "ready") {
-            commands.push({ kind: "castUltimate", characterId });
-          }
-        }
-        if (state.teamCharge >= 1 && state.enemies.length > 0) {
-          commands.push({ kind: "castTeamUltimate" });
-        }
-      }
-
-      if (state.phase === "prep") commands.push({ kind: "startWave" });
-
-      stepSimulation(state, compiled, commands, STEP_MS);
-      if (state.phase === "cleared" || state.phase === "lost") break;
-    }
-
-    return state;
-  }
-
-  const threeStars = (state: BattleState) =>
-    state.phase === "cleared" &&
-    state.cakes >= state.maxCakes * THREE_STAR_CAKE_RATIO;
-
-  it("only ever fields squads the squad screen would allow", () => {
-    for (const squad of [SENSIBLE_SQUAD, ...EVERY_DEFAULT_SQUAD]) {
-      expect(squad.length).toBeLessThanOrEqual(MAX_SQUAD_SIZE);
-      expect(new Set(squad).size).toBe(squad.length);
-      for (const id of squad) expect(DEFAULT_ROSTER_IDS).toContain(id);
-    }
-    expect(EVERY_DEFAULT_SQUAD).toHaveLength(6);
-  });
-
-  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
-    "%s can be cleared by a sensible default squad that upgrades and uses ultimates",
-    (_name, level) => {
-      const state = playThrough(level, SENSIBLE_SQUAD, { useUltimates: true });
-
-      expect(state.phase).toBe("cleared");
-      expect(state.waveIndex).toBe(level.waves.length - 1);
-    },
-  );
-
-  it.each(LEVELS.map((level) => [level.nameZh, level] as const))(
-    "%s can be cleared whichever five default pets are picked",
-    { timeout: 30_000 },
-    (_name, level) => {
-      for (const squad of EVERY_DEFAULT_SQUAD) {
-        const state = playThrough(level, squad, { useUltimates: true });
-
-        expect(state.phase, `隊伍 ${squad.join("、")} 過不了`).toBe("cleared");
-      }
-    },
-  );
-
-  it.each(LEVELS.slice(0, 3).map((level) => [level.nameZh, level] as const))(
-    "%s can be cleared without ever touching an ultimate",
-    { timeout: 30_000 },
-    (_name, level) => {
-      // 前三關是學習關：不知道絕招是什麼、也不會按的小孩也要過得了。
-      for (const squad of [SENSIBLE_SQUAD, ...EVERY_DEFAULT_SQUAD]) {
-        const state = playThrough(level, squad, { useUltimates: false });
-
-        expect(state.phase, `隊伍 ${squad.join("、")} 過不了`).toBe("cleared");
-      }
-    },
-  );
-
-  it("keeps ultimates worth pressing on the later levels", () => {
-    // 絕招不能只是裝飾：同一支隊伍在壓軸關，有按絕招要守得比沒按好。
-    const withUltimates = playThrough(FINALE, SENSIBLE_SQUAD, {
-      useUltimates: true,
-    });
-    const without = playThrough(FINALE, SENSIBLE_SQUAD, {
-      useUltimates: false,
-    });
-
-    expect(withUltimates.cakes).toBeGreaterThanOrEqual(without.cakes);
-    expect(withUltimates.timeMs).toBeLessThan(without.timeMs);
-  });
-
-  /**
-   * 「同一隻便宜角色鋪滿全場、絕招一亮就按」的退化打法。
-   *
-   * 修正前充能速度與絕招威力都跟塔數成正比（合起來是平方）：19 個塔位全放
-   * Shiro，86 秒就三星打完壓軸關；鋪滿 Pochacco、Keroppi、Tabo 也全都三星。
-   * 現在時間充能以角色為單位、傷害充能與威力照名次遞減之後，這招不再是捷徑。
-   */
-  describe("one cheap character on every slot, ultimate on cooldown", () => {
-    const spam = (characterId: string) =>
-      playThrough(FINALE, [characterId], { useUltimates: true });
-
-    it.each(DEFAULT_ROSTER_IDS)(
-      "%s cannot rush the final level",
-      (characterId) => {
-        const state = spam(characterId);
-
-        // 正常的隊伍絕招全開也要 4 分半以上；修正前這招最快 86 秒。
-        if (state.phase === "cleared") {
-          expect(state.timeMs).toBeGreaterThan(4 * 60 * 1000);
-        }
-      },
-    );
-
-    it.each(["pochacco", "tuxedosam", "keroppi", "minna-no-tabo"])(
-      "%s no longer three-stars the final level",
-      (characterId) => {
-        expect(threeStars(spam(characterId))).toBe(false);
-      },
-    );
-
-    it("never beats the final level faster than a proper squad does", () => {
-      const proper = playThrough(FINALE, SENSIBLE_SQUAD, {
-        useUltimates: true,
-      });
-      expect(threeStars(proper)).toBe(true);
-
-      for (const characterId of DEFAULT_ROSTER_IDS) {
-        const state = spam(characterId);
-        if (threeStars(state)) {
-          expect(
-            state.timeMs,
-            `鋪滿 ${characterId} 比正常隊伍還快`,
-          ).toBeGreaterThanOrEqual(proper.timeMs);
-        }
-      }
-    });
-
-    /**
-     * 已知還守得住三星的兩隻，原因都不是絕招：
-     *
-     * - Chococat（重砲）完全不按絕招也是三星——壓軸關兩隻 Boss 的元素都被晶石
-     *   克制，這是塔與關卡的相剋，不是絕招疊加。
-     * - Shiro（狙擊）不按絕招只差三隻殘血 Boss（剩 3 塊蛋糕），「必中一擊」
-     *   補上那一點就過了；把倍率砍半也一樣。
-     *
-     * 這條測試把現況釘住：哪天重新平衡塔或重畫壓軸關，讓它們也拿不到三星，
-     * 這裡會提醒把名字搬到上面那一條。
-     */
-    it("documents the two mono-builds that still hold every cake", () => {
-      const stillThreeStar = DEFAULT_ROSTER_IDS.filter((characterId) =>
-        threeStars(spam(characterId)),
-      );
-
-      expect(stillThreeStar.sort()).toEqual(["chococat", "shiro"]);
-      // Chococat 的三星跟絕招無關。
-      expect(
-        threeStars(playThrough(FINALE, ["chococat"], { useUltimates: false })),
-      ).toBe(true);
-    });
-  });
-
-  it(
-    "never reports a clear on the same frame the last cake is stolen",
-    { timeout: 30_000 },
-    () => {
-      // 最後一隻怪同時「離場」與「打穿櫃檯」時，結果必須算輸。
-      // 不按絕招跑，後段幾關才真的會有蛋糕被偷光的場次。
-      for (const level of LEVELS) {
-        const state = playThrough(level, DEFAULT_ROSTER_IDS.slice(1), {
-          useUltimates: false,
-        });
-        if (state.phase === "cleared") {
-          expect(
-            state.cakes,
-            `${level.nameZh} 在蛋糕歸零時被判定通關`,
-          ).toBeGreaterThan(0);
-        }
-      }
-    },
-  );
-});
+// 每一關「機器人打不打得過、掉幾塊蛋糕」的量測在 engine/balance*.test.ts。

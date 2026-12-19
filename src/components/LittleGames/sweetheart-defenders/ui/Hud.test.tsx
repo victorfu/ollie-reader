@@ -124,4 +124,14 @@ describe("the hud keeps a stable footprint across phases", () => {
 
     expect(wave).toBe(prep);
   });
+
+  it("puts the frosting amount in the chip's accessible name", () => {
+    const dom = renderHud("prep");
+    const chip = [...dom.querySelectorAll("[aria-label]")].find((el) =>
+      (el.getAttribute("aria-label") ?? "").includes("糖霜"),
+    );
+
+    // 只唸「糖霜」沒有用——要蓋塔的人需要知道有多少。
+    expect(chip?.getAttribute("aria-label")).toBe("糖霜 289");
+  });
 });

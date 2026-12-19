@@ -1,6 +1,6 @@
 /**
  * 圖片快取。第一次要用某張圖時開始載入，載完之前先回傳 null，
- * renderer 會改畫佔位圖形——所以畫面永遠不會因為圖還沒到就卡住。
+ * renderer 會先畫一個底色圓牌——所以畫面永遠不會因為圖還沒到就卡住。
  */
 const cache = new Map<string, HTMLImageElement>();
 const ready = new Set<string>();

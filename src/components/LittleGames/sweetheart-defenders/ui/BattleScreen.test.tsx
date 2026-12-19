@@ -13,6 +13,7 @@ vi.mock("../audio", () => ({
   playMusic: vi.fn(),
   playSfx: vi.fn(),
   stopMusic: vi.fn(),
+  shotSfxFor: vi.fn(() => null),
 }));
 
 vi.mock("../render/celebrate", () => ({
@@ -20,7 +21,6 @@ vi.mock("../render/celebrate", () => ({
 }));
 
 vi.mock("../render/renderer", () => ({
-  drawSpawnHint: vi.fn(),
   renderBattle: vi.fn(),
 }));
 

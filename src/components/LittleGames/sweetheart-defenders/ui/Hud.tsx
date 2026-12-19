@@ -5,11 +5,14 @@ import { AudioButton } from "./AudioControls";
 import type { HudSnapshot } from "./BattleScreen";
 import { WavePreview } from "./WavePreview";
 import { useLanguage } from "../../../../hooks/useLanguage";
+import type { ReactNode } from "react";
 import { T } from "../../../common/T";
+import { TUTORIAL_HIGHLIGHT } from "./tutorial";
 
 type Props = {
   hud: HudSnapshot;
-  levelName: string;
+  /** 關卡名。通常是一個 <T>，英文介面才會帶中文提示。 */
+  levelName: ReactNode;
   nextWave: WaveSpec | undefined;
   paused: boolean;
   audio: AudioControls;
@@ -53,7 +56,7 @@ export function Hud({
           type="button"
           onClick={onExit}
           disabled={exitDisabled}
-          className="flex min-h-11 items-center rounded-[8px] px-2 text-slate-600 transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-[8px] px-2 text-slate-600 transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label={t("defenders.hud.back")}
         >
           <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
@@ -67,7 +70,10 @@ export function Hud({
 
         <span
           className="flex items-center gap-1 rounded-full bg-amber-100/70 px-2.5 py-1 text-sm font-semibold text-amber-700"
-          aria-label={t("defenders.hud.frosting")}
+          role="img"
+          aria-label={t("defenders.hud.frostingAmount", {
+            amount: hud.frosting,
+          })}
         >
           <Candy size={14} strokeWidth={2} aria-hidden="true" />
           {hud.frosting}
@@ -84,7 +90,7 @@ export function Hud({
               onClick={onTogglePause}
               aria-pressed={paused}
               aria-label={t(paused ? "defenders.hud.resume" : "defenders.hud.pause")}
-              className={`flex min-h-11 items-center justify-center rounded-[8px] border px-3 shadow-sm transition ${
+              className={`flex min-h-11 min-w-11 items-center justify-center rounded-[8px] border px-3 shadow-sm transition ${
                 paused
                   ? "border-[#ff6f9f] bg-[#ff6f9f] text-white"
                   : "border-black/5 bg-white text-slate-700 hover:bg-slate-50"
@@ -101,7 +107,7 @@ export function Hud({
           <button
             type="button"
             onClick={onToggleSpeed}
-            className="min-h-11 rounded-[8px] border border-black/5 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+            className="min-h-11 min-w-11 rounded-[8px] border border-black/5 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
             aria-label={t("defenders.hud.speed")}
           >
             {hud.speed}×
@@ -112,7 +118,7 @@ export function Hud({
           <button
             type="button"
             onClick={onStartWave}
-            className={`min-h-11 rounded-[8px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] ${
+            className={`min-h-11 rounded-[8px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] ${TUTORIAL_HIGHLIGHT.startWave} ${
               inPrep ? "" : "invisible"
             }`}
           >
@@ -153,6 +159,7 @@ function CakeMeter({ cakes, maxCakes }: { cakes: number; maxCakes: number }) {
     return (
       <span
         className="flex items-center gap-1 rounded-full bg-rose-100/70 px-2.5 py-1 text-sm font-semibold text-rose-700"
+        role="img"
         aria-label={label}
       >
         <CakeSlice size={14} strokeWidth={2} aria-hidden="true" />
@@ -164,6 +171,7 @@ function CakeMeter({ cakes, maxCakes }: { cakes: number; maxCakes: number }) {
   return (
     <span
       className="flex items-center gap-0.5 rounded-full bg-rose-100/70 px-2 py-1"
+      role="img"
       aria-label={label}
     >
       {Array.from({ length: maxCakes }, (_, index) => (
@@ -190,6 +198,7 @@ function WaveDots({ current, total }: { current: number; total: number }) {
   return (
     <span
       className="flex items-center gap-1"
+      role="img"
       aria-label={t("defenders.hud.waves", { current, total })}
     >
       {Array.from({ length: total }, (_, index) => {

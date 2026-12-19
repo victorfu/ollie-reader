@@ -14,16 +14,21 @@ import { playSfx } from "../audio";
 import { MAX_SQUAD_SIZE } from "../constants";
 import { getTowerStats } from "../engine/combat";
 import { getPlaceCost } from "../engine/economy";
-import { recommendSquad } from "../squad";
+import { recommendSquad, validateSquad } from "../squad";
 import type { TowerCharacter } from "../types";
 import { CharacterDetail, PowerMeter, RangePips } from "./CharacterDetail";
 import { CharacterTags } from "./CharacterTags";
 import { Popup } from "./Popup";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
+import type { ReactNode } from "react";
+import { CharacterName } from "./CharacterName";
+import { characterName } from "./names";
+import { FOCUS_RING_SCOPE } from "./a11y";
 
 type Props = {
-  levelName: string;
+  /** 關卡名。通常是一個 <T>，英文介面才會帶中文提示。 */
+  levelName: ReactNode;
   /** 已擁有的角色（預設班底 ∪ 扭蛋收藏），照 CHARACTERS 順序 */
   availableCharacters: TowerCharacter[];
   /** 上次帶的隊伍（已 sanitize），空陣列表示第一次玩 */
@@ -52,9 +57,11 @@ export function SquadSelect({
       : recommendSquad(availableCharacters, []),
   );
   const [detailId, setDetailId] = useState<string | null>(null);
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const isFull = squadIds.length >= MAX_SQUAD_SIZE;
+  // 全員應援打不掉任何怪：擋住出發並說明原因（規則在 squad.ts）。
+  const validation = validateSquad(squadIds);
   const detail = availableCharacters.find(
     (character) => character.id === detailId,
   );
@@ -85,7 +92,7 @@ export function SquadSelect({
 
   return (
     <div
-      className="relative flex h-screen w-full flex-col overflow-y-auto px-4 pt-8 sm:px-6"
+      className={`relative flex h-screen w-full flex-col overflow-y-auto px-4 pt-8 sm:px-6 ${FOCUS_RING_SCOPE}`}
       style={{
         background:
           "radial-gradient(circle at 18% 18%, rgba(255,200,224,0.5), transparent 42%), radial-gradient(circle at 82% 12%, rgba(198,222,255,0.45), transparent 38%), #fff7fb",
@@ -121,7 +128,9 @@ export function SquadSelect({
               key={member.id}
               type="button"
               onClick={() => toggle(member.id)}
-              aria-label={t("defenders.squad.removeLabel", { name: member.nameZh })}
+              aria-label={t("defenders.squad.removeLabel", {
+                name: characterName(member, language),
+              })}
               className="flex size-14 items-center justify-center rounded-full border-2 border-[#ff6f9f] bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
             >
               <img
@@ -150,6 +159,14 @@ export function SquadSelect({
           />
         )}
       </p>
+      {!validation.ok && validation.reason === "noAttacker" && (
+        <p
+          role="alert"
+          className="mt-1 text-center text-xs font-semibold text-rose-600"
+        >
+          <T k={validation.messageKey} />
+        </p>
+      )}
       {/* 圖例：每個圖示後面接自己的標籤，不把一句話拆成好幾段來翻譯。 */}
       <p className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center text-[11px] text-slate-400">
         <span className="flex items-center gap-1">
@@ -201,8 +218,8 @@ export function SquadSelect({
                   alt={character.name}
                   className="h-12 w-12 object-contain"
                 />
-                <span className="mt-0.5 text-center text-[11px] font-medium leading-tight text-slate-700">
-                  {character.nameZh}
+                <span className="mt-0.5 text-center text-[11px] font-medium leading-tight text-slate-700 [overflow-wrap:anywhere]">
+                  <CharacterName character={character} />
                 </span>
                 <div className="mt-1">
                   <CharacterTags pet={character} />
@@ -241,8 +258,10 @@ export function SquadSelect({
                   setDetailId(character.id);
                 }}
                 aria-haspopup="dialog"
-                aria-label={t("defenders.squad.detailsLabel", { name: character.nameZh })}
-                className="absolute left-0.5 top-0.5 flex size-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-black/5 hover:text-slate-600"
+                aria-label={t("defenders.squad.detailsLabel", {
+                  name: characterName(character, language),
+                })}
+                className="absolute left-0.5 top-0.5 flex size-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-black/5 hover:text-slate-600 pointer-coarse:-left-1 pointer-coarse:-top-1 pointer-coarse:size-11"
               >
                 <Info size={15} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -313,7 +332,7 @@ export function SquadSelect({
           <button
             type="button"
             onClick={() => onStart(squadIds)}
-            disabled={squadIds.length === 0}
+            disabled={!validation.ok}
             className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
           >
             <Swords size={16} strokeWidth={2} aria-hidden="true" />

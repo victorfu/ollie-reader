@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawSpawnHint, renderBattle } from "./renderer";
+import { renderBattle } from "./renderer";
 import {
   SUGAR_POOL_RANGE_BONUS,
   compileLevel,
@@ -11,7 +11,13 @@ import { getCharacter } from "../data/characters";
 import { LEVELS } from "../data/levels";
 import { ENEMIES } from "../data/enemies";
 import { HEIGHT, STEP_MS, WIDTH } from "../constants";
+import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
+import { CHARACTERS } from "../data/characters";
 import type { BattleState, EnemyKind, LiveEnemy } from "../types";
+import { ENTRANCE_COLOR, FLIGHT_ROUTE_COLOR } from "./pathMarkers";
+import { createRecordingContext as createLoggingContext } from "./recordingContext";
+import { createStaticLayerCache } from "./staticLayer";
+import { BUFF_COLOR, PIP_COLOR } from "./towerFx";
 
 /**
  * 記錄型的假 canvas context。
@@ -490,12 +496,302 @@ describe("counter overflow label", () => {
   });
 });
 
-describe("drawSpawnHint", () => {
-  it("marks the entrance without throwing", () => {
-    const ctx = createRecordingContext();
+describe("route hints", () => {
+  const strokesOf = (state: BattleState, level = LEVEL, reducedMotion = false) => {
+    const ctx = createLoggingContext();
+    renderBattle(ctx, state, level, { ...emptyView(), reducedMotion });
+    return ctx;
+  };
 
-    expect(() => drawSpawnHint(ctx, LEVEL, 1234)).not.toThrow();
-    expect(ctx.calls.length).toBeGreaterThan(0);
+  it("shows the entrance gate on every map in every phase", () => {
+    for (const spec of LEVELS) {
+      const level = compileLevel(spec);
+      for (const phase of ["prep", "wave"] as const) {
+        const ctx = strokesOf({ ...createBattle(level, 1), phase }, level);
+        const gates = ctx.fills().filter((style) => style === ENTRANCE_COLOR);
+        expect(gates.length, `${spec.id} ${phase}`).toBeGreaterThanOrEqual(
+          level.paths.length,
+        );
+      }
+    }
+  });
+
+  it("shows flowing direction chevrons only while preparing", () => {
+    const chevrons = (ctx: ReturnType<typeof strokesOf>) =>
+      ctx.log.filter(
+        (call) =>
+          call.name === "stroke" &&
+          call.strokeStyle === ENTRANCE_COLOR &&
+          call.globalAlpha === 0.9,
+      ).length;
+
+    const prep = createBattle(LEVEL, 1);
+    expect(chevrons(strokesOf(prep))).toBe(LEVEL.paths.length);
+    expect(chevrons(strokesOf({ ...prep, phase: "wave" }))).toBe(0);
+  });
+
+  it("draws the flight route when the wave has flying enemies, and not otherwise", () => {
+    const level = LEVELS.map(compileLevel).find((candidate) =>
+      candidate.spec.waves.some((wave) =>
+        wave.groups.some((group) => ENEMIES[group.kind].flying),
+      ),
+    )!;
+    const flyingWave = level.spec.waves.findIndex((wave) =>
+      wave.groups.some((group) => ENEMIES[group.kind].flying),
+    );
+    const groundWave = level.spec.waves.findIndex(
+      (wave) => !wave.groups.some((group) => ENEMIES[group.kind].flying),
+    );
+    const routes = (waveIndex: number, phase: BattleState["phase"]) =>
+      strokesOf({ ...createBattle(level, 1), waveIndex, phase }, level)
+        .log.filter(
+          (call) =>
+            call.name === "stroke" && call.strokeStyle === FLIGHT_ROUTE_COLOR,
+        )
+        .map((call) => call.globalAlpha);
+
+    expect(routes(flyingWave, "prep")).toHaveLength(1);
+    expect(routes(flyingWave, "wave")).toHaveLength(1);
+    // 開打之後淡下來，不跟怪搶畫面。
+    expect(routes(flyingWave, "wave")[0]).toBeLessThan(
+      routes(flyingWave, "prep")[0],
+    );
+    expect(routes(flyingWave, "cleared")).toHaveLength(0);
+    if (groundWave >= 0) expect(routes(groundWave, "prep")).toHaveLength(0);
+  });
+});
+
+describe("reduced motion, whole frame", () => {
+  it("draws an identical frame at any time: nothing on the board animates by itself", () => {
+    for (const spec of LEVELS) {
+      const level = compileLevel(spec);
+      const frame = (timeMs: number) => {
+        const ctx = createLoggingContext();
+        const state: BattleState = {
+          ...createBattle(level, 1),
+          timeMs,
+          enemies: (Object.keys(ENEMIES) as EnemyKind[]).map((kind, index) =>
+            makeEnemy(kind, {
+              uid: index + 1,
+              x: 100 + index * 90,
+              stunMs: index % 2 ? 300 : 0,
+              slowMs: 300,
+              dotMs: 300,
+            }),
+          ),
+        };
+        renderBattle(ctx, state, level, { ...emptyView(), reducedMotion: true });
+        return ctx.signature();
+      };
+
+      expect(frame(54_321), spec.id).toBe(frame(0));
+    }
+  });
+
+  it("does animate when motion is allowed", () => {
+    const frame = (timeMs: number) => {
+      const ctx = createLoggingContext();
+      renderBattle(ctx, { ...createBattle(LEVEL, 1), timeMs }, LEVEL, emptyView());
+      return ctx.signature();
+    };
+    expect(frame(350)).not.toBe(frame(0));
+  });
+});
+
+describe("static layer", () => {
+  function setup() {
+    const builds: ReturnType<typeof createLoggingContext>[] = [];
+    const layer = createStaticLayerCache((width, height) => {
+      const ctx = createLoggingContext({ width, height });
+      builds.push(ctx);
+      return { canvas: ctx.canvas as unknown as CanvasImageSource, ctx };
+    });
+    return { layer, builds };
+  }
+
+  it("is not rebuilt on consecutive frames", () => {
+    const { layer, builds } = setup();
+    const state = createBattle(LEVEL, 1);
+    const frames: ReturnType<typeof createLoggingContext>[] = [];
+    const canvas = { width: 1920, height: 1080 };
+
+    for (let i = 0; i < 4; i += 1) {
+      stepSimulation(state, LEVEL, [], STEP_MS);
+      const ctx = createLoggingContext(canvas);
+      renderBattle(ctx, state, LEVEL, emptyView(), layer);
+      frames.push(ctx);
+    }
+
+    expect(layer.builds).toBe(1);
+    expect(builds).toHaveLength(1);
+    for (const ctx of frames) {
+      // 每一幀開頭就是把快取貼上來。
+      expect(ctx.calls[0]).toBe("drawImage(5)");
+      // 地板的 fillRect 只發生在離屏那一張上。
+      expect(ctx.calls).not.toContain("fillRect(4)");
+    }
+    expect(builds[0].calls).toContain("fillRect(4)");
+  });
+
+  it("moves the floor, path, props and markers off the per-frame pass", () => {
+    const { layer, builds } = setup();
+    const state = createBattle(LEVEL, 1);
+    const cached = createLoggingContext({ width: 1280, height: 720 });
+    renderBattle(cached, state, LEVEL, emptyView(), layer);
+
+    const direct = createLoggingContext({ width: 1280, height: 720 });
+    renderBattle(direct, state, LEVEL, emptyView());
+
+    // 沒有快取時所有東西都畫在主畫布上；有快取時大半搬到離屏那張，而且只畫一次。
+    expect(cached.log.length + builds[0].log.length).toBe(
+      direct.log.length + 2, // + setTransform 與 drawImage
+    );
+    expect(cached.log.length).toBeLessThan(direct.log.length * 0.5);
+    expect(builds[0].fills()).toContain(ENTRANCE_COLOR);
+  });
+
+  it("rebuilds for a different level and for a different pixel size", () => {
+    const { layer } = setup();
+    const other = compileLevel(LEVELS[1]);
+    const canvas = { width: 1280, height: 720 };
+
+    renderBattle(createLoggingContext(canvas), createBattle(LEVEL, 1), LEVEL, emptyView(), layer);
+    renderBattle(createLoggingContext(canvas), createBattle(other, 1), other, emptyView(), layer);
+    expect(layer.builds).toBe(2);
+
+    // devicePixelRatio 從 1 變 2：同一關，但像素尺寸不同。
+    canvas.width = 2560;
+    canvas.height = 1440;
+    renderBattle(createLoggingContext(canvas), createBattle(other, 1), other, emptyView(), layer);
+    renderBattle(createLoggingContext(canvas), createBattle(other, 1), other, emptyView(), layer);
+    expect(layer.builds).toBe(3);
+  });
+
+  it("creates no gradient objects anywhere in a busy frame", () => {
+    for (const spec of LEVELS) {
+      const level = compileLevel(spec);
+      const ctx = createLoggingContext();
+      const state: BattleState = {
+        ...createBattle(level, 1),
+        phase: "wave",
+        enemies: (Object.keys(ENEMIES) as EnemyKind[]).map((kind, index) =>
+          makeEnemy(kind, { uid: index + 1, shieldHp: 10, hp: 1 }),
+        ),
+      };
+      renderBattle(ctx, state, level, emptyView());
+      expect(
+        ctx.calls.filter((call) => call.startsWith("create")),
+        spec.id,
+      ).toHaveLength(0);
+    }
+  });
+});
+
+describe("tower feedback", () => {
+  const cheer = CHARACTERS.find(
+    (pet) => ARCHETYPE_BY_ELEMENT[pet.elements[0]] === "cheer",
+  )!;
+  const shooter = CHARACTERS.find(
+    (pet) => ARCHETYPE_BY_ELEMENT[pet.elements[0]] === "rapid",
+  )!;
+
+  function battle(...placements: [string, string][]) {
+    const state = createBattle(LEVEL, 1);
+    state.frosting = 99_999;
+    stepSimulation(
+      state,
+      LEVEL,
+      placements.map(([slotId, characterId]) => ({
+        kind: "placeTower" as const,
+        slotId,
+        characterId,
+      })),
+      0,
+    );
+    expect(state.towers).toHaveLength(placements.length);
+    return state;
+  }
+
+  const draw = (state: BattleState) => {
+    const ctx = createLoggingContext();
+    renderBattle(ctx, state, LEVEL, emptyView());
+    return ctx;
+  };
+  const buffMarks = (ctx: ReturnType<typeof draw>) =>
+    ctx.fills().filter((style) => style === BUFF_COLOR).length;
+
+  it("draws level pips on every tower", () => {
+    const state = battle(["s1", shooter.id], ["s2", shooter.id]);
+    const lit = draw(state).log.filter(
+      (call) => call.name === "arc" && call.fillStyle === PIP_COLOR,
+    );
+    expect(lit).toHaveLength(2);
+
+    state.towers[0].level = 3;
+    expect(
+      draw(state).log.filter(
+        (call) => call.name === "arc" && call.fillStyle === PIP_COLOR,
+      ),
+    ).toHaveLength(4);
+  });
+
+  it("marks a tower that a cheer tower is speeding up", () => {
+    // 每個塔位輪流當應援塔，找一組「s? 圈得到別人」的配置。
+    const alone = battle(["s1", shooter.id]);
+    expect(buffMarks(draw(alone))).toBe(0);
+
+    const pair = LEVEL.slots
+      .flatMap((a) => LEVEL.slots.map((b) => [a, b] as const))
+      .filter(([a, b]) => a.id !== b.id)
+      .sort(
+        ([a1, b1], [a2, b2]) =>
+          Math.hypot(a1.x - b1.x, a1.y - b1.y) -
+          Math.hypot(a2.x - b2.x, a2.y - b2.y),
+      )[0];
+    const state = battle([pair[0].id, cheer.id], [pair[1].id, shooter.id]);
+    expect(buffMarks(draw(state))).toBe(1);
+  });
+
+  it("marks every attacking tower during the choir ultimate, but not the cheer tower", () => {
+    const state = battle(["s1", shooter.id], ["s2", shooter.id]);
+    state.choirMs = 3000;
+    expect(buffMarks(draw(state))).toBe(2);
+  });
+
+  it("marks a tower in its own frenzy", () => {
+    const state = battle(["s1", shooter.id], ["s2", shooter.id]);
+    state.towers[1].frenzyMs = 2000;
+    expect(buffMarks(draw(state))).toBe(1);
+  });
+
+  it("adds a muzzle effect while a tower is recoiling", () => {
+    const state = battle(["s1", shooter.id]);
+    const idle = draw(state).log.length;
+    state.towers[0].recoilMs = 100;
+    expect(draw(state).log.length).toBeGreaterThan(idle);
+  });
+
+  it("previews the range of the character being chosen for an empty slot", () => {
+    const state = createBattle(LEVEL, 1);
+    const ctx = createLoggingContext();
+    renderBattle(ctx, state, LEVEL, {
+      selectedSlotId: "s2",
+      hoveredSlotId: null,
+      previewCharacterId: shooter.id,
+    });
+    const slot = LEVEL.slotById.get("s2")!;
+    const ring = ctx.arcArgs[ctx.arcArgs.length - 1];
+    expect(ring.slice(0, 2)).toEqual([slot.x, slot.y]);
+    expect(ring[2]).toBeGreaterThan(60);
+
+    // 沒說要放誰就沒有圈可畫。
+    const blank = createLoggingContext();
+    renderBattle(blank, state, LEVEL, {
+      selectedSlotId: "s2",
+      hoveredSlotId: null,
+      previewCharacterId: null,
+    });
+    expect(blank.log.length).toBeLessThan(ctx.log.length);
   });
 });
 

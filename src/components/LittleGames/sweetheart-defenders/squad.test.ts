@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SQUAD_SIZE } from "./constants";
 import { CHARACTERS, DEFAULT_ROSTER_IDS } from "./data/characters";
+import { ARCHETYPE_BY_ELEMENT } from "./data/elements";
 import {
+  dealsDamage,
   getSquadCacheKey,
   readSquadCache,
   recommendSquad,
   sanitizeSquad,
+  validateSquad,
   writeSquadCache,
 } from "./squad";
 import type { SaveStorage } from "./storage";
@@ -180,5 +183,59 @@ describe("squad cache", () => {
   it("storage 不存在（SSR）時安全地退化", () => {
     expect(() => writeSquadCache("uid-1", ["pochacco"], null)).not.toThrow();
     expect(readSquadCache("uid-1", null)).toEqual([]);
+  });
+});
+
+describe("validateSquad", () => {
+  const cheerIds = CHARACTERS.filter(
+    (character) => ARCHETYPE_BY_ELEMENT[character.elements[0]] === "cheer",
+  ).map((character) => character.id);
+  const attackerId = CHARACTERS.find(
+    (character) => ARCHETYPE_BY_ELEMENT[character.elements[0]] === "rapid",
+  )!.id;
+
+  it("accepts a squad with at least one character that deals damage", () => {
+    expect(validateSquad([attackerId])).toEqual({ ok: true });
+    expect(validateSquad([...cheerIds.slice(0, 4), attackerId])).toEqual({
+      ok: true,
+    });
+  });
+
+  it("accepts every squad the recommend button builds", () => {
+    expect(validateSquad(recommendSquad(CHARACTERS, []))).toEqual({ ok: true });
+    expect(validateSquad(DEFAULT_ROSTER_IDS.slice(0, 5))).toEqual({ ok: true });
+  });
+
+  it("rejects an empty squad", () => {
+    expect(validateSquad([])).toEqual({ ok: false, reason: "empty" });
+  });
+
+  it("rejects a squad made only of cheer characters, with a message to show", () => {
+    expect(cheerIds.length).toBeGreaterThanOrEqual(2);
+
+    expect(validateSquad(cheerIds.slice(0, 1))).toEqual({
+      ok: false,
+      reason: "noAttacker",
+      messageKey: "defenders.squad.needAttacker",
+    });
+    expect(validateSquad(cheerIds.slice(0, 5))).toMatchObject({
+      ok: false,
+      reason: "noAttacker",
+    });
+  });
+
+  it("does not count ids that are not real characters as attackers", () => {
+    expect(validateSquad(["nobody", cheerIds[0]])).toMatchObject({
+      ok: false,
+      reason: "noAttacker",
+    });
+    expect(validateSquad(["nobody"])).toMatchObject({ ok: false });
+  });
+
+  it("flags exactly the characters that cannot hurt anything", () => {
+    for (const character of CHARACTERS) {
+      const archetype = ARCHETYPE_BY_ELEMENT[character.elements[0]];
+      expect(dealsDamage(character), character.id).toBe(archetype !== "cheer");
+    }
   });
 });

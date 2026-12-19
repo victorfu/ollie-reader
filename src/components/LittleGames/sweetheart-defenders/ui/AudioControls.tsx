@@ -56,7 +56,8 @@ export function AudioButton({
         onClick={() => setOpen((current) => !current)}
         aria-expanded={open}
         aria-label={t(soundOn ? "defenders.audio.labelOn" : "defenders.audio.labelOff")}
-        className={`flex min-h-11 items-center justify-center rounded-[10px] border px-3 shadow-sm transition ${
+        aria-haspopup="true"
+        className={`flex min-h-11 min-w-11 items-center justify-center rounded-[10px] border px-3 shadow-sm transition ${
           soundOn
             ? "border-[#ff6f9f] bg-[#ff6f9f] text-white"
             : "border-black/5 bg-white text-slate-500 hover:bg-slate-50"
@@ -134,7 +135,8 @@ function VolumeSlider({
         step={0.05}
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="h-2 flex-1 cursor-pointer accent-[#ff6f9f]"
+        // 觸控時把可按範圍撐到 44px；軌道本身還是細的，只是好拖很多。
+        className="h-2 flex-1 cursor-pointer accent-[#ff6f9f] pointer-coarse:h-11"
       />
       <span className="w-9 shrink-0 text-right tabular-nums text-slate-500">
         {Math.round(value * 100)}%

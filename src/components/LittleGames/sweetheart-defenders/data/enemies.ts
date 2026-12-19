@@ -6,9 +6,9 @@ import type { EnemyKind, EnemySpec } from "../types";
  * speed 與 radius 都跟著 1280×720 的畫布放大過；路徑長度拉得比畫布更多，
  * 所以怪橫越地圖的時間仍然比改版前長。
  *
- * 第一階段沒有圖檔，renderer 依 `shape` + `palette` 用 canvas 畫出來。等 AI 生
- * 圖做好之後，只要在這裡填上 `sprite`，renderer 就會改畫圖片——邏輯、數值、
- * 波表通通不用動。
+ * 每隻怪的造型由 render/enemyArt.ts 依 id 用 canvas 畫出來，這裡只給配色
+ * （`palette`）。填上 `sprite` 的話 renderer 會改畫圖片——邏輯、數值、波表
+ * 通通不用動。
  *
  * hp 是「普通難度、第 1 波」的基準值；難度倍率與波次成長在 waves.ts 疊上去。
  */
@@ -23,7 +23,6 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 6,
     cakeSteal: 1,
     radius: 17,
-    shape: "gumdrop",
     palette: { body: "#a8e06a", shade: "#83bf46", accent: "#f4ffe3" },
   },
   marshmallow: {
@@ -36,7 +35,6 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 6,
     cakeSteal: 1,
     radius: 16,
-    shape: "pillow",
     palette: { body: "#ffd9e8", shade: "#f0b6cd", accent: "#fffafc" },
   },
   chocolate: {
@@ -49,7 +47,6 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 16,
     cakeSteal: 2,
     radius: 24,
-    shape: "block",
     palette: { body: "#8b5e3c", shade: "#65422a", accent: "#d8a679" },
   },
   soda: {
@@ -62,7 +59,6 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 10,
     cakeSteal: 1,
     radius: 20,
-    shape: "bubble",
     palette: { body: "#7fd4f5", shade: "#4fb0d8", accent: "#e8fbff" },
     splitInto: { kind: "soda-mini", count: 2 },
   },
@@ -76,20 +72,20 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 3,
     cakeSteal: 1,
     radius: 12,
-    shape: "bubble",
     palette: { body: "#a9e5fa", shade: "#6cc3e6", accent: "#f2fdff" },
   },
   "frosting-ghost": {
     id: "frosting-ghost",
     nameZh: "糖霜幽靈",
     element: "light",
-    hp: 55,
+    // 重砲打不到飛行怪之後從 55 降到 36：一波十幾隻、一隻偷一塊，原本的血量
+    // 等於「沒帶狙擊就整波漏光」。
+    hp: 36,
     speed: 77,
     armor: 0,
     reward: 10,
     cakeSteal: 1,
     radius: 19,
-    shape: "ghost",
     palette: { body: "#fff4d6", shade: "#e6cf9f", accent: "#fffdf5" },
     flying: true,
   },
@@ -103,7 +99,6 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 11,
     cakeSteal: 1,
     radius: 20,
-    shape: "swirl",
     palette: { body: "#ff9ec4", shade: "#e5719f", accent: "#fff0f6" },
     slowImmune: true,
   },
@@ -117,7 +112,6 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 88,
     cakeSteal: 2,
     radius: 37,
-    shape: "dome",
     palette: { body: "#f7c873", shade: "#cf9333", accent: "#ffeec2" },
     boss: true,
     // 小兵的賞金有上限，見 SUMMON_BOUNTY_CAP_RATIO。
@@ -135,7 +129,6 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 128,
     cakeSteal: 2,
     radius: 37,
-    shape: "tier",
     palette: { body: "#c7a3f0", shade: "#9c72cf", accent: "#f0e4ff" },
     boss: true,
     shield: { amount: 320, everyMs: 6500 },
@@ -150,10 +143,11 @@ export const ENEMIES: Record<EnemyKind, EnemySpec> = {
     reward: 224,
     cakeSteal: 3,
     radius: 45,
-    shape: "tier",
     palette: { body: "#ffd3e2", shade: "#e29ab4", accent: "#fff8fb" },
     boss: true,
-    summon: { kind: "marshmallow", count: 4, everyMs: 5000 },
+    // 每次 2 隻（原本 4 隻）。4 隻時這場仗只有兩種結局：巨人被秒掉、一塊不掉，
+    // 或是殺得不夠快、棉花糖一路湧到櫃檯整場輸光。2 隻時殺得慢是「掉幾塊」。
+    summon: { kind: "marshmallow", count: 2, everyMs: 5000 },
   },
 };
 

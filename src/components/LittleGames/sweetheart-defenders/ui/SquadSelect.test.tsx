@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SquadSelect } from "./SquadSelect";
 import { CHARACTERS } from "../data/characters";
-import { ARCHETYPE_BY_ELEMENT, ARCHETYPE_DESC_ZH } from "../data/elements";
+import { zhTW } from "../../../../i18n/zh-TW";
+import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
 
 /**
  * 這支測的是「選隊時看得到打得多兇、打得多遠、也看得到怎麼打」。
@@ -138,7 +139,9 @@ describe("the squad screen explains what each character does", () => {
     expect(dialog).not.toBeNull();
     // 招式說明來自打法，不是寫死的字串——重新平衡時這裡不該跟著壞。
     expect(dialog!.textContent).toContain(
-      ARCHETYPE_DESC_ZH[ARCHETYPE_BY_ELEMENT[sniper.elements[0]]],
+      (zhTW as Record<string, string>)[
+        `defenders.archetypeDesc.${ARCHETYPE_BY_ELEMENT[sniper.elements[0]]}`
+      ],
     );
     // 細節面板跟卡片說同一套語言：射程也是五格，不再有無刻度的長條。
     expect(dialog!.querySelector('[aria-label^="射程 "]')).not.toBeNull();

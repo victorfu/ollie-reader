@@ -1,4 +1,5 @@
 import {
+  DUPLICATE_COST_STEP,
   EARLY_START_BONUS_PER_SECOND,
   RARITY_TIERS,
   SELL_REFUND_RATIO,
@@ -6,9 +7,24 @@ import {
 } from "../constants";
 import type { TowerCharacter, TowerLevel } from "../types";
 
-/** 放一隻角色上塔位的費用。 */
+/** 一隻角色的底價：場上還沒有同一隻時，放第一座的費用。 */
 export function getPlaceCost(pet: TowerCharacter): number {
   return RARITY_TIERS[pet.rarity].cost;
+}
+
+/**
+ * **現在**把這隻角色放上塔位要多少糖霜。
+ *
+ * 同一個角色場上每多一座，下一座就多收底價的 DUPLICATE_COST_STEP（四捨五入到
+ * 5）。模擬層扣款與畫面顯示價錢都只走這一個函式，兩邊才不會對不起來。
+ */
+export function getPlacementCost(
+  towers: readonly { characterId: string }[],
+  pet: TowerCharacter,
+): number {
+  const base = getPlaceCost(pet);
+  const copies = towers.filter((tower) => tower.characterId === pet.id).length;
+  return base + Math.round((base * DUPLICATE_COST_STEP * copies) / 5) * 5;
 }
 
 /** 從 currentLevel 升到下一級的費用。 */
@@ -21,7 +37,7 @@ export function getUpgradeCost(
   );
 }
 
-/** 這座塔到目前為止總共投入了多少糖霜。 */
+/** 以底價放下、一路升到 level 總共要多少糖霜（不含同角色的加價）。 */
 export function getInvestedCost(pet: TowerCharacter, level: TowerLevel): number {
   let total = getPlaceCost(pet);
   for (let current = 1; current < level; current += 1) {
@@ -30,9 +46,14 @@ export function getInvestedCost(pet: TowerCharacter, level: TowerLevel): number 
   return total;
 }
 
-/** 賣掉一座塔退回多少糖霜。 */
-export function getSellRefund(pet: TowerCharacter, level: TowerLevel): number {
-  return Math.floor(getInvestedCost(pet, level) * SELL_REFUND_RATIO);
+/**
+ * 賣掉一座塔退回多少糖霜。
+ *
+ * paid 是這座塔**實際付過**的總額（LiveTower.paid：放下去的價錢 + 每次升級），
+ * 不是照底價重算——同角色的加價也照比例退，但永遠只退六成。
+ */
+export function getSellRefund(paid: number): number {
+  return Math.floor(paid * SELL_REFUND_RATIO);
 }
 
 /**

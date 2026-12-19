@@ -24,7 +24,7 @@ import {
 import { computeDamage, getTowerStats } from "./combat";
 import {
   getEarlyStartBonus,
-  getPlaceCost,
+  getPlacementCost,
   getSellRefund,
   getUpgradeCost,
 } from "./economy";
@@ -36,7 +36,16 @@ import {
   type CompiledPath,
 } from "./path";
 import { nextRandom } from "./rng";
-import { findEnemiesInRadius, findTarget } from "./targeting";
+import {
+  DEFAULT_TARGETING_MODE,
+  findEnemiesInRadius,
+  findTarget,
+  isTargetingMode,
+  canHitFlying,
+  targetingModesFor,
+  usesTargeting,
+  type TargetingMode,
+} from "./targeting";
 import { buildSpawnQueue, getEnemyHp, getWaveHpScale } from "./waves";
 import type {
   AttackStyle,
@@ -245,7 +254,7 @@ function applyCommand(
       if (!slot || !pet) return;
       if (state.towers.some((tower) => tower.slotId === slot.id)) return;
 
-      const cost = getPlaceCost(pet);
+      const cost = getPlacementCost(state.towers, pet);
       if (state.frosting < cost) return;
 
       state.frosting -= cost;
@@ -253,6 +262,8 @@ function applyCommand(
         slotId: slot.id,
         characterId: pet.id,
         level: 1,
+        targeting: DEFAULT_TARGETING_MODE,
+        paid: cost,
         cooldownMs: 0,
         totalDamage: 0,
         recoilMs: 0,
@@ -276,6 +287,7 @@ function applyCommand(
       if (state.frosting < cost) return;
 
       state.frosting -= cost;
+      tower.paid += cost;
       tower.level = (tower.level + 1) as TowerLevel;
       if (tower.level === 4) tower.spec = command.spec ?? null;
       return;
@@ -285,10 +297,13 @@ function applyCommand(
       const index = state.towers.findIndex((t) => t.slotId === command.slotId);
       if (index === -1) return;
 
-      const tower = state.towers[index];
-      const pet = getCharacter(tower.characterId);
-      if (pet) state.frosting += getSellRefund(pet, tower.level);
+      state.frosting += getSellRefund(state.towers[index].paid);
       state.towers.splice(index, 1);
+      return;
+    }
+
+    case "setTargeting": {
+      setTowerTargeting(state, command.slotId, command.mode);
       return;
     }
 
@@ -313,6 +328,27 @@ function applyCommand(
       return;
     }
   }
+}
+
+/**
+ * 改一座塔「先打誰」。回傳有沒有改成。
+ *
+ * 空塔位、不認得的模式，以及沒有單一目標可選的打法（應援、藤蔓）都不動。
+ */
+export function setTowerTargeting(
+  state: BattleState,
+  slotId: string,
+  mode: TargetingMode,
+): boolean {
+  const tower = state.towers.find((candidate) => candidate.slotId === slotId);
+  const pet = tower ? getCharacter(tower.characterId) : undefined;
+  if (!tower || !pet || !isTargetingMode(mode)) return false;
+  const archetype = ARCHETYPE_BY_ELEMENT[pet.elements[0]];
+  if (!usesTargeting(archetype)) return false;
+  if (!targetingModesFor(archetype).includes(mode)) return false;
+
+  tower.targeting = mode;
+  return true;
 }
 
 function beginWave(
@@ -803,12 +839,19 @@ function fireUltimate(
  * 場上沒有怪時整個忽略、也不花充能——小朋友最容易在波次空檔手癢亂按，
  * 不該因此把三格量表放水流。
  */
+/** 隊伍大絕招現在按下去放不放得出去；模擬與畫面（音效）共用這一條判斷。 */
+export function canCastTeamUltimate(state: BattleState): boolean {
+  return (
+    state.teamCharge >= 1 &&
+    state.enemies.length > 0 &&
+    state.towers.length > 0
+  );
+}
+
 function castTeamUltimate(state: BattleState, level: CompiledLevel): void {
-  if (state.teamCharge < 1) return;
-  if (state.enemies.length === 0) return;
+  if (!canCastTeamUltimate(state)) return;
 
   const members = new Set(state.towers.map((tower) => tower.characterId));
-  if (members.size === 0) return;
 
   state.teamCharge = 0;
   const damage =
@@ -977,7 +1020,13 @@ function fireTower(
     return true;
   }
 
-  const target = findTarget(slot, stats.range, state.enemies);
+  const target = findTarget(
+    slot,
+    stats.range,
+    state.enemies,
+    tower.targeting,
+    canHitFlying(stats.archetype),
+  );
   if (!target) return false;
 
   // 連擊特性要知道有沒有換目標。

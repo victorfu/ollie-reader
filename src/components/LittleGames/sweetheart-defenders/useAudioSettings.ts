@@ -1,6 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   applyAudioSettings,
+  attachAudioLifecycle,
+  disposeAudio,
   readAudioSettings,
   type AudioSettings,
 } from "./audio";
@@ -24,6 +26,13 @@ export function useAudioSettings(): AudioControls {
     applyAudioSettings(initial);
     return initial;
   });
+
+  // 分頁藏起來時要暫停聲音、使用者互動時要喚醒 AudioContext——這些監聽跟著
+  // 遊戲畫面的生命週期：進來掛上，離開拆掉並把 AudioContext 關掉。
+  useEffect(() => {
+    attachAudioLifecycle();
+    return disposeAudio;
+  }, []);
 
   const update = useCallback((patch: Partial<AudioSettings>) => {
     setSettings((current) => {

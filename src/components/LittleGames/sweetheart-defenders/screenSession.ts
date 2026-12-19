@@ -1,4 +1,10 @@
 import { getLevel } from "./data/levels";
+import { compileLevel } from "./engine/simulation";
+import {
+  parseBattleSnapshot,
+  restoreBattle,
+  type BattleSnapshot,
+} from "./engine/snapshot";
 
 // 「玩到哪一關」的分頁級紀錄。
 //
@@ -60,6 +66,75 @@ export function writeScreenSession(
   try {
     if (levelId === null) storage.removeItem(getScreenSessionKey(uid));
     else storage.setItem(getScreenSessionKey(uid), levelId);
+  } catch {
+    // 無痕模式或容量滿了:只是少了斷線回復,不用讓遊戲中斷。
+  }
+}
+
+// === 打到一半的戰鬥 ===
+//
+// 上面那份紀錄只記得「在哪一關」。這一份是每一波開打前拍的戰鬥快照
+// (engine/snapshot.ts),重新載入後可以從那一波的準備階段接回去,不必整關
+// 重打。一樣放 sessionStorage、一樣照帳號分開。
+//
+// 版本寫在 key 裡也寫在資料裡:讀到壞掉的、別的版本的、或已經套不上現在
+// 這張地圖的快照,一律當場刪掉並回 null——寧可退回選隊畫面,也不要還原出
+// 一場怪怪的戰鬥。
+
+const BATTLE_SNAPSHOT_KEY = "ollie-sweetheart-defenders-battle-v1";
+
+export function getBattleSnapshotKey(uid: string | null): string {
+  return `${BATTLE_SNAPSHOT_KEY}:${uid === null ? "guest" : `user:${uid}`}`;
+}
+
+/** 讀出這個帳號打到一半的戰鬥;沒有、或不能用,就回 null。 */
+export function readBattleSnapshot(
+  uid: string | null,
+  storage: ScreenStorage | null = defaultScreenStorage(),
+): BattleSnapshot | null {
+  if (!storage) return null;
+
+  try {
+    const key = getBattleSnapshotKey(uid);
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+
+    const snapshot = parseStoredSnapshot(raw);
+    if (!snapshot) storage.removeItem(key);
+    return snapshot;
+  } catch {
+    return null;
+  }
+}
+
+function parseStoredSnapshot(raw: string): BattleSnapshot | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+
+  const snapshot = parseBattleSnapshot(parsed);
+  const level = snapshot ? getLevel(snapshot.levelId) : undefined;
+  if (!snapshot || !level) return null;
+
+  // 真的還原一次:塔位不存在、地圖被重畫過的快照在這裡就會被擋下來。
+  return restoreBattle(snapshot, compileLevel(level)) ? snapshot : null;
+}
+
+/** 存下這一波開打前的快照;傳 null(打完、離開、重來)就清掉。 */
+export function writeBattleSnapshot(
+  uid: string | null,
+  snapshot: BattleSnapshot | null,
+  storage: ScreenStorage | null = defaultScreenStorage(),
+): void {
+  if (!storage) return;
+
+  try {
+    const key = getBattleSnapshotKey(uid);
+    if (snapshot === null) storage.removeItem(key);
+    else storage.setItem(key, JSON.stringify(snapshot));
   } catch {
     // 無痕模式或容量滿了:只是少了斷線回復,不用讓遊戲中斷。
   }

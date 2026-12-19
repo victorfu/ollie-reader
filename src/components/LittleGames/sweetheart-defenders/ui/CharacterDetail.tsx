@@ -6,7 +6,6 @@ import {
 } from "../data/elements";
 import { DEFAULT_ROSTER_IDS } from "../data/characters";
 import { TRAIT_BASE } from "../data/traits";
-import { ULTIMATES } from "../data/ultimates";
 import { getTowerStats, getTrait } from "../engine/combat";
 import { RARITY_TIERS } from "../constants";
 import { getPlaceCost } from "../engine/economy";
@@ -14,6 +13,8 @@ import type { Rarity, TowerCharacter } from "../types";
 import type { MessageKey } from "../../../../i18n/translate";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
+import { CharacterName } from "./CharacterName";
+import { ultimateDescKey, ultimateNameKey } from "./names";
 
 const RARITY_STYLE: Record<Rarity, string> = {
   common: "bg-slate-100 text-slate-600",
@@ -53,6 +54,7 @@ export function RangePips({ range }: { range: number }) {
   return (
     <span
       className="flex items-center gap-0.5"
+      role="img"
       aria-label={t("defenders.character.rangeAria", { n: filled, max: PIPS })}
     >
       {Array.from({ length: PIPS }, (_, index) => (
@@ -99,6 +101,7 @@ export function PowerMeter({ damage }: { damage: number }) {
   return (
     <span
       className="flex items-center gap-0.5"
+      role="img"
       aria-label={t("defenders.character.powerAria", { n: filled, max: PIPS })}
     >
       {Array.from({ length: PIPS }, (_, index) => (
@@ -131,9 +134,8 @@ export function CharacterDetail({ character, unlocked = true }: Props) {
   const element = character.elements[0];
   const archetype = ARCHETYPE_BY_ELEMENT[element];
   const trait = getTrait(character);
-  const ultimate = ULTIMATES[archetype];
   const stats = getTowerStats(character, 1);
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   return (
     <section>
@@ -149,11 +151,12 @@ export function CharacterDetail({ character, unlocked = true }: Props) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-lg font-semibold tracking-tight text-slate-900">
-              {unlocked ? character.nameZh : "？？？"}
+              {unlocked ? <CharacterName character={character} /> : "？？？"}
             </h3>
-            {unlocked && (
+            {/* 另一種語言的名字放副標：中文介面看得到英文名，英文介面對得回中文名。 */}
+            {unlocked && character.name !== character.nameZh && (
               <span className="text-xs font-medium text-slate-400">
-                {character.name}
+                {language === "en" ? character.nameZh : character.name}
               </span>
             )}
             <span
@@ -210,18 +213,17 @@ export function CharacterDetail({ character, unlocked = true }: Props) {
                 <T k={`defenders.traitDesc.${trait}`} />
               </p>
               {/* 絕招的說明以前只在絕招鈕的 title 提示裡，觸控裝置叫不出來。
-                  這裡是圖鑑與選隊畫面都點得到的地方。名稱與說明沿用
-                  data/ultimates.ts 的既有文字。 */}
+                  這裡是圖鑑與選隊畫面都點得到的地方。 */}
               <p className="mt-1 text-sm leading-snug text-slate-600">
                 <span className="font-semibold text-slate-700">
                   <T k="defenders.character.ultimate" />
                 </span>
                 {" · "}
                 <span className="font-medium text-[#e0457d]">
-                  {ultimate.nameZh}
+                  <T k={ultimateNameKey(archetype)} />
                 </span>
-                {"："}
-                {ultimate.descZh}
+                {language === "en" ? ": " : "："}
+                <T k={ultimateDescKey(archetype)} />
               </p>
 
               <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">

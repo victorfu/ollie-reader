@@ -33,6 +33,13 @@ export type CampaignSave = {
     coinsEarned: number;
     requestIds: readonly number[];
   } | null;
+  /**
+   * 訪客時期打出來的星數，在登入後的第一次同步換到了多少代幣。
+   * 每次「訪客進度搬進帳號」只報一次；之後 focus / online 的重送不會再報。
+   */
+  guestCredit: { id: number; coins: number } | null;
+  /** 玩家看過了，把 guestCredit 收起來。 */
+  dismissGuestCredit: () => void;
   /** 回傳本次代幣與是否需稍後同步，讓結算頁能明確結束 pending 狀態。 */
   recordResult: (
     levelId: string,
@@ -104,6 +111,12 @@ export function useCampaignSave(): CampaignSave {
     coinsEarned: number;
     requestIds: readonly number[];
   } | null>(null);
+  const [guestCredit, setGuestCredit] = useState<{
+    uid: string;
+    id: number;
+    coins: number;
+  } | null>(null);
+  const guestCreditSequenceRef = useRef(0);
   const recoverySequenceRef = useRef(0);
   const recoveryRequestSequenceRef = useRef(0);
   const recoveryRequestsRef = useRef(new Map<string, Set<number>>());
@@ -164,6 +177,10 @@ export function useCampaignSave(): CampaignSave {
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const ownerToken = ownerTokenRef.current;
 
+    // 這次登入有沒有帶著訪客進度進來。要在下面清掉 guest 快取之前看。
+    let guestCreditPending = readCache(null) !== null;
+    let guestCoinsInCycle = 0;
+
     const active =
       sessionRef.current.uid === uid ? sessionRef.current : localSession(uid);
     // 訪客進度只搬給這次登入的帳號一次。先落到帳號快取再清 guest，即使離線，
@@ -223,6 +240,7 @@ export function useCampaignSave(): CampaignSave {
           const persisted = writeCache(uid, cloud.save);
           const needsRerun = !includesProgress(cloud.save, persisted);
           recoveredCoinsInCycle += cloud.coinsEarned;
+          if (guestCreditPending) guestCoinsInCycle += cloud.coinsEarned;
           const currentRecoveryRequests = recoveryRequestsRef.current.get(uid);
           const handledRecoveryRequests = currentRecoveryRequests
             ? [...recoveryRequestsAtStart].filter((requestId) => (
@@ -235,6 +253,18 @@ export function useCampaignSave(): CampaignSave {
             status: needsRerun ? "saving" : "saved",
           });
           if (!needsRerun) {
+            if (guestCreditPending) {
+              // 搬進來的進度已經整份落到雲端：這一輪補發的就是訪客那幾關的獎勵。
+              // 旗標只在這裡放下一次，之後的重送不論補了什麼都不算訪客的。
+              guestCreditPending = false;
+              if (guestCoinsInCycle > 0) {
+                setGuestCredit({
+                  uid,
+                  id: ++guestCreditSequenceRef.current,
+                  coins: guestCoinsInCycle,
+                });
+              }
+            }
             if (handledRecoveryRequests.length > 0) {
               setRecovery({
                 uid,
@@ -402,6 +432,8 @@ export function useCampaignSave(): CampaignSave {
     [enqueueCloudOperation, replaceSession, uid],
   );
 
+  const dismissGuestCredit = useCallback(() => setGuestCredit(null), []);
+
   return {
     save: visibleSession.save,
     // 沒登入就沒有雲端狀態可言，畫面改提示「只存在這台裝置」。
@@ -415,6 +447,11 @@ export function useCampaignSave(): CampaignSave {
             requestIds: recovery.requestIds,
           }
         : null,
+    guestCredit:
+      guestCredit?.uid === uid
+        ? { id: guestCredit.id, coins: guestCredit.coins }
+        : null,
+    dismissGuestCredit,
     recordResult,
   };
 }

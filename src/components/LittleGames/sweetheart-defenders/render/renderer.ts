@@ -5,18 +5,46 @@ import {
   WIDTH,
   PATH_WIDTH,
 } from "../constants";
-import { ELEMENT_COLOR } from "../data/elements";
+import {
+  ARCHETYPE_BY_ELEMENT,
+  ATTACK_STYLE_BY_ARCHETYPE,
+  ELEMENT_COLOR,
+} from "../data/elements";
 import { getEnemy } from "../data/enemies";
 import { getCharacter } from "../data/characters";
 import {
   getTowerStatsAtSlot,
   type CompiledLevel,
 } from "../engine/simulation";
-import { pointAtDistance } from "../engine/path";
-import type { BattleState, LiveEnemy, Vec2 } from "../types";
-import { drawProps, drawZones } from "./scene";
-import { drawEnemyShape, roundedRect } from "./shapes";
+import type { BattleState, Vec2 } from "../types";
+import { drawEnemy } from "./enemyArt";
+import {
+  drawDirectionChevrons,
+  drawEntranceMarker,
+  drawFlightRoutes,
+  drawGoalMarker,
+  flyingPathIndices,
+  getPathEntries,
+} from "./pathMarkers";
+import {
+  drawAnimatedProps,
+  drawStaticProps,
+  drawZoneBases,
+  drawZones,
+} from "./scene";
+import { roundedRect } from "./shapes";
 import { getSprite } from "./sprites";
+import {
+  createStaticLayerCache,
+  type StaticLayerCache,
+} from "./staticLayer";
+import {
+  createBuffTracker,
+  drawBuffMark,
+  drawImpact,
+  drawLevelPips,
+  drawMuzzle,
+} from "./towerFx";
 
 export type ViewState = {
   /** 被點開的塔位；會畫出射程圈 */
@@ -29,7 +57,8 @@ export type ViewState = {
    * 使用者要求減少動態（prefers-reduced-motion）。
    *
    * 開著時不畫受擊閃白、不畫大範圍的實心閃光，光環也不往外掃——絕招放下去
-   * 仍然看得到一圈標記，只是不會整片畫面閃一下。
+   * 仍然看得到一圈標記，只是不會整片畫面閃一下。怪不跳、路上的方向箭頭與
+   * 場景裡的氣球花瓣也都停住。
    */
   reducedMotion?: boolean;
 };
@@ -43,32 +72,90 @@ export type ViewState = {
  */
 const REDUCED_MOTION_FLASH_RADIUS = 150;
 
+/** 預設的靜態圖層快取。整個遊戲同時只有一張戰鬥畫布，共用一份就夠。 */
+const defaultStaticLayer = createStaticLayerCache();
+const buffTracker = createBuffTracker();
+
+/**
+ * 畫一幀。
+ *
+ * 這個函式每秒被呼叫 60 次，所以繪製路徑上不建立陣列、閉包或漸層物件：
+ * 不會變的東西（地板、路面、裝飾、標記）在靜態圖層裡只畫一次，會變的東西
+ * 用 for 迴圈直接讀模擬狀態。
+ *
+ * `staticLayer` 平常不用傳；測試會注入自己的快取來確認靜態圖層沒有被重畫。
+ */
 export function renderBattle(
   ctx: CanvasRenderingContext2D,
   state: BattleState,
   level: CompiledLevel,
   view: ViewState,
+  staticLayer: StaticLayerCache = defaultStaticLayer,
 ): void {
-  const { theme } = level.spec;
+  const reducedMotion = view.reducedMotion === true;
 
-  drawFloor(ctx, theme.floor, theme.floorEdge);
-  // 裝飾在路面底下，怪走過去會蓋住道具下緣，畫面才有前後層次。
-  drawProps(ctx, level.spec, state.timeMs);
-  drawPaths(ctx, level, theme.path, theme.pathEdge);
-  drawZones(ctx, level.spec.zones ?? [], state.timeMs, state.zoneTimers);
+  staticLayer.draw(ctx, level, paintStaticLayer);
+  drawAnimatedProps(ctx, level.spec, state.timeMs, reducedMotion);
+  drawZones(ctx, level, state, reducedMotion);
+  drawRouteHints(ctx, state, level, reducedMotion);
   drawCounter(ctx, level, state);
   drawSlots(ctx, state, level, view);
-  const reducedMotion = view.reducedMotion === true;
 
   drawEffects(ctx, state, "heal", reducedMotion);
   drawEffects(ctx, state, "splash", reducedMotion);
   drawEnemies(ctx, state, reducedMotion);
-  drawTowers(ctx, state, level);
+  drawTowers(ctx, state, level, reducedMotion);
   drawProjectiles(ctx, state);
   drawBeams(ctx, state);
   drawEffects(ctx, state, "pop", reducedMotion);
   drawEffects(ctx, state, "steal", reducedMotion);
   drawRangePreview(ctx, state, level, view);
+}
+
+/**
+ * 整場不會變的東西。由靜態圖層快取呼叫：正常情況下一場只跑一次
+ * （加上每次畫布尺寸改變）。
+ *
+ * 順序就是前後層次：地板 → 裝飾 → 路面 → 終點的墊子 → 入口的門 → 地形區的底。
+ */
+export function paintStaticLayer(
+  ctx: CanvasRenderingContext2D,
+  level: CompiledLevel,
+): void {
+  const { theme } = level.spec;
+
+  drawFloor(ctx, theme.floor, theme.floorEdge);
+  // 裝飾在路面底下，路會蓋住道具下緣，畫面才有前後層次。
+  drawStaticProps(ctx, level.spec);
+  drawPaths(ctx, level, theme.path, theme.pathEdge);
+
+  // 多條路常常共用同一個終點；同一點只畫一塊墊子。
+  for (let i = 0; i < level.paths.length; i += 1) {
+    const end = endOf(level.paths[i].points);
+    let drawn = false;
+    for (let j = 0; j < i; j += 1) {
+      const other = endOf(level.paths[j].points);
+      if (other.x === end.x && other.y === end.y) drawn = true;
+    }
+    if (!drawn) drawGoalMarker(ctx, end);
+  }
+
+  const entries = getPathEntries(level);
+  for (let i = 0; i < entries.length; i += 1) {
+    drawEntranceMarker(ctx, entries[i]);
+  }
+
+  drawZoneBases(ctx, level.spec.zones ?? NO_ZONES);
+}
+
+const NO_ZONES: never[] = [];
+const PATH_DASH = [10, 14];
+const SLOT_DASH = [5, 5];
+const RANGE_DASH = [8, 6];
+const NO_DASH: number[] = [];
+
+function endOf(points: Vec2[]): Vec2 {
+  return points[points.length - 1];
 }
 
 function drawFloor(
@@ -106,11 +193,7 @@ function drawPaths(
   ctx.lineJoin = "round";
 
   for (const compiled of level.paths) {
-    ctx.beginPath();
-    compiled.points.forEach((point, index) => {
-      if (index === 0) ctx.moveTo(point.x, point.y);
-      else ctx.lineTo(point.x, point.y);
-    });
+    tracePolyline(ctx, compiled.points);
 
     ctx.strokeStyle = pathEdge;
     ctx.lineWidth = PATH_WIDTH;
@@ -123,9 +206,55 @@ function drawPaths(
     // 中線的虛線，讓行進方向看得出來
     ctx.strokeStyle = pathEdge;
     ctx.lineWidth = 2;
-    ctx.setLineDash([10, 14]);
+    ctx.setLineDash(PATH_DASH);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(NO_DASH);
+  }
+}
+
+function tracePolyline(ctx: CanvasRenderingContext2D, points: Vec2[]): void {
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i += 1) {
+    ctx.lineTo(points[i].x, points[i].y);
+  }
+}
+
+/**
+ * 路線提示。
+ *
+ * - 準備階段：每個入口後面一排流動的 V 形箭頭——「怪會從這裡進來、往這邊走」。
+ * - 這一波（準備中就是即將開始的那一波）有飛行怪：畫出牠們的直線航線。
+ *   準備階段畫得明顯一點；開打之後淡下來，還看得到但不搶畫面。
+ */
+function drawRouteHints(
+  ctx: CanvasRenderingContext2D,
+  state: BattleState,
+  level: CompiledLevel,
+  reducedMotion: boolean,
+): void {
+  const prep = state.phase === "prep";
+
+  if (prep || state.phase === "wave") {
+    drawFlightRoutes(
+      ctx,
+      level,
+      flyingPathIndices(level, state.waveIndex),
+      prep ? 0.6 : 0.28,
+    );
+  }
+
+  if (!prep) return;
+
+  const entries = getPathEntries(level);
+  for (let i = 0; i < level.paths.length; i += 1) {
+    drawDirectionChevrons(
+      ctx,
+      level.paths[i],
+      entries[i],
+      state.timeMs,
+      reducedMotion,
+    );
   }
 }
 
@@ -182,10 +311,8 @@ function drawSlots(
   level: CompiledLevel,
   view: ViewState,
 ): void {
-  const occupied = new Set(state.towers.map((tower) => tower.slotId));
-
   for (const slot of level.slots) {
-    if (occupied.has(slot.id)) continue;
+    if (isOccupied(state, slot.id)) continue;
 
     const isHovered = view.hoveredSlotId === slot.id;
     const isSelected = view.selectedSlotId === slot.id;
@@ -204,11 +331,9 @@ function drawSlots(
 
     ctx.strokeStyle = isSelected ? "#ff6f9f" : "#c9b7a6";
     ctx.lineWidth = 2;
-    ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.arc(0, 0, SLOT_RADIUS, 0, Math.PI * 2);
+    ctx.setLineDash(SLOT_DASH);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(NO_DASH);
 
     // 空塔位的加號
     ctx.strokeStyle = isSelected ? "#ff6f9f" : "#bda993";
@@ -224,17 +349,29 @@ function drawSlots(
   }
 }
 
+/** 塔最多十幾座，線性找一遍比每幀建一個 Set 便宜。 */
+function isOccupied(state: BattleState, slotId: string): boolean {
+  for (let i = 0; i < state.towers.length; i += 1) {
+    if (state.towers[i].slotId === slotId) return true;
+  }
+  return false;
+}
+
 function drawTowers(
   ctx: CanvasRenderingContext2D,
   state: BattleState,
   level: CompiledLevel,
+  reducedMotion: boolean,
 ): void {
+  const cheered = buffTracker.update(state, level);
+
   for (const tower of state.towers) {
     const slot = level.slotById.get(tower.slotId);
     const pet = getCharacter(tower.characterId);
     if (!slot || !pet) continue;
 
     const element = pet.elements[0];
+    const archetype = ARCHETYPE_BY_ELEMENT[element];
     // 開火後短暫放大，給一點「打出去了」的手感。
     const punch = 1 + (tower.recoilMs / 120) * 0.12;
 
@@ -248,8 +385,6 @@ function drawTowers(
 
     ctx.strokeStyle = ELEMENT_COLOR[element];
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, SLOT_RADIUS + 4, 0, Math.PI * 2);
     ctx.stroke();
 
     const sprite = getSprite(pet.sprite);
@@ -266,16 +401,22 @@ function drawTowers(
       ctx.fill();
     }
 
-    // 等級圓點
-    for (let i = 0; i < tower.level; i += 1) {
-      ctx.fillStyle = "#ffb020";
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(-6 + i * 6, SLOT_RADIUS + 8, 2.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    // 攻速被加快的塔：應援塔圈到的、全場大合唱中的、自己開了彈幕的。
+    // 應援塔本身不攻擊，沒有攻速可加，不標。
+    if (
+      archetype !== "cheer" &&
+      (cheered.has(tower.slotId) || state.choirMs > 0 || tower.frenzyMs > 0)
+    ) {
+      drawBuffMark(ctx, state.timeMs, reducedMotion);
     }
+
+    drawLevelPips(ctx, tower.level);
+    drawMuzzle(
+      ctx,
+      ATTACK_STYLE_BY_ARCHETYPE[archetype],
+      ELEMENT_COLOR[element],
+      tower.recoilMs,
+    );
 
     ctx.restore();
   }
@@ -288,129 +429,19 @@ function drawEnemies(
 ): void {
   for (const enemy of state.enemies) {
     const spec = getEnemy(enemy.kind);
-    const wobblePhase = (state.timeMs / 320 + enemy.uid * 0.7) % (Math.PI * 2);
-    const bob =
-      enemy.stunMs > 0 ? 0 : Math.sin(wobblePhase) * spec.radius * 0.1;
-
-    ctx.save();
-    ctx.translate(enemy.x, enemy.y + bob);
-
-    if (spec.flying) {
-      ctx.fillStyle = "rgba(0,0,0,0.08)";
-      ctx.beginPath();
-      ctx.ellipse(
-        0,
-        spec.radius * 1.5,
-        spec.radius * 0.7,
-        spec.radius * 0.22,
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
-    }
-
+    // 之後換成正式圖檔時填 spec.sprite；圖還沒載完就先畫程式造型。
     const sprite = spec.sprite ? getSprite(spec.sprite) : null;
-    if (sprite) {
-      const size = spec.radius * 2.4;
-      const scale = size / Math.max(sprite.width, sprite.height);
-      ctx.drawImage(
-        sprite,
-        (-sprite.width * scale) / 2,
-        (-sprite.height * scale) / 2,
-        sprite.width * scale,
-        sprite.height * scale,
-      );
-    } else {
-      drawEnemyShape(ctx, spec, spec.radius, wobblePhase / (Math.PI * 2));
-    }
-
-    // 受擊閃白。減少動態時不畫——速射塔打起來是一秒好幾次的白光閃爍。
-    if (enemy.flashMs > 0 && !reducedMotion) {
-      ctx.globalAlpha = (enemy.flashMs / 90) * 0.65;
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(0, 0, spec.radius * 1.05, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-
-    drawStatusRing(ctx, enemy, spec.radius);
-    ctx.restore();
-
-    drawHealthBar(ctx, enemy, spec.radius);
+    drawEnemy(
+      ctx,
+      enemy,
+      spec,
+      state.timeMs,
+      reducedMotion,
+      sprite,
+      sprite?.width ?? 0,
+      sprite?.height ?? 0,
+    );
   }
-}
-
-/** 減速畫藍圈、暈眩畫紫圈、護盾畫外框。 */
-function drawStatusRing(
-  ctx: CanvasRenderingContext2D,
-  enemy: LiveEnemy,
-  radius: number,
-): void {
-  if (enemy.shieldHp > 0) {
-    ctx.strokeStyle = "rgba(150,200,255,0.9)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 1.35, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  if (enemy.dotMs > 0) {
-    // 中毒 / 燒傷：沿著身體邊緣點一圈小點
-    ctx.fillStyle = enemy.dotColor;
-    for (let i = 0; i < 6; i += 1) {
-      const angle = (i / 6) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.arc(
-        Math.cos(angle) * radius * 1.1,
-        Math.sin(angle) * radius * 1.1,
-        radius * 0.13,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
-    }
-  }
-
-  if (enemy.stunMs > 0) {
-    ctx.strokeStyle = "rgba(195,156,240,0.95)";
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 1.2, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  } else if (enemy.slowMs > 0) {
-    ctx.strokeStyle = "rgba(91,184,232,0.85)";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 1.2, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-function drawHealthBar(
-  ctx: CanvasRenderingContext2D,
-  enemy: LiveEnemy,
-  radius: number,
-): void {
-  if (enemy.hp >= enemy.maxHp && enemy.shieldHp <= 0) return;
-
-  const width = Math.max(24, radius * 2);
-  const height = 4;
-  const x = enemy.x - width / 2;
-  const y = enemy.y - radius - 12;
-  const ratio = Math.max(0, enemy.hp / enemy.maxHp);
-
-  ctx.fillStyle = "rgba(0,0,0,0.25)";
-  roundedRect(ctx, x, y, width, height, 2);
-  ctx.fill();
-
-  ctx.fillStyle =
-    ratio > 0.5 ? "#67c96a" : ratio > 0.25 ? "#f2b544" : "#ef5f6b";
-  roundedRect(ctx, x, y, width * ratio, height, 2);
-  ctx.fill();
 }
 
 function drawProjectiles(
@@ -526,6 +557,9 @@ function drawProjectiles(
     }
 
     ctx.restore();
+
+    // 快飛到的時候在落點畫命中特效，每種飛行道具的樣子不同。
+    drawImpact(ctx, projectile);
   }
 }
 
@@ -556,11 +590,7 @@ function drawBeams(ctx: CanvasRenderingContext2D, state: BattleState): void {
 }
 
 function strokePolyline(ctx: CanvasRenderingContext2D, points: Vec2[]): void {
-  ctx.beginPath();
-  points.forEach((point, index) => {
-    if (index === 0) ctx.moveTo(point.x, point.y);
-    else ctx.lineTo(point.x, point.y);
-  });
+  tracePolyline(ctx, points);
   ctx.stroke();
 }
 
@@ -681,7 +711,10 @@ function drawCrumbs(
   ctx.restore();
 }
 
-/** 選到某個塔位時畫出射程圈：已有塔就看塔的，還沒放就預覽要放的那隻。 */
+/**
+ * 選到某個塔位時畫出射程圈：已有塔就看塔的，還沒放就預覽要放的那隻。
+ * 射程一律走 getTowerStatsAtSlot，所以糖霜池的加成會反映在圈的大小上。
+ */
 function drawRangePreview(
   ctx: CanvasRenderingContext2D,
   state: BattleState,
@@ -693,7 +726,10 @@ function drawRangePreview(
   const slot = level.slotById.get(view.selectedSlotId);
   if (!slot) return;
 
-  const tower = state.towers.find((t) => t.slotId === view.selectedSlotId);
+  let tower = null;
+  for (let i = 0; i < state.towers.length; i += 1) {
+    if (state.towers[i].slotId === view.selectedSlotId) tower = state.towers[i];
+  }
   const pet = tower
     ? getCharacter(tower.characterId)
     : view.previewCharacterId
@@ -716,28 +752,9 @@ function drawRangePreview(
 
   ctx.strokeStyle = "rgba(255,111,159,0.75)";
   ctx.lineWidth = 2;
-  ctx.setLineDash([8, 6]);
+  ctx.setLineDash(RANGE_DASH);
   ctx.beginPath();
   ctx.arc(slot.x, slot.y, stats.range, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.setLineDash([]);
-}
-
-/** 準備階段在路徑起點畫個箭頭，提示怪會從哪裡進來。 */
-export function drawSpawnHint(
-  ctx: CanvasRenderingContext2D,
-  level: CompiledLevel,
-  timeMs: number,
-): void {
-  for (const compiled of level.paths) {
-    const pulse = (timeMs / 900) % 1;
-    const point = pointAtDistance(compiled, pulse * 70);
-
-    ctx.globalAlpha = 0.8 - pulse * 0.6;
-    ctx.fillStyle = "#ff6f9f";
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
+  ctx.setLineDash(NO_DASH);
 }

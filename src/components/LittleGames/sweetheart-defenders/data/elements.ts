@@ -35,17 +35,6 @@ export const ARCHETYPE_BY_ELEMENT: Record<Element, TowerArchetype> = {
   star: "cheer",
 };
 
-export const ELEMENT_LABEL_ZH: Record<Element, string> = {
-  spark: "閃電",
-  tide: "潮汐",
-  leaf: "草葉",
-  light: "光輝",
-  dream: "夢境",
-  ember: "火花",
-  crystal: "晶石",
-  star: "星辰",
-};
-
 export const ELEMENT_COLOR: Record<Element, string> = {
   spark: "#f7c948",
   tide: "#5bb8e8",
@@ -67,28 +56,6 @@ export const ATTACK_STYLE_BY_ARCHETYPE: Record<TowerArchetype, AttackStyle> = {
   burst: "mortar",
   cannon: "shard",
   cheer: "aura",
-};
-
-export const ARCHETYPE_LABEL_ZH: Record<TowerArchetype, string> = {
-  rapid: "速射",
-  syrup: "糖漿",
-  vine: "藤蔓",
-  sniper: "狙擊",
-  lullaby: "催眠",
-  burst: "爆裂",
-  cannon: "重砲",
-  cheer: "應援",
-};
-
-export const ARCHETYPE_DESC_ZH: Record<TowerArchetype, string> = {
-  rapid: "打得又快又碎，適合清一大群小怪。",
-  syrup: "把怪黏住變慢，自己傷害不高。",
-  vine: "在腳邊灑範圍傷害，怪走過去會一直扣血。",
-  sniper: "射程超遠、一發很痛，但要等很久。",
-  lullaby: "有機率讓怪睡著站在原地。",
-  burst: "打中會爆炸，波及旁邊的怪。",
-  cannon: "傷害最高又能穿透護甲，可惜很慢。",
-  cheer: "不攻擊，但讓旁邊的夥伴打得更快。",
 };
 
 /**
@@ -141,7 +108,9 @@ export const ARCHETYPE_BASE: Record<
   sniper: {
     range: 338,
     damage: 34,
-    cooldownMs: 1600,
+    // 1600 → 2000：「要等很久」得是真的。1600 時六座升滿的狙擊自己就能三星
+    // 打完第 10 關，射程蓋住半張圖、秒傷又跟重砲一樣高。
+    cooldownMs: 2000,
     splashRadius: 0,
     slowFactor: 0,
     stunChance: 0,

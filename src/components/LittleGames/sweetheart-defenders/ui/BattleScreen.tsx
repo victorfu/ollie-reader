@@ -15,17 +15,25 @@ import {
 } from "../constants";
 import { getCharacter } from "../data/characters";
 import { playMusic, playSfx, stopMusic } from "../audio";
+import { createBattleSoundTracker } from "../battleSounds";
 import { getEnemy } from "../data/enemies";
 import { previewWave } from "../engine/waves";
 import { celebrateClear } from "../render/celebrate";
 import type { RunOutcome } from "../engine/progress";
 import {
   compileLevel,
+  canCastTeamUltimate,
   createBattle,
+  getUltimateStatus,
   stepSimulation,
   type CompiledLevel,
 } from "../engine/simulation";
-import { drawSpawnHint, renderBattle, type ViewState } from "../render/renderer";
+import {
+  restoreBattle,
+  snapshotBattle,
+  type BattleSnapshot,
+} from "../engine/snapshot";
+import { renderBattle, type ViewState } from "../render/renderer";
 import { preloadSprites } from "../render/sprites";
 import type {
   BattleState,
@@ -40,10 +48,17 @@ import { Hud } from "./Hud";
 import { ResultDialog } from "./ResultDialog";
 import { TowerPanel } from "./TowerPanel";
 import { UltimateBar } from "./UltimateBar";
+import { T } from "../../../common/T";
+import { levelNameKey } from "./names";
+import { FOCUS_RING_SCOPE } from "./a11y";
+import type { RunRewardSummary } from "./rewards";
+import { RotateNotice } from "./RotateNotice";
+import { TutorialBanner, TutorialSlotRings } from "./TutorialBanner";
+import { useBattleTutorial } from "./useBattleTutorial";
 
 type TowerSummary = Pick<
   LiveTower,
-  "slotId" | "characterId" | "level" | "spec"
+  "slotId" | "characterId" | "level" | "spec" | "paid" | "targeting"
 >;
 
 /**
@@ -87,6 +102,8 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
       characterId: tower.characterId,
       level: tower.level,
       spec: tower.spec,
+      paid: tower.paid,
+      targeting: tower.targeting,
     })),
     ultimateCharge: { ...state.ultimateCharge },
     teamCharge: state.teamCharge,
@@ -116,7 +133,9 @@ function sameSnapshot(a: HudSnapshot, b: HudSnapshot): boolean {
         tower.slotId === other.slotId &&
         tower.characterId === other.characterId &&
         tower.level === other.level &&
-        tower.spec === other.spec
+        tower.spec === other.spec &&
+        tower.paid === other.paid &&
+        tower.targeting === other.targeting
       );
     })
   );
@@ -146,6 +165,19 @@ type Props = {
   coinsEarned: number;
   isSettling: boolean;
   settlementError: ReactNode;
+  /** 兩份獎勵在這一場之後的狀態，結算頁的明細用 */
+  reward?: RunRewardSummary;
+  /** 這一場要不要帶新手教學（第一關、還沒看過的人） */
+  showTutorial?: boolean;
+  /** 教學看完或跳過 */
+  onTutorialDone?: () => void;
+  /** 重新載入前存下的快照；有的話從那一波的準備階段接著打（先暫停） */
+  resumeFrom?: BattleSnapshot | null;
+  /**
+   * 存檔點：每一波開打前（以及準備階段動過塔之後）給一份快照，
+   * 打完那一刻給 null 表示「這一場沒有東西可以接了」。
+   */
+  onCheckpoint?: (snapshot: BattleSnapshot | null) => void;
   onExit: () => void;
   onRetry: () => void;
   onFinished: (outcome: RunOutcome) => void;
@@ -162,6 +194,11 @@ export function BattleScreen({
   coinsEarned,
   isSettling,
   settlementError,
+  reward,
+  showTutorial = false,
+  onTutorialDone,
+  resumeFrom = null,
+  onCheckpoint,
   onExit,
   onRetry,
   onFinished,
@@ -173,25 +210,41 @@ export function BattleScreen({
 
   // 可變的模擬狀態。放在 state 而不是 ref，是為了能在初始化時算出第一份快照；
   // 之後的變動一律由迴圈搬進 hud，不靠 React 重繪。
-  const [battle] = useState<BattleState>(() =>
-    createBattle(compiled, 1),
+  // 快照套不上這張地圖（restoreBattle 回 null）就當作沒有，照常開新的一場。
+  const [resumed] = useState<BattleState | null>(() =>
+    resumeFrom ? restoreBattle(resumeFrom, compiled) : null,
+  );
+  const [battle] = useState<BattleState>(
+    () => resumed ?? createBattle(compiled, 1),
   );
   const [hud, setHud] = useState<HudSnapshot>(() =>
     snapshotOf(battle, level.waves.length),
   );
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
-  const [paused, setPaused] = useState(false);
+  // 接回來的戰鬥先停著：小孩可能還沒回到螢幕前，不能一載入就開始倒數。
+  const [paused, setPaused] = useState(resumed !== null);
+  const [resumeNotice, setResumeNotice] = useState(resumed !== null);
   // 戰鬥中按返回鍵先問一句；問的期間模擬停住。
   const [confirmingExit, setConfirmingExit] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [previewCharacterId, setPreviewPetId] = useState<string | null>(null);
+  // 畫布實際的縮放倍率；直放的手機上小到塔位點不到時，用它決定要不要請玩家轉橫。
+  const [stageScale, setStageScale] = useState(0);
 
   const commandQueue = useRef<Command[]>([]);
   const pausedRef = useRef(false);
   const onFinishedRef = useRef(onFinished);
+  const onCheckpointRef = useRef(onCheckpoint);
+  const squadIdsRef = useRef<string[]>([]);
+  useEffect(() => {
+    onCheckpointRef.current = onCheckpoint;
+    squadIdsRef.current = availableCharacters.map((character) => character.id);
+  }, [onCheckpoint, availableCharacters]);
   // 結算是每場只能發生一次的事件。即使 React 因為 props 變動重建 rAF effect，
   // 也不能重新發獎勵、音效或彩帶；這個 ref 的生命週期跟整場 BattleScreen 一致。
   const reportedRef = useRef(false);
+  // 迴圈在結算、特效淡完之後會停；畫布被重設大小（內容會被清空）時用它補畫一幀。
+  const wakeLoopRef = useRef<() => void>(() => {});
   const viewRef = useRef<ViewState>({
     selectedSlotId: null,
     hoveredSlotId: null,
@@ -249,7 +302,7 @@ export function BattleScreen({
     return () => stopMusic();
   }, [level]);
 
-  // 依容器大小等比縮放 canvas（letterbox）；模擬與繪製維持 960×540 邏輯座標。
+  // 依容器大小等比縮放 canvas（letterbox）；模擬與繪製維持 WIDTH×HEIGHT 邏輯座標。
   useEffect(() => {
     const canvas = canvasRef.current;
     const stage = stageRef.current;
@@ -258,6 +311,7 @@ export function BattleScreen({
     const resize = () => {
       const available = stage.getBoundingClientRect();
       const scale = Math.min(available.width / WIDTH, available.height / HEIGHT);
+      setStageScale(scale);
       const displayW = Math.max(1, WIDTH * scale);
       const displayH = Math.max(1, HEIGHT * scale);
       const dpr = window.devicePixelRatio || 1;
@@ -271,6 +325,8 @@ export function BattleScreen({
       if (ctx) {
         ctx.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0);
       }
+      // 改寬高會清空畫布；迴圈如果已經停了，叫它補畫一幀。
+      wakeLoopRef.current();
     };
 
     resize();
@@ -278,9 +334,27 @@ export function BattleScreen({
     observer.observe(stage);
     window.addEventListener("resize", resize);
 
+    // devicePixelRatio 變了（把視窗拖到另一個螢幕、瀏覽器縮放）不會觸發 resize。
+    // 這種 media query 只對「現在這個倍率」成立，所以每變一次就要重新註冊。
+    let dprQuery: MediaQueryList | null = null;
+    const onDprChange = () => {
+      resize();
+      watchDpr();
+    };
+    const watchDpr = () => {
+      dprQuery?.removeEventListener?.("change", onDprChange);
+      dprQuery =
+        window.matchMedia?.(
+          `(resolution: ${window.devicePixelRatio || 1}dppx)`,
+        ) ?? null;
+      dprQuery?.addEventListener?.("change", onDprChange);
+    };
+    watchDpr();
+
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", resize);
+      dprQuery?.removeEventListener?.("change", onDprChange);
     };
   }, []);
 
@@ -289,15 +363,28 @@ export function BattleScreen({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    // loop 是函式宣告，TypeScript 不會把上面的 null 檢查帶進去。
+    const surface: HTMLCanvasElement = canvas;
     let frame = 0;
     let previous = performance.now();
     let accumulator = 0;
     // 音效靠比對前後幀的狀態觸發——模擬層不知道有喇叭這回事，也不該知道。
     let lastPhase = battle.phase;
     let lastCakes = battle.cakes;
+    // 存檔點只在「進入準備階段」與「準備階段動過塔」時寫，不是每幀。
+    // 一開場（或接回來）先寫一次，這樣第一波還沒打就重新載入也接得回來。
+    let checkpointDue = true;
+    // 塔開火、怪被打倒、Boss 登場的聲音：每幀比對狀態觸發（見 battleSounds.ts）。
+    const sounds = createBattleSoundTracker();
+    let running = false;
 
-    const loop = (now: number) => {
+    const schedule = () => {
+      running = true;
       frame = requestAnimationFrame(loop);
+    };
+
+    function loop(now: number) {
+      running = false;
 
       // 分頁切回來時 elapsed 會很大，夾住避免一次補上千步。
       const elapsed = Math.min(250, now - previous);
@@ -311,6 +398,7 @@ export function BattleScreen({
           const commands = commandQueue.current;
           commandQueue.current = [];
           stepSimulation(battle, compiled, commands, 0);
+          checkpointDue = true;
         }
       } else {
         accumulator += elapsed * battle.speed;
@@ -319,6 +407,7 @@ export function BattleScreen({
         while (accumulator >= STEP_MS && steps < MAX_STEPS_PER_FRAME) {
           const commands = commandQueue.current;
           commandQueue.current = [];
+          if (commands.length > 0) checkpointDue = true;
           stepSimulation(battle, compiled, commands, STEP_MS);
           accumulator -= STEP_MS;
           steps += 1;
@@ -326,21 +415,27 @@ export function BattleScreen({
         if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
       }
 
-      const ctx = canvas.getContext("2d");
+      const ctx = surface.getContext("2d");
       if (ctx) {
         renderBattle(ctx, battle, compiled, viewRef.current);
-        if (battle.phase === "prep") drawSpawnHint(ctx, compiled, battle.timeMs);
       }
+      sounds.update(battle);
 
       if (battle.cakes < lastCakes) playSfx("cakeLost");
       lastCakes = battle.cakes;
+
+      if (battle.phase === "prep" && (checkpointDue || lastPhase !== "prep")) {
+        onCheckpointRef.current?.(
+          snapshotBattle(battle, compiled, squadIdsRef.current),
+        );
+      }
+      checkpointDue = false;
 
       if (battle.phase !== lastPhase) {
         if (battle.phase === "wave") {
           playSfx("waveStart");
           // Boss 波換成比較緊張的曲子。
           playMusic(isBossWave(level, battle.waveIndex) ? "boss" : "battle");
-          if (isBossWave(level, battle.waveIndex)) playSfx("bossWarn");
         }
         lastPhase = battle.phase;
       }
@@ -361,6 +456,8 @@ export function BattleScreen({
           waveIndex: battle.waveIndex,
         };
         setOutcome(result);
+        // 先清存檔點再結算：結算之後重新載入不能再接回這一場。
+        onCheckpointRef.current?.(null);
         onFinishedRef.current(result);
 
         stopMusic();
@@ -371,10 +468,28 @@ export function BattleScreen({
           playSfx("lost");
         }
       }
-    };
 
-    frame = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(frame);
+      // 結算完、最後的特效也淡完之後就不必再畫了：結算視窗可以開很久，
+      // 不該在它後面每秒空轉 60 幀。
+      const settled =
+        reportedRef.current &&
+        battle.effects.length === 0 &&
+        battle.projectiles.length === 0 &&
+        battle.beams.length === 0;
+      if (!settled) schedule();
+    }
+
+    wakeLoopRef.current = () => {
+      if (running) return;
+      // 停了一陣子才被叫醒：不要把中間那段時間當成要補的模擬時間。
+      previous = performance.now();
+      schedule();
+    };
+    schedule();
+    return () => {
+      wakeLoopRef.current = () => {};
+      cancelAnimationFrame(frame);
+    };
     // level 是整個 prop 而不是 level.waves.length：迴圈現在也要靠它判斷這一波
     // 是不是 Boss 波。呼叫端用 key 綁定關卡，所以它在元件的生命週期內不會變。
   }, [battle, compiled, level]);
@@ -447,11 +562,24 @@ export function BattleScreen({
   );
   const selectedCharacter = selectedTower ? getCharacter(selectedTower.characterId) : undefined;
 
+  // 新手教學只讀快照、不送指令；步驟與提示圈都在 hook 裡算。
+  const tutorial = useBattleTutorial({
+    enabled: showTutorial,
+    hud,
+    selectedSlotId,
+    slots: compiled.slots,
+    onDone: onTutorialDone,
+  });
+  const tutorialStep = outcome ? null : tutorial.step;
+
   return (
-    <div className="relative flex h-full w-full flex-col">
+    <div
+      className={`group/tutorial relative flex h-full w-full flex-col ${FOCUS_RING_SCOPE}`}
+      data-tutorial-step={tutorialStep ?? undefined}
+    >
       <Hud
         hud={hud}
-        levelName={level.nameZh}
+        levelName={<T k={levelNameKey(level.id)} />}
         nextWave={level.waves[hud.waveNumber - 1]}
         paused={paused}
         audio={audio}
@@ -459,10 +587,49 @@ export function BattleScreen({
         onToggleSpeed={() =>
           enqueue({ kind: "setSpeed", multiplier: hud.speed === 1 ? 2 : 1 })
         }
-        onTogglePause={() => setPaused((current) => !current)}
+        onTogglePause={() => {
+          setResumeNotice(false);
+          setPaused((current) => !current);
+        }}
         onExit={requestExit}
         exitDisabled={isSettling}
       />
+
+      {tutorialStep && (
+        <TutorialBanner tutorial={tutorial} squad={availableCharacters} />
+      )}
+
+      {resumeNotice && paused && !outcome && (
+        <div
+          role="status"
+          data-testid="resume-notice"
+          className="pointer-events-none absolute inset-x-0 top-16 z-30 flex justify-center px-3"
+        >
+          <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-[16px] border border-black/5 bg-white/92 px-4 py-2 shadow-lg backdrop-blur-xl">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-slate-800">
+                <T
+                  k="defenders.resume.notice"
+                  params={{ wave: hud.waveNumber }}
+                />
+              </p>
+              <p className="text-xs leading-snug text-slate-500">
+                <T k="defenders.resume.detail" />
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setResumeNotice(false);
+                setPaused(false);
+              }}
+              className="min-h-11 shrink-0 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98]"
+            >
+              <T k="defenders.resume.continue" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 面板定位在畫布這一層，不是整個畫面，才不會蓋到上面的 HUD 按鈕。 */}
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -475,12 +642,18 @@ export function BattleScreen({
             background: `radial-gradient(circle at 50% 40%, ${level.theme.floor}, ${level.theme.floorEdge})`,
           }}
         >
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            className="touch-manipulation rounded-[16px] shadow-[0_18px_50px_rgba(180,120,150,0.28)] ring-1 ring-black/5"
-          />
+          {/* 包一層跟畫布一樣大的定位容器，教學的提示圈才能用百分比對到塔位。 */}
+          <div className="relative">
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              className="block touch-manipulation rounded-[16px] shadow-[0_18px_50px_rgba(180,120,150,0.28)] ring-1 ring-black/5"
+            />
+            {tutorialStep && (
+              <TutorialSlotRings tutorial={tutorial} slots={compiled.slots} />
+            )}
+          </div>
         </div>
 
         {/* 絕招列永遠在底部同一個位置；塔位面板開起來時讓位（隱藏但不卸載，
@@ -494,11 +667,14 @@ export function BattleScreen({
             hasEnemies={hud.hasEnemies}
             hidden={selectedSlotId !== null}
             onCast={(characterId) => {
-              playSfx("upgrade");
+              // 按鈕亮不亮看的是上一幀的畫面；真的放得出去才出聲。
+              if (getUltimateStatus(battle, characterId) === "ready") {
+                playSfx("ultimate");
+              }
               enqueue({ kind: "castUltimate", characterId });
             }}
             onCastTeam={() => {
-              playSfx("unlock");
+              if (canCastTeamUltimate(battle)) playSfx("teamUltimate");
               enqueue({ kind: "castTeamUltimate" });
             }}
           />
@@ -510,6 +686,7 @@ export function BattleScreen({
             pet={selectedCharacter}
             frosting={hud.frosting}
             availableCharacters={availableCharacters}
+            fieldTowers={hud.towers}
             previewCharacterId={previewCharacterId}
             onPreviewCharacter={setPreviewPetId}
             onPlace={(characterId) => {
@@ -526,10 +703,15 @@ export function BattleScreen({
               enqueue({ kind: "sellTower", slotId: selectedSlotId });
               closePanel();
             }}
+            onSetTargeting={(mode) =>
+              enqueue({ kind: "setTargeting", slotId: selectedSlotId, mode })
+            }
             onClose={closePanel}
           />
         )}
       </div>
+
+      {!outcome && !confirmingExit && <RotateNotice scale={stageScale} />}
 
       {confirmingExit && !outcome && (
         <ExitConfirmDialog onStay={stayInBattle} onLeave={onExit} />
@@ -539,6 +721,7 @@ export function BattleScreen({
         <ResultDialog
           outcome={outcome}
           coinsEarned={coinsEarned}
+          reward={reward}
           isSettling={isSettling}
           settlementError={settlementError}
           totalWaves={level.waves.length}

@@ -1,4 +1,5 @@
 import type { SpecPath } from "./data/specialisations";
+import type { TargetingMode } from "./engine/targeting";
 
 // 甜心防衛隊 — 全遊戲共用型別。
 // 這裡只放資料形狀，不放任何邏輯，也不 import 任何會碰到 DOM 的東西，
@@ -127,20 +128,6 @@ export type EnemyKind =
   | "macaron-queen"
   | "cake-titan";
 
-/**
- * 第一階段用 canvas 程式繪製的佔位圖形。等 AI 生圖做好之後，只要在
- * EnemySpec 填上 `sprite`，renderer 就會改畫圖片，邏輯完全不用動。
- */
-export type EnemyShape =
-  | "gumdrop"
-  | "pillow"
-  | "block"
-  | "bubble"
-  | "ghost"
-  | "swirl"
-  | "dome"
-  | "tier";
-
 export type EnemySpec = {
   id: EnemyKind;
   nameZh: string;
@@ -165,10 +152,9 @@ export type EnemySpec = {
   summon?: { kind: EnemyKind; count: number; everyMs: number };
   /** 週期上護盾 */
   shield?: { amount: number; everyMs: number };
-  /** 佔位繪製用的形狀與配色 */
-  shape: EnemyShape;
+  /** render/enemyArt.ts 畫這隻怪時用的配色；造型本身依 id 決定 */
   palette: { body: string; shade: string; accent: string };
-  /** 之後換成 AI 生圖時填這裡 */
+  /** 有正式圖檔時填這裡，renderer 會改畫圖片 */
   sprite?: string;
 };
 
@@ -339,6 +325,13 @@ export type LiveTower = {
   level: TowerLevel;
   /** 升到 4 級時選的專精路線；還沒升到就是 null */
   spec: SpecPath | null;
+  /** 先打誰（見 engine/targeting.ts）；預設打最接近櫃檯的 */
+  targeting: TargetingMode;
+  /**
+   * 這座塔實際付過的糖霜：放下去的價錢（含同角色加價）加上每一次升級。
+   * 賣掉時照這個數字退款，不照底價重算。
+   */
+  paid: number;
   /** 距離下次可攻擊還要多久（毫秒） */
   cooldownMs: number;
   /** 本場累積傷害，結算頁顯示 */
@@ -449,6 +442,8 @@ export type Command =
   /** 升級。從 3 級升到 4 級時必須指定要走哪一條專精。 */
   | { kind: "upgradeTower"; slotId: string; spec?: SpecPath }
   | { kind: "sellTower"; slotId: string }
+  /** 改這座塔先打誰。空塔位、應援與藤蔓會被忽略。 */
+  | { kind: "setTargeting"; slotId: string; mode: TargetingMode }
   | { kind: "startWave" }
   | { kind: "setSpeed"; multiplier: 1 | 2 }
   /** 放這個角色的絕招。充能未滿、或需要對象但場上沒有怪時會被忽略（不扣充能）。 */

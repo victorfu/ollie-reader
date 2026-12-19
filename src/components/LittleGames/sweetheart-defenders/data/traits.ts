@@ -21,30 +21,6 @@ export const TRAIT_BY_SECONDARY_ELEMENT: Record<Element, TowerTrait> = {
   star: "encore",
 };
 
-export const TRAIT_LABEL_ZH: Record<TowerTrait, string> = {
-  pure: "純粹",
-  chain: "連鎖",
-  chill: "冰霜",
-  toxin: "毒液",
-  focus: "專注",
-  daze: "恍神",
-  scorch: "灼燒",
-  shred: "碎甲",
-  encore: "連擊",
-};
-
-export const TRAIT_DESC_ZH: Record<TowerTrait, string> = {
-  pure: "只有一種元素，攻擊力比較高。",
-  chain: "打中之後會彈到旁邊的怪身上。",
-  chill: "打中的怪會變慢一點。",
-  toxin: "打中的怪會中毒，血一直掉。",
-  focus: "射程更遠，打飛在天上的怪特別痛。",
-  daze: "有機會讓怪突然發呆停下來。",
-  scorch: "打中的地方會燒起來，旁邊的怪一起扣血。",
-  shred: "每打一下就削掉一點護甲，越打越痛。",
-  encore: "一直打同一隻怪的話會越打越快。",
-};
-
 /** 特性的基準數值。實際效果會再乘上 traitPower（隨稀有度與等級成長）。 */
 export const TRAIT_BASE = {
   /** 傷害直接加成，在 getTowerStats 就算進去 */

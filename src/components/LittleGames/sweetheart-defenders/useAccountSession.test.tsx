@@ -507,6 +507,104 @@ describe("account-scoped Sweetheart hooks", () => {
     expect(readCache("uid-b")?.levelStars[level]).toBeUndefined();
   });
 
+  it("reports the coins a guest's progress earned once the account sync lands", async () => {
+    const level = LEVELS[0].id;
+    writeCache(null, {
+      ...createEmptySave(),
+      levelStars: { [level]: 3 },
+    });
+    cloudMocks.syncCloudProgress.mockImplementationOnce(
+      async (_uid: string, save: ReturnType<typeof createEmptySave>) => ({
+        save: { ...save, claimedClear: [level], claimedThreeStars: [level] },
+        coinsEarned: 7,
+      }),
+    );
+    authState.user = { uid: "uid-a" };
+    await render();
+
+    expect(campaign.guestCredit?.coins).toBe(7);
+
+    // 之後切回分頁的同步不能再報一次，關掉之後也不能再冒出來。
+    await act(async () => {
+      campaign.dismissGuestCredit();
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(cloudMocks.syncCloudProgress).toHaveBeenCalledTimes(2);
+    expect(campaign.guestCredit).toBeNull();
+  });
+
+  it("does not re-announce a guest credit on later focus syncs", async () => {
+    const level = LEVELS[0].id;
+    writeCache(null, {
+      ...createEmptySave(),
+      levelStars: { [level]: 3 },
+    });
+    cloudMocks.syncCloudProgress
+      .mockImplementationOnce(
+        async (_uid: string, save: ReturnType<typeof createEmptySave>) => ({
+          save,
+          coinsEarned: 7,
+        }),
+      )
+      // 另一台裝置剛好有筆補發：那不是訪客進度換來的，不能算進這則通知。
+      .mockImplementationOnce(
+        async (_uid: string, save: ReturnType<typeof createEmptySave>) => ({
+          save,
+          coinsEarned: 5,
+        }),
+      );
+    authState.user = { uid: "uid-a" };
+    await render();
+    const first = campaign.guestCredit;
+    expect(first?.coins).toBe(7);
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(cloudMocks.syncCloudProgress).toHaveBeenCalledTimes(2);
+    expect(campaign.guestCredit).toEqual(first);
+  });
+
+  it("stays quiet when an account signs in with no guest progress to credit", async () => {
+    cloudMocks.syncCloudProgress.mockImplementationOnce(
+      async (_uid: string, save: ReturnType<typeof createEmptySave>) => ({
+        save,
+        coinsEarned: 9,
+      }),
+    );
+    authState.user = { uid: "uid-a" };
+    await render();
+
+    expect(campaign.guestCredit).toBeNull();
+  });
+
+  it("drops the guest credit notice when the account changes", async () => {
+    const level = LEVELS[0].id;
+    writeCache(null, {
+      ...createEmptySave(),
+      levelStars: { [level]: 3 },
+    });
+    cloudMocks.syncCloudProgress.mockImplementationOnce(
+      async (_uid: string, save: ReturnType<typeof createEmptySave>) => ({
+        save,
+        coinsEarned: 7,
+      }),
+    );
+    authState.user = { uid: "uid-a" };
+    await render();
+    expect(campaign.guestCredit?.coins).toBe(7);
+
+    authState.user = { uid: "uid-b" };
+    await render();
+
+    expect(campaign.guestCredit).toBeNull();
+  });
+
   it("keeps B's cache rather than A's roster when B's cloud read fails", async () => {
     gachaMocks.cached["uid-a"] = { "hello-kitty": 1 };
     gachaMocks.cached["uid-b"] = { "my-melody": 1 };

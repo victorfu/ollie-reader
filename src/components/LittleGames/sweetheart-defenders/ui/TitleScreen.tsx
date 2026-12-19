@@ -1,10 +1,19 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, BookOpen, CakeSlice, Lock, Star } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  CakeSlice,
+  Coins,
+  GraduationCap,
+  Lock,
+  LogIn,
+  Star,
+  X,
+} from "lucide-react";
 import { LEVELS } from "../data/levels";
 import { planSlots } from "../data/slotPlanner";
 import { CHARACTERS } from "../data/characters";
 import type { TowerCharacter } from "../types";
-import { getEnemy } from "../data/enemies";
 import { isLevelUnlocked, nextPlayableLevelId } from "../data/unlocks";
 import { previewWave } from "../engine/waves";
 import { playSfx } from "../audio";
@@ -14,8 +23,17 @@ import type { AudioControls } from "../useAudioSettings";
 import { AudioButton } from "./AudioControls";
 import { CharacterDex } from "./CharacterDex";
 import { useLanguage } from "../../../../hooks/useLanguage";
-import type { MessageKey } from "../../../../i18n/translate";
 import { T } from "../../../common/T";
+import { HintText } from "../../../common/HintText";
+import {
+  msg,
+  translate,
+  type Language,
+  type MessageKey,
+} from "../../../../i18n/translate";
+import { enemyNameKey, levelNameKey } from "./names";
+import { FOCUS_RING_SCOPE } from "./a11y";
+import type { EnemyKind } from "../types";
 
 const ACTUAL_SLOT_COUNTS = new Map(
   LEVELS.map((level) => [
@@ -32,6 +50,15 @@ type Props = {
   syncStatus: SyncStatus;
   isSignedIn: boolean;
   audio: AudioControls;
+  /** 訪客有多少代幣在等登入（星數達成但還沒入帳）。有登入時不顯示。 */
+  guestCoinsPending?: number;
+  /** 剛登入時，訪客進度換到的代幣數；0 或沒給就不顯示。 */
+  guestCredit?: number;
+  onDismissGuestCredit?: () => void;
+  /** 新手教學看過了沒；看過才給「重看」 */
+  tutorialDone?: boolean;
+  /** 把教學重設成沒看過，下次進第一關會再教一次 */
+  onReplayTutorial?: () => void;
   onStart: (levelId: string) => void;
   onExit?: () => void;
 };
@@ -56,11 +83,18 @@ export function TitleScreen({
   syncStatus,
   isSignedIn,
   audio,
+  guestCoinsPending = 0,
+  guestCredit = 0,
+  onDismissGuestCredit,
+  tutorialDone = false,
+  onReplayTutorial,
   onStart,
   onExit,
 }: Props) {
   const [dexOpen, setDexOpen] = useState(false);
-  const { t, language } = useLanguage();
+  // 按下「重看」之後按鈕會消失，留一句話說明教學會在哪裡出現。
+  const [tutorialArmed, setTutorialArmed] = useState(false);
+  const { t, tZh, language, showHints } = useLanguage();
   const nextLevelId = nextPlayableLevelId(levelStars);
   const clearedCount = LEVELS.filter(
     (level) => (levelStars[level.id] ?? 0) > 0,
@@ -72,7 +106,7 @@ export function TitleScreen({
 
   return (
     <div
-      className="relative flex h-screen w-full flex-col overflow-y-auto md:flex-row md:overflow-hidden"
+      className={`relative flex h-screen w-full flex-col overflow-y-auto md:flex-row md:overflow-hidden ${FOCUS_RING_SCOPE}`}
       style={{
         background:
           "radial-gradient(circle at 18% 18%, rgba(255,200,224,0.55), transparent 42%), radial-gradient(circle at 82% 12%, rgba(198,222,255,0.5), transparent 38%), radial-gradient(circle at 50% 100%, rgba(255,232,196,0.6), transparent 45%), #fff7fb",
@@ -106,7 +140,7 @@ export function TitleScreen({
                 collected: availableIds.length,
                 total: CHARACTERS.length,
               })}
-              className="flex min-h-11 items-center justify-center rounded-[10px] border border-black/5 bg-white px-3 text-[#ff6f9f] shadow-sm transition hover:bg-slate-50"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-[10px] border border-black/5 bg-white px-3 text-[#ff6f9f] shadow-sm transition hover:bg-slate-50"
             >
               <BookOpen size={18} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -154,6 +188,76 @@ export function TitleScreen({
           <SyncBadge status={syncStatus} isSignedIn={isSignedIn} />
         </div>
 
+        {/* 訪客拿不到扭蛋代幣，以前完全沒講；登入後才會一次補發。 */}
+        {!isSignedIn && (
+          <p className="flex items-start gap-1.5 rounded-[10px] border border-black/5 bg-sky-50/80 px-2.5 py-2 text-xs font-medium leading-snug text-sky-800">
+            <LogIn
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="mt-0.5 shrink-0"
+            />
+            <span>
+              {guestCoinsPending > 0 ? (
+                <T
+                  k="defenders.guest.titlePending"
+                  params={{ coins: guestCoinsPending }}
+                />
+              ) : (
+                <T k="defenders.guest.titleHint" />
+              )}
+            </span>
+          </p>
+        )}
+
+        {guestCredit > 0 && (
+          <div
+            role="status"
+            data-testid="guest-credit"
+            className="flex items-center gap-1.5 rounded-[10px] border border-black/5 bg-emerald-50/90 py-1 pl-2.5 pr-1 text-xs font-medium leading-snug text-emerald-800"
+          >
+            <Coins
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="shrink-0"
+            />
+            <span className="flex-1">
+              <T k="defenders.guest.credited" params={{ coins: guestCredit }} />
+            </span>
+            {onDismissGuestCredit && (
+              <button
+                type="button"
+                onClick={onDismissGuestCredit}
+                aria-label={t("defenders.guest.creditedDismiss")}
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[8px] text-emerald-700 transition hover:bg-black/5 active:scale-[0.98]"
+              >
+                <X size={16} strokeWidth={2} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {onReplayTutorial && tutorialDone && (
+          <button
+            type="button"
+            onClick={() => {
+              playSfx("select");
+              setTutorialArmed(true);
+              onReplayTutorial();
+            }}
+            className="flex min-h-11 items-center gap-1.5 self-start rounded-[10px] border border-black/5 bg-white/80 px-3 text-xs font-medium text-slate-600 shadow-sm transition hover:bg-white"
+          >
+            <GraduationCap size={15} strokeWidth={2} aria-hidden="true" />
+            <T k="defenders.tutorial.replay" />
+          </button>
+        )}
+        {tutorialArmed && !tutorialDone && (
+          <p role="status" className="text-xs font-medium text-slate-500">
+            <T k="defenders.tutorial.replayReady" />
+          </p>
+        )}
+
 
       </aside>
 
@@ -169,7 +273,7 @@ export function TitleScreen({
               const unlocked = isLevelUnlocked(level.id, levelStars);
               const isNext = level.id === nextLevelId && unlocked;
               const isLast = index === LEVELS.length - 1;
-              const newEnemies = newEnemyNames(index);
+              const newEnemies = newEnemyKinds(index);
               const record = bestWave[level.id] ?? 0;
 
               return (
@@ -192,7 +296,7 @@ export function TitleScreen({
                     type="button"
                     disabled={!unlocked}
                     onClick={() => onStart(level.id)}
-                    className={`flex flex-1 flex-col gap-1 rounded-[14px] border p-2.5 text-left shadow-sm transition sm:p-3 ${
+                    className={`flex min-w-0 flex-1 flex-col gap-1 rounded-[14px] border p-2.5 text-left shadow-sm transition sm:p-3 ${
                       !unlocked
                         ? "cursor-not-allowed border-black/5 bg-white/45"
                         : isNext
@@ -208,7 +312,7 @@ export function TitleScreen({
                       >
                         {/* 鎖定關也顯示真名 —— 下一張卡的「先通關「…」」本來就會
                             講出這一關的名字，藏了等於沒藏，只是讓地圖更難讀 */}
-                        {level.nameZh}
+                        <T k={levelNameKey(level.id)} />
                       </span>
 
                       {unlocked ? (
@@ -222,6 +326,7 @@ export function TitleScreen({
                           size={16}
                           strokeWidth={2}
                           className="shrink-0 text-slate-400"
+                          role="img"
                           aria-label={t("defenders.title.locked")}
                         />
                       )}
@@ -248,12 +353,31 @@ export function TitleScreen({
 
                           {newEnemies.length > 0 && (
                             <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-600">
+                              {/* 一串名字沒辦法當成單一字典參數，所以顯示與提示各組一次：
+                                  英文介面看英文名，提示裡是整句中文。 */}
+                              {showHints ? (
+                                <HintText
+                                  hint={tZh("defenders.title.newEnemies", {
+                                    names: enemyNames(newEnemies, "zh-TW"),
+                                  })}
+                                >
+                                  {t("defenders.title.newEnemies", {
+                                    names: enemyNames(newEnemies, language),
+                                  })}
+                                </HintText>
+                              ) : (
+                                t("defenders.title.newEnemies", {
+                                  names: enemyNames(newEnemies, language),
+                                })
+                              )}
+                            </span>
+                          )}
+
+                          {stars > 0 && (
+                            <span className="text-[11px] font-medium text-amber-600">
                               <T
-                                k="defenders.title.newEnemies"
-                                params={{
-                                  // 怪物名是內容、維持中文；只有分隔符號跟著語言。
-                                  names: newEnemies.join(language === "zh-TW" ? "、" : ", "),
-                                }}
+                                k="defenders.title.bestStars"
+                                params={{ stars }}
                               />
                             </span>
                           )}
@@ -271,7 +395,9 @@ export function TitleScreen({
                         <span className="text-xs text-slate-400">
                           <T
                             k="defenders.title.clearFirst"
-                            params={{ name: LEVELS[index - 1].nameZh }}
+                            params={{
+                              name: msg(levelNameKey(LEVELS[index - 1].id)),
+                            }}
                           />
                         </span>
                       )}
@@ -364,6 +490,7 @@ function StageBadge({
       {cleared && (
         <span
           className="mt-0.5 flex gap-px"
+          role="img"
           aria-label={t("defenders.title.stars", { stars })}
         >
           {[0, 1, 2].map((index) => (
@@ -382,7 +509,7 @@ function StageBadge({
 }
 
 /** 這一關比前面幾關多出哪些怪，讓玩家知道要準備什麼。 */
-function newEnemyNames(levelIndex: number): string[] {
+function newEnemyKinds(levelIndex: number): EnemyKind[] {
   const seenBefore = new Set(
     LEVELS.slice(0, levelIndex).flatMap((level) =>
       level.waves.flatMap((wave) => previewWave(wave).map((entry) => entry.kind)),
@@ -395,5 +522,12 @@ function newEnemyNames(levelIndex: number): string[] {
       .filter((kind) => !seenBefore.has(kind)),
   );
 
-  return [...introduced].map((kind) => getEnemy(kind).nameZh);
+  return [...introduced];
+}
+
+/** 怪物名照語言串成一句；分隔符號也跟著語言。 */
+function enemyNames(kinds: EnemyKind[], language: Language): string {
+  return kinds
+    .map((kind) => translate(language, enemyNameKey(kind)))
+    .join(language === "zh-TW" ? "、" : ", ");
 }

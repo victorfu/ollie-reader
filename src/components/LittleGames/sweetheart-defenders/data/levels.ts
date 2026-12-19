@@ -16,14 +16,32 @@ import type { LevelSpec } from "../types";
  * 難度大概多高。
  *
  * hpScale 是難度曲線本身：三種難度的選單拿掉之後（小朋友一律選輕鬆，等於
- * 同一份內容平衡了三次卻只有一次被玩到），鬆緊全部由這個值承擔。它照關卡
- * 順序從 1.3 每關 +0.05 遞增到 1.85，所以第一關可以零失誤過關，後面幾關
- * 隨便擺會漏個兩三塊蛋糕，但都還是過得了——整體偏簡單，但不是沒有取捨。
+ * 同一份內容平衡了三次卻只有一次被玩到），鬆緊全部由這個值承擔。
  *
- * 巧克力噴泉曾經是例外（維持 1）：螺旋路線的塔位涵蓋率比別張差。現在它
- * 回到曲線上（1.65，夾在糖果工廠 1.6 與蜂蜜漩渦 1.7 之間）——slotPlanner
- * 補齊了它少掉的那個塔位，而且實測六種預設隊伍只要有放絕招都過得了。
- * 它仍在待重畫清單裡，不按絕招的話是中段最難的一關。
+ * 這十二個值是用 engine/testBot.ts 的機器人一關一關量出來的（每關 6 支預設
+ * 隊伍 × 5 種擺放順序，絕招全開與完全不按各一輪），不是等差數列：
+ *   1.05 · 1.15 · 1.2 · 1.3 · 1.55 · 1.4 · 1.6 · 1.6 · 1.7 · 1.9 · 1.75 · 1.9
+ * 數字不單調是因為地圖本身不一樣難——雙入口又有飛行怪的第 4、6 關，同樣的
+ * 血量比單線的第 5、7 關難守；第 11 關一條路要擋兩隻蛋糕巨人，比四條長路的
+ * 壓軸關更吃緊。目標是「機器人量到的結果」大致一路變難：不按絕招時第一關
+ * 一塊不掉，第 2–7 關每支隊伍都過得了（平均守住 9 塊上下），第 8–12 關平均
+ * 守住 7–8 塊、30 場裡最多輸 6 場。engine/balance*.test.ts 鎖著這些結果。
+ *
+ * 十二張圖都重畫過了，levels.test.ts 對每一張用同一套幾何規則，沒有豁免
+ * 清單。每張圖的路線形狀刻意不同（折返、斜切、分岔、交叉、內旋、外旋），
+ * 不是同一條 S 形換顏色。
+ *
+ * 地形區（zones）從第二關開始慢慢加：
+ * - 糖霜池（sugarPool）一律壓在某一個塔位上，那個塔位射程 +20%。挑的多半是
+ *   「看起來普通、但射程一長就守得到第二段路」的位置，等於問玩家：這個
+ *   好位置要給誰？
+ * - 烤箱口（ovenVent）第四關才出現，每關只放一個小的（半徑 48）、直接壓在
+ *   路面上。它每 6 秒噴一次、一次燒掉軟糖六成多的血，所以一個標準大小的
+ *   火圈就佔全關總血量的 8% 上下——放兩個就會變成地圖自己在打。測試把
+ *   「沒人減速時的期望佔比」壓在 10% 以內；把怪用糖漿拖在火圈裡可以多吃
+ *   好幾次，那是玩家賺到的。
+ *
+ * 道具（props）只是佈景，擺在離路、離塔位、離地形區都夠遠的空地。
  */
 
 /**
@@ -80,7 +98,7 @@ const SHOP_PATH: LevelSpec = {
     intensity: 1,
     pathCount: 1,
   }),
-  hpScale: 1.3,
+  hpScale: 1.05,
   startingFrosting: 425,
   theme: {
     floor: "#fdf1e3",
@@ -133,6 +151,15 @@ const KITCHEN_CROSS: LevelSpec = {
     ],
   ],
   slotPlan: { count: 12 },
+  props: [
+    { kind: "planter", x: 60, y: 600 },
+    { kind: "lamp", x: 440, y: 70 },
+    { kind: "cakeStand", x: 880, y: 170 },
+    { kind: "planter", x: 1090, y: 70 },
+  ],
+  zones: [
+    { kind: "sugarPool", x: 548, y: 280, radius: 60 },
+  ],
   waves: buildWaves({
     swarm: ["gumdrop", "soda"],
     rush: ["marshmallow"],
@@ -142,7 +169,7 @@ const KITCHEN_CROSS: LevelSpec = {
     pathCount: 2,
   }),
   // 多一條路等於防線要拆成兩半，開場的錢得夠蓋兩邊，不然第一波就會漏。
-  hpScale: 1.35,
+  hpScale: 1.15,
   startingFrosting: 578,
   theme: {
     floor: "#eef4f7",
@@ -154,32 +181,64 @@ const KITCHEN_CROSS: LevelSpec = {
   coinReward: { clear: 70, threeStars: 45 },
 };
 
-/** 地圖 3「冰淇淋長廊」——長折返走廊，飛行的糖霜幽靈會抄對角線。 */
+/**
+ * 地圖「冰淇淋長廊」——從上緣進來走一段折返長廊，然後分岔成上下兩條櫃檯
+ * 通道，到櫃檯前才合流。
+ *
+ * 兩條路共用前六成（入口到 (150,340) 的岔口），所以前段的塔位兩路的怪都打
+ * 得到；岔開之後上道（y=480）較短、下道（y=650）較長，兩道之間那一排塔位
+ * （y≈562–577）同時貼著兩條。取捨是：把火力放在岔口前吃全部的怪，還是放在
+ * 兩道之間守最後一段。飛行的糖霜幽靈不管岔路，從入口直線飛向櫃檯（950px）。
+ *
+ * 長廊間距 260px（y=80 / 340），跟店門小徑一樣：速射只守得到自己那條，
+ * 重砲與狙擊才吃得到兩條。第一個烤箱口放在長廊的轉角 (1150,340)，所有走
+ * 地面的怪都會經過，旁邊放糖漿就能多燒一輪。
+ */
 const PARLOUR_HALL: LevelSpec = {
   id: "parlour-hall",
   nameZh: "冰淇淋長廊",
   paths: [
     [
-      { x: -60, y: 120 },
-      { x: 980, y: 120 },
-      { x: 980, y: 300 },
-      { x: 300, y: 300 },
-      { x: 300, y: 480 },
-      { x: 980, y: 480 },
-      { x: 980, y: 650 },
-      { x: 1210, y: 650 },
+      { x: 500, y: -60 },
+      { x: 500, y: 80 },
+      { x: 1150, y: 80 },
+      { x: 1150, y: 340 },
+      { x: 150, y: 340 },
+      { x: 150, y: 480 },
+      { x: 1150, y: 480 },
+      { x: 1150, y: 565 },
+      { x: 1215, y: 565 },
+    ],
+    [
+      { x: 500, y: -60 },
+      { x: 500, y: 80 },
+      { x: 1150, y: 80 },
+      { x: 1150, y: 340 },
+      { x: 150, y: 340 },
+      { x: 150, y: 650 },
+      { x: 1150, y: 650 },
+      { x: 1150, y: 565 },
+      { x: 1215, y: 565 },
     ],
   ],
   slotPlan: { count: 14 },
+  props: [
+    { kind: "sakura", x: 60, y: 70 },
+    { kind: "bench", x: 280, y: 140 },
+    { kind: "cakeStand", x: 920, y: 180 },
+  ],
+  zones: [
+    { kind: "ovenVent", x: 1150, y: 340, radius: 48 },
+  ],
   waves: buildWaves({
     swarm: ["gumdrop", "soda"],
     rush: ["marshmallow", "frosting-ghost"],
     tank: ["chocolate"],
     bosses: ["macaron-queen", "pudding-king"],
     intensity: 1.3,
-    pathCount: 1,
+    pathCount: 2,
   }),
-  hpScale: 1.45,
+  hpScale: 1.3,
   startingFrosting: 527,
   theme: {
     floor: "#fdf0f5",
@@ -191,25 +250,41 @@ const PARLOUR_HALL: LevelSpec = {
   coinReward: { clear: 80, threeStars: 50 },
 };
 
-/** 地圖 4「倉庫迴圈」——繞一大圈後穿過自己，並且開始出免疫減速的棒棒糖。 */
+/**
+ * 地圖「倉庫迴圈」——沿中線長驅直入，從上方繞回來切過自己的來時路，再沿
+ * 底邊走到櫃檯。開始出免疫減速的棒棒糖。
+ *
+ * 整張圖只有一個交叉點 (240,360)，怪會經過兩次：旁邊的 s2、s10 是這張圖
+ * 最值錢的塔位（涵蓋長度是直路旁塔位的兩倍）。中線那條 960px 的直路是狙擊
+ * 的主場。烤箱口放在上方迴圈的轉角 (900,110)；糖霜池壓在迴圈外側的 s5，
+ * 那裡原本只打得到一小段，射程一長就搆得到底邊。
+ */
 const STOCKROOM_LOOP: LevelSpec = {
   id: "stockroom-loop",
   nameZh: "倉庫迴圈",
   paths: [
     [
-      { x: -60, y: 380 },
-      { x: 160, y: 380 },
-      { x: 160, y: 120 },
-      { x: 1080, y: 120 },
-      { x: 1080, y: 600 },
-      { x: 380, y: 600 },
-      { x: 380, y: 280 },
-      { x: 880, y: 280 },
-      { x: 880, y: 450 },
-      { x: 1210, y: 450 },
+      { x: -60, y: 360 },
+      { x: 900, y: 360 },
+      { x: 900, y: 110 },
+      { x: 240, y: 110 },
+      { x: 240, y: 620 },
+      { x: 1165, y: 620 },
+      { x: 1165, y: 360 },
+      { x: 1215, y: 360 },
     ],
   ],
   slotPlan: { count: 16 },
+  props: [
+    { kind: "planter", x: 1040, y: 70 },
+    { kind: "lamp", x: 1220, y: 220 },
+    { kind: "bench", x: 60, y: 530 },
+    { kind: "planter", x: 550, y: 470 },
+  ],
+  zones: [
+    { kind: "ovenVent", x: 900, y: 110, radius: 48 },
+    { kind: "sugarPool", x: 988, y: 303, radius: 60 },
+  ],
   waves: buildWaves({
     swarm: ["soda", "gumdrop"],
     rush: ["marshmallow", "lollipop"],
@@ -218,7 +293,7 @@ const STOCKROOM_LOOP: LevelSpec = {
     intensity: 1.35,
     pathCount: 1,
   }),
-  hpScale: 1.5,
+  hpScale: 1.55,
   startingFrosting: 578,
   theme: {
     floor: "#f2f0e6",
@@ -280,6 +355,17 @@ const CANDY_FACTORY: LevelSpec = {
     ],
   ],
   slotPlan: { count: 18 },
+  props: [
+    { kind: "balloon", x: 470, y: 70 },
+    { kind: "cakeStand", x: 740, y: 300 },
+    { kind: "lamp", x: 1220, y: 360 },
+    { kind: "planter", x: 60, y: 220 },
+  ],
+  zones: [
+    { kind: "sugarPool", x: 52, y: 475, radius: 50 },
+    { kind: "ovenVent", x: 620, y: 120, radius: 48 },
+    { kind: "sugarPool", x: 948, y: 123, radius: 56 },
+  ],
   waves: buildWaves({
     swarm: ["gumdrop", "soda"],
     rush: ["marshmallow", "frosting-ghost", "lollipop"],
@@ -301,23 +387,43 @@ const CANDY_FACTORY: LevelSpec = {
   coinReward: { clear: 100, threeStars: 60 },
 };
 
-/** 地圖 6「巧克力噴泉」——由外向內盤旋，越靠近中心圈越小。 */
+/**
+ * 地圖「巧克力噴泉」——從右上角進來，順時針由外向內繞一圈半，櫃檯在圖的
+ * 中央偏左（噴泉）。
+ *
+ * 外圈三條邊都是 500–1000px 的長直路，內圈離外圈 230–290px，所以外圈的
+ * 塔位多半守不到內圈（狙擊例外）。櫃檯在中間代表飛行怪的捷徑很短（888px），
+ * 這是這張圖刻意的壓力來源，所以波表裡沒有糖霜幽靈。
+ *
+ * 舊版外圈 y=140–540、內圈 y=300–420，圈與圈只隔 120–160px：每個塔位都
+ * 同時貼著兩三段路，而且有三個塔位落在絕招列底下。現在最後一段直路上有
+ * 一個烤箱口——櫃檯前的最後一道火。
+ */
 const CHOCOLATE_FOUNTAIN: LevelSpec = {
   id: "chocolate-fountain",
   nameZh: "巧克力噴泉",
   paths: [
     [
-      { x: -60, y: 140 },
-      { x: 1100, y: 140 },
-      { x: 1100, y: 540 },
-      { x: 260, y: 540 },
-      { x: 260, y: 300 },
-      { x: 940, y: 300 },
-      { x: 940, y: 420 },
-      { x: 560, y: 420 },
+      { x: 1180, y: -60 },
+      { x: 1180, y: 630 },
+      { x: 130, y: 630 },
+      { x: 130, y: 110 },
+      { x: 940, y: 110 },
+      { x: 940, y: 400 },
+      { x: 420, y: 400 },
     ],
   ],
   slotPlan: { count: 18 },
+  props: [
+    { kind: "planter", x: 300, y: 420 },
+    { kind: "planter", x: 670, y: 230 },
+    { kind: "bench", x: 580, y: 510 },
+  ],
+  zones: [
+    { kind: "sugarPool", x: 218, y: 322, radius: 60 },
+    { kind: "sugarPool", x: 1028, y: 166, radius: 56 },
+    { kind: "ovenVent", x: 620, y: 400, radius: 48 },
+  ],
   waves: buildWaves({
     swarm: ["gumdrop", "soda"],
     rush: ["marshmallow", "lollipop"],
@@ -326,7 +432,7 @@ const CHOCOLATE_FOUNTAIN: LevelSpec = {
     intensity: 1.55,
     pathCount: 1,
   }),
-  hpScale: 1.65,
+  hpScale: 1.6,
   startingFrosting: 646,
   theme: {
     floor: "#f5ece4",
@@ -377,6 +483,17 @@ const MARSHMALLOW_STAIRS: LevelSpec = {
     ],
   ],
   slotPlan: { count: 19 },
+  props: [
+    { kind: "bench", x: 60, y: 320 },
+    { kind: "planter", x: 340, y: 580 },
+    { kind: "lamp", x: 1100, y: 70 },
+    { kind: "balloon", x: 1060, y: 300 },
+  ],
+  zones: [
+    { kind: "ovenVent", x: 200, y: 360, radius: 48 },
+    { kind: "sugarPool", x: 668, y: 107, radius: 58 },
+    { kind: "sugarPool", x: 1192, y: 242, radius: 58 },
+  ],
   waves: buildWaves({
     swarm: ["soda", "gumdrop"],
     rush: ["marshmallow", "frosting-ghost", "lollipop"],
@@ -385,7 +502,7 @@ const MARSHMALLOW_STAIRS: LevelSpec = {
     intensity: 1.65,
     pathCount: 2,
   }),
-  hpScale: 1.75,
+  hpScale: 1.9,
   startingFrosting: 782,
   theme: {
     floor: "#fdf4f8",
@@ -474,6 +591,17 @@ const CAKE_HALL: LevelSpec = {
     ],
   ],
   slotPlan: { count: 19 },
+  props: [
+    { kind: "lamp", x: 1220, y: 70 },
+    { kind: "planter", x: 260, y: 580 },
+    { kind: "balloon", x: 1220, y: 300 },
+  ],
+  zones: [
+    { kind: "ovenVent", x: 140, y: 170, radius: 48 },
+    { kind: "ovenVent", x: 140, y: 530, radius: 48 },
+    { kind: "sugarPool", x: 224, y: 80, radius: 56 },
+    { kind: "sugarPool", x: 727, y: 528, radius: 58 },
+  ],
   waves: buildWaves({
     swarm: ["gumdrop", "soda"],
     rush: ["marshmallow", "frosting-ghost", "lollipop"],
@@ -482,7 +610,7 @@ const CAKE_HALL: LevelSpec = {
     intensity: 1.75,
     pathCount: 4,
   }),
-  hpScale: 1.85,
+  hpScale: 1.9,
   startingFrosting: 952,
   theme: {
     floor: "#fff6ea",
@@ -494,30 +622,48 @@ const CAKE_HALL: LevelSpec = {
   coinReward: { clear: 140, threeStars: 80 },
 };
 
-/** 地圖「餅乾迴廊」——三條長直道摺成的迴廊，練習把火力集中在轉角。 */
+/**
+ * 地圖「餅乾迴廊」——一個大 Z 字：上下兩條 1100px 的長直道，中間用一條
+ * 斜切的對角線接起來。練習把火力集中在轉角。
+ *
+ * 兩個轉角都是銳角，角落內側的塔位（s4、s5、s10、s11）同時貼著兩段路，
+ * 涵蓋長度是直路旁塔位的一倍半到兩倍；對角線中段與兩條直道的外端則只有狙擊搆得到
+ * 第二段路。這是第一張有斜線的圖——前兩關全是直角，這裡開始塔位不再排成
+ * 整齊的橫列。糖霜池壓在第一個轉角內側的 s5。
+ *
+ * 波表的雜兵順序跟廚房十字相反（汽水泡泡先出），不然這一關只是上一關的
+ * 波表換張地圖再打一次。
+ */
 const COOKIE_CORRIDOR: LevelSpec = {
   id: "cookie-corridor",
   nameZh: "餅乾迴廊",
   paths: [
     [
-      { x: -60, y: 180 },
-      { x: 950, y: 180 },
-      { x: 950, y: 420 },
-      { x: 280, y: 420 },
-      { x: 280, y: 650 },
-      { x: 1210, y: 650 },
+      { x: -60, y: 110 },
+      { x: 1130, y: 110 },
+      { x: 170, y: 610 },
+      { x: 1215, y: 610 },
     ],
   ],
   slotPlan: { count: 13 },
+  props: [
+    { kind: "lamp", x: 60, y: 340 },
+    { kind: "bench", x: 290, y: 340 },
+    { kind: "cakeStand", x: 930, y: 420 },
+    { kind: "balloon", x: 1150, y: 330 },
+  ],
+  zones: [
+    { kind: "sugarPool", x: 1088, y: 198, radius: 58 },
+  ],
   waves: buildWaves({
-    swarm: ["gumdrop", "soda"],
+    swarm: ["soda", "gumdrop"],
     rush: ["marshmallow"],
     tank: ["chocolate"],
     bosses: ["pudding-king", "macaron-queen"],
     intensity: 1.2,
     pathCount: 1,
   }),
-  hpScale: 1.4,
+  hpScale: 1.2,
   startingFrosting: 500,
   theme: {
     floor: "#fbf0dd",
@@ -573,6 +719,16 @@ const JAM_FALLS: LevelSpec = {
     ],
   ],
   slotPlan: { count: 17 },
+  props: [
+    { kind: "sakura", x: 60, y: 300 },
+    { kind: "planter", x: 60, y: 530 },
+    { kind: "bench", x: 250, y: 660 },
+    { kind: "lamp", x: 780, y: 70 },
+  ],
+  zones: [
+    { kind: "ovenVent", x: 400, y: 620, radius: 48 },
+    { kind: "sugarPool", x: 996, y: 133, radius: 60 },
+  ],
   waves: buildWaves({
     swarm: ["soda", "gumdrop"],
     rush: ["marshmallow", "frosting-ghost"],
@@ -581,7 +737,7 @@ const JAM_FALLS: LevelSpec = {
     intensity: 1.45,
     pathCount: 2,
   }),
-  hpScale: 1.55,
+  hpScale: 1.4,
   startingFrosting: 700,
   theme: {
     floor: "#fdeef2",
@@ -593,27 +749,54 @@ const JAM_FALLS: LevelSpec = {
   coinReward: { clear: 95, threeStars: 60 },
 };
 
-/** 地圖「蜂蜜漩渦」——先直衝到中心，再一圈一圈往外繞出去。 */
+/**
+ * 地圖「蜂蜜漩渦」——先直衝到中心，在中間勾一個小圈，再繞著外圈走大半
+ * 圈出去。外圈的轉角都切成斜邊，看起來是八角形的漩渦而不是方框。
+ *
+ * 直衝段會穿過外圈的左邊 (160,360)，那是唯一的交叉點；中心小圈裡的 s6
+ * 三面都是路，是全圖涵蓋最長的塔位。舊版三圈之間只隔 120–160px，塔位
+ * 排不下也分不出好壞（最差的只涵蓋 176px）。
+ *
+ * 烤箱口在中心小圈的第一個轉角 (640,250)；兩個糖霜池一個壓在交叉點旁的
+ * s11（已經是咽喉點，再加射程——全圖最搶手的位置），一個壓在右側出口旁
+ * 的 s17（給狙擊守最後一段）。
+ */
 const HONEY_SWIRL: LevelSpec = {
   id: "honey-swirl",
   nameZh: "蜂蜜漩渦",
   paths: [
     [
       { x: -60, y: 360 },
-      { x: 720, y: 360 },
-      { x: 720, y: 480 },
-      { x: 480, y: 480 },
-      { x: 480, y: 240 },
-      { x: 880, y: 240 },
-      { x: 880, y: 600 },
-      { x: 320, y: 600 },
-      { x: 320, y: 120 },
-      { x: 1040, y: 120 },
-      { x: 1040, y: 640 },
-      { x: 1210, y: 640 },
+      { x: 640, y: 360 },
+      { x: 640, y: 250 },
+      { x: 820, y: 250 },
+      { x: 900, y: 330 },
+      { x: 900, y: 390 },
+      { x: 820, y: 470 },
+      { x: 400, y: 470 },
+      { x: 400, y: 630 },
+      { x: 240, y: 630 },
+      { x: 160, y: 550 },
+      { x: 160, y: 170 },
+      { x: 240, y: 90 },
+      { x: 1040, y: 90 },
+      { x: 1120, y: 170 },
+      { x: 1120, y: 630 },
+      { x: 1215, y: 630 },
     ],
   ],
   slotPlan: { count: 18 },
+  props: [
+    { kind: "sakura", x: 60, y: 70 },
+    { kind: "planter", x: 60, y: 630 },
+    { kind: "lamp", x: 1010, y: 290 },
+    { kind: "bench", x: 880, y: 600 },
+  ],
+  zones: [
+    { kind: "sugarPool", x: 248, y: 293, radius: 58 },
+    { kind: "ovenVent", x: 640, y: 250, radius: 48 },
+    { kind: "sugarPool", x: 1208, y: 384, radius: 60 },
+  ],
   waves: buildWaves({
     swarm: ["soda", "gumdrop"],
     rush: ["frosting-ghost", "marshmallow", "lollipop"],
@@ -651,6 +834,18 @@ const CANDY_CANE_PASS: LevelSpec = {
     ],
   ],
   slotPlan: { count: 19 },
+  props: [
+    { kind: "sakura", x: 60, y: 70 },
+    { kind: "lamp", x: 330, y: 70 },
+    { kind: "planter", x: 560, y: 70 },
+    { kind: "bench", x: 790, y: 70 },
+    { kind: "lamp", x: 1020, y: 70 },
+  ],
+  zones: [
+    { kind: "ovenVent", x: 130, y: 470, radius: 48 },
+    { kind: "sugarPool", x: 615, y: 382, radius: 58 },
+    { kind: "sugarPool", x: 1086, y: 202, radius: 58 },
+  ],
   waves: buildWaves({
     swarm: ["gumdrop", "soda"],
     rush: ["marshmallow", "frosting-ghost", "lollipop"],
@@ -659,7 +854,7 @@ const CANDY_CANE_PASS: LevelSpec = {
     intensity: 1.7,
     pathCount: 1,
   }),
-  hpScale: 1.8,
+  hpScale: 1.75,
   startingFrosting: 850,
   theme: {
     floor: "#fdf2f0",

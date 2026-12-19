@@ -1,5 +1,6 @@
 import { useEffect, useId } from "react";
 import { T } from "../../../common/T";
+import { useFocusTrap } from "./useFocusTrap";
 
 type Props = {
   /** 留下來繼續打 */
@@ -18,6 +19,7 @@ type Props = {
 export function ExitConfirmDialog({ onStay, onLeave }: Props) {
   const titleId = useId();
   const detailId = useId();
+  const dialogRef = useFocusTrap<HTMLDivElement>();
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -31,11 +33,13 @@ export function ExitConfirmDialog({ onStay, onLeave }: Props) {
     // z-40：跟結算視窗同一層，蓋住工具列 header（z-30）。
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/25 p-4 backdrop-blur-sm">
       <div
+        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={detailId}
-        className="w-full max-w-sm rounded-[16px] border border-black/5 bg-white/95 p-6 text-center shadow-2xl backdrop-blur-2xl"
+        tabIndex={-1}
+        className="w-full max-w-sm rounded-[16px] border border-black/5 bg-white/95 p-6 text-center shadow-2xl backdrop-blur-2xl focus:outline-none"
       >
         <h2
           id={titleId}

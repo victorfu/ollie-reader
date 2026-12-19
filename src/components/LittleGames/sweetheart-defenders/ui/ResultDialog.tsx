@@ -1,14 +1,26 @@
-import { CakeSlice, Coins, Star, Trophy } from "lucide-react";
+import { CakeSlice, Coins, LogIn, Star, Trophy } from "lucide-react";
 import { starsForRun, summariseRun, type RunOutcome } from "../engine/progress";
 import { GACHA_DRAW_COST } from "../../gacha-machine/gachaLogic";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
+import { useFocusTrap } from "./useFocusTrap";
+import type { MessageKey } from "../../../../i18n/translate";
+import {
+  starThresholds,
+  type RewardState,
+  type RunRewardSummary,
+} from "./rewards";
 
 type Props = {
   outcome: RunOutcome;
   /** 這一場賺到的扭蛋代幣；0 表示這關的獎勵早就領過了 */
   coinsEarned: number;
+  /**
+   * 兩份獎勵（首次通關、首次三星）在這一場之後各是什麼狀態。
+   * 沒給就不畫明細。
+   */
+  reward?: RunRewardSummary;
   isSettling: boolean;
   settlementError: ReactNode;
   totalWaves: number;
@@ -19,6 +31,7 @@ type Props = {
 export function ResultDialog({
   outcome,
   coinsEarned,
+  reward,
   isSettling,
   settlementError,
   totalWaves,
@@ -28,12 +41,23 @@ export function ResultDialog({
   const stars = starsForRun(outcome);
   const { title, detail } = summariseRun(outcome, totalWaves);
   const cleared = outcome.phase === "cleared";
+  const thresholds = starThresholds(outcome.maxCakes);
   const { t } = useLanguage();
+  const titleId = useId();
+  const dialogRef = useFocusTrap<HTMLDivElement>();
 
   return (
     // z-40：結算視窗蓋住整個畫面，要壓在工具列 header（z-30）之上。
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/25 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-sm rounded-[16px] border border-black/5 bg-white/95 p-6 text-center shadow-2xl backdrop-blur-2xl">
+      {/* 沒有 Esc 關閉：結算視窗只有「再玩」與「回選單」兩條路，沒有「取消」。 */}
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="max-h-full w-full max-w-sm overflow-y-auto rounded-[16px] border border-black/5 bg-white/95 p-6 text-center shadow-2xl backdrop-blur-2xl focus:outline-none"
+      >
         <p className="flex justify-center text-[#ff6f9f]" aria-hidden="true">
           {cleared ? (
             <Trophy size={44} strokeWidth={1.5} />
@@ -42,7 +66,10 @@ export function ResultDialog({
           )}
         </p>
 
-        <h2 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
+        <h2
+          id={titleId}
+          className="mt-2 text-xl font-semibold tracking-tight text-slate-900"
+        >
           <T k={title.key} params={title.params} />
         </h2>
         <p className="mt-1 text-sm text-slate-500">
@@ -52,6 +79,7 @@ export function ResultDialog({
         {cleared && (
           <p
             className="mt-3 flex justify-center gap-1"
+            role="img"
             aria-label={t("defenders.result.stars", { stars })}
           >
             {[0, 1, 2].map((index) => (
@@ -70,6 +98,23 @@ export function ResultDialog({
           </p>
         )}
 
+        {/* 星數看的是蛋糕剩幾塊；把那個數字和門檻講出來，才知道下次差多少。 */}
+        {cleared && (
+          <p className="mt-1.5 text-xs leading-snug text-slate-500">
+            <span className="font-semibold text-slate-700">
+              <T
+                k="defenders.result.cakesLeft"
+                params={{ cakes: outcome.cakes, max: outcome.maxCakes }}
+              />
+            </span>
+            <br />
+            <T
+              k="defenders.result.starRule"
+              params={{ two: thresholds.two, three: thresholds.three }}
+            />
+          </p>
+        )}
+
         {coinsEarned > 0 && (
           <p className="mt-3 flex items-center justify-center gap-1.5 rounded-[10px] bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700">
             <Coins size={16} strokeWidth={2} aria-hidden="true" />
@@ -80,6 +125,27 @@ export function ResultDialog({
                 params={{ n: Math.floor(coinsEarned / GACHA_DRAW_COST) }}
               />
             </span>
+          </p>
+        )}
+
+        {reward && (
+          <ul className="mt-3 space-y-1 text-left text-xs">
+            <RewardRow label="defenders.result.reward.clear" {...reward.clear} />
+            <RewardRow
+              label="defenders.result.reward.threeStars"
+              {...reward.threeStars}
+            />
+          </ul>
+        )}
+
+        {/* 訪客沒有代幣錢包：講清楚這些代幣要登入才留得住，不然就是默默不見。 */}
+        {reward && reward.guestCoinsPending > 0 && (
+          <p className="mt-2 flex items-center justify-center gap-1.5 rounded-[10px] bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700">
+            <LogIn size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+            <T
+              k="defenders.guest.resultPending"
+              params={{ coins: reward.guestCoinsPending }}
+            />
           </p>
         )}
 
@@ -127,5 +193,57 @@ export function ResultDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+const REWARD_STATE: Record<RewardState, { label: MessageKey; className: string }> = {
+  earned: {
+    label: "defenders.result.reward.earned",
+    className: "bg-amber-100 text-amber-800",
+  },
+  claimed: {
+    label: "defenders.result.reward.claimed",
+    className: "bg-slate-100 text-slate-500",
+  },
+  missed: {
+    label: "defenders.result.reward.missed",
+    className: "bg-white text-slate-400 ring-1 ring-inset ring-black/5",
+  },
+  guest: {
+    label: "defenders.result.reward.guest",
+    className: "bg-sky-100 text-sky-700",
+  },
+};
+
+/** 一份獎勵一列：是什麼、值多少、這次拿到了還是早就領過。 */
+function RewardRow({
+  label,
+  coins,
+  state,
+}: {
+  label: MessageKey;
+  coins: number;
+  state: RewardState;
+}) {
+  const badge = REWARD_STATE[state];
+
+  return (
+    <li
+      data-reward={state}
+      className="flex items-center gap-2 rounded-[8px] bg-slate-50/80 px-2.5 py-1.5"
+    >
+      <span className="min-w-0 flex-1 font-medium text-slate-700">
+        <T k={label} />
+      </span>
+      <span className="flex shrink-0 items-center gap-1 tabular-nums text-slate-500">
+        <Coins size={12} strokeWidth={2} aria-hidden="true" />
+        <T k="defenders.result.reward.coins" params={{ coins }} />
+      </span>
+      <span
+        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}
+      >
+        <T k={badge.label} />
+      </span>
+    </li>
   );
 }

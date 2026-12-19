@@ -2,6 +2,7 @@ import { getEnemy } from "../data/enemies";
 import { previewWave } from "../engine/waves";
 import type { WaveSpec } from "../types";
 import { T } from "../../../common/T";
+import { enemyNameKey } from "./names";
 
 type Props = {
   wave: WaveSpec | undefined;
@@ -12,7 +13,7 @@ type Props = {
  * 下一波會來什麼。
  *
  * 塔防最重要的資訊就是「接下來要擋什麼」——沒有預告的話，玩家只能等被打穿了
- * 才知道該換塔。每種怪用自己的配色點一顆點，加上中文名和數量。
+ * 才知道該換塔。每種怪用自己的配色點一顆點，加上名字和數量。
  */
 export function WavePreview({ wave, waveNumber }: Props) {
   if (!wave) return null;
@@ -43,7 +44,7 @@ export function WavePreview({ wave, waveNumber }: Props) {
               className="inline-block size-2.5 rounded-full ring-1 ring-black/10"
               style={{ backgroundColor: spec.palette.body }}
             />
-            {spec.nameZh}
+            <T k={enemyNameKey(entry.kind)} />
             <span className="text-slate-400">×{entry.count}</span>
           </span>
         );
