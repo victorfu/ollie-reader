@@ -337,8 +337,8 @@ export const SentencePractice = () => {
         />
       )}
 
-      {/* Header */}
-      <div className="surface-card rounded-2xl p-4 sm:p-5 md:p-6 mb-6">
+      {/* A backdrop filter would trap the version menu and its fixed dismiss layer inside this card. */}
+      <div className="surface-card rounded-2xl p-4 sm:p-5 md:p-6 mb-6 backdrop-filter-none">
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
             <div className="flex-1 min-w-0">
               <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight flex items-center gap-2">
@@ -347,7 +347,7 @@ export const SentencePractice = () => {
               <p className="text-muted-foreground mt-1">
                 <T k="practice.sentence.subtitle" />
               </p>
-              <div className="mt-3 flex items-center gap-2">
+              <div className="relative mt-3 flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">
                   <T k="practice.sentence.version" />
                 </span>
