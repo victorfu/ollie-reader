@@ -64,18 +64,18 @@ type Props = {
 
 // 以 3:2 原圖的百分比定位，沿著餅乾村到蛋糕城堡的道路。
 const STOPS = [
-  [20, 81],
+  [21, 81],
   [39, 82],
-  [63, 81],
-  [80, 64],
-  [71, 51],
-  [51, 56],
-  [32, 62],
-  [29, 43],
-  [20, 24],
-  [38, 22],
-  [59, 21],
-  [77, 20],
+  [63, 82],
+  [81, 64],
+  [71, 50],
+  [49, 58],
+  [31, 63],
+  [30, 44],
+  [20, 23],
+  [37, 21],
+  [58, 21],
+  [76, 21],
 ];
 
 export function TitleScreen({
@@ -524,7 +524,7 @@ function CampaignMap({ levelStars, bestWave, onStart }: Pick<Props, "levelStars"
                       role="img"
                       aria-hidden={false}
                       aria-label={t("defenders.title.locked")}
-                      className="absolute -right-2 -top-2 size-4 rounded-full bg-orange-50 p-0.5 text-stone-700"
+                      className="absolute -bottom-1.5 -right-1.5 size-3.5 rounded-full bg-[#30241b] p-0.5 text-[#ffdd9c]"
                     />
                   )}
                   {stars > 0 && (

@@ -2,7 +2,7 @@ import { Shield } from "lucide-react";
 import { nearCounter, remainingCounts, sameCounts, type Counts } from "../engine/waveStatus";
 import "./battle.css";
 import { BattleIcon, DeviceIcon } from "./BattleIcon";
-import { ChapterBar } from "./ChapterBar";
+import { ChapterBar, ChapterStatus } from "./ChapterBar";
 import { inDevice } from "../engine/encounter";
 import { Popup } from "./Popup";
 import { captainStats, CAPTAIN_RANKS } from "../engine/captain";
@@ -45,6 +45,7 @@ import {
   snapshotBattle,
   type BattleSnapshot,
 } from "../engine/snapshot";
+import { battleArt, sceneUrl } from "../render/battleArt";
 import { renderBattle, type ViewState } from "../render/renderer";
 import { preloadSprites } from "../render/sprites";
 import type {
@@ -67,7 +68,7 @@ import { levelNameKey } from "./names";
 import { FOCUS_RING_SCOPE } from "./a11y";
 import type { RunRewardSummary } from "./rewards";
 import { RotateNotice } from "./RotateNotice";
-import { TutorialBanner, TutorialSlotRings } from "./TutorialBanner";
+import { PrepHint, TutorialSlotRings } from "./TutorialBanner";
 import { useBattleTutorial } from "./useBattleTutorial";
 
 type TowerSummary = Pick<
@@ -133,7 +134,7 @@ function CaptainBadge({ kills, onOpen }: { kills: number; onOpen: () => void }) 
   );
 }
 
-function PatrolHint({ hud }: { hud: HudSnapshot }) {
+function PatrolHint({ hud, elite }: { hud: HudSnapshot; elite?: boolean }) {
   if (hud.regroup) return <><T k="defenders.elite.down" /> {hud.regroup}s</>;
   if (hud.slamSeconds) {
     return (
@@ -146,15 +147,15 @@ function PatrolHint({ hud }: { hud: HudSnapshot }) {
   if (hud.response) {
     return <strong className="text-teal-800"><T k={`defenders.elite.${hud.response}`} /></strong>;
   }
-  if (hud.phase === "prep") {
+  if (elite && hud.phase === "prep") {
     if (hud.waveNumber === 2) return <T k="defenders.elite.escort" />;
     if ([6, 8].includes(hud.waveNumber)) return <T k="defenders.elite.haste" />;
   }
-  if (hud.waveNumber === 10) return <T k="defenders.elite.counter" />;
+  if (elite && hud.waveNumber === 10) return <T k="defenders.elite.counter" />;
   return <T k="defenders.elite.rally" params={{ n: captainStats(hud.kills).capacity }} />;
 }
 
-function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
+function snapshotOf(state: BattleState, level: LevelSpec): HudSnapshot {
   const event = state.encounter;
   let targets = 0;
   let danger = 0;
@@ -162,7 +163,7 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
     if (event && !event.used && inDevice(event, enemy)) targets++;
     if (nearCounter(enemy)) danger++;
   }
-  const titan = state.patrol && state.enemies.find((e) => e.kind === "cake-titan");
+  const titan = level.elite ? state.enemies.find((e) => e.kind === "cake-titan") : undefined;
   return {
     remaining: state.phase === "wave" ? remainingCounts(state) : undefined,
     targets,
@@ -171,7 +172,7 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
     deviceUsed: event?.used,
     castSeconds: Math.ceil((event?.remaining ?? 0) / 1000),
     notice: event?.noticeMs ? event.interrupted ? "interrupted" : "cast" : undefined,
-    oven: !state.patrol ? undefined : state.patrol.ovenUsed ? "used"
+    oven: !level.elite || !state.patrol ? undefined : state.patrol.ovenUsed ? "used"
       : state.enemies.some(inOvenRange) ? "ready" : "waiting",
     regroup: Math.ceil((state.patrol?.respawnMs ?? 0) / 1000),
     response: state.patrol?.response,
@@ -180,7 +181,7 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
     titanStage: titan && titanPhase(titan),
     phase: state.phase,
     waveNumber: state.waveIndex + 1,
-    waveCount,
+    waveCount: level.waves.length,
     cakes: state.cakes,
     maxCakes: state.maxCakes,
     frosting: Math.floor(state.frosting),
@@ -329,7 +330,7 @@ export function BattleScreen({
     () => resumed ?? createBattle(compiled, 1),
   );
   const [hud, setHud] = useState<HudSnapshot>(() =>
-    snapshotOf(battle, level.waves.length),
+    snapshotOf(battle, level),
   );
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   // 接回來的戰鬥先停著：小孩可能還沒回到螢幕前，不能一載入就開始倒數。
@@ -368,10 +369,11 @@ export function BattleScreen({
   // 這一關會用到的角色圖先排進載入佇列，免得放塔的當下才開始抓圖。
   useEffect(() => {
     preloadSprites([
+      ...battleArt(level),
       ...availableCharacters.map((character) => character.sprite),
       ...Object.values(ENEMIES).flatMap((enemy) => enemy.sprite ?? []),
     ]);
-  }, [availableCharacters]);
+  }, [availableCharacters, level]);
 
   useEffect(() => {
     viewRef.current.selectedSlotId = selectedSlotId;
@@ -558,7 +560,7 @@ export function BattleScreen({
         lastPhase = battle.phase;
       }
 
-      const next = snapshotOf(battle, level.waves.length);
+      const next = snapshotOf(battle, level);
       setHud((current) => (sameSnapshot(current, next) ? current : next));
 
       if (
@@ -678,9 +680,11 @@ export function BattleScreen({
     viewRef.current.dragTarget = null;
     if (Math.hypot(start.x - event.clientX, start.y - event.clientY) < 5) {
       const slot = slotAt(start.x, start.y);
-      if (slot) setSelectedSlotId(slot);
-      else setHeroOpen(true);
-      return;
+      // 點騎士腳邊也允許短距離微調；保留塔位點擊，詳情由角色頭像開啟。
+      if (slot) {
+        setSelectedSlotId(slot);
+        return;
+      }
     }
     const point = toLogicalPoint(event.clientX, event.clientY);
     if (point) {
@@ -797,17 +801,13 @@ export function BattleScreen({
         exitDisabled={isSettling}
       />
 
-      {tutorialStep && (
-        <TutorialBanner tutorial={tutorial} squad={availableCharacters} />
-      )}
-
       {resumeNotice && paused && !outcome && (
         <div
           role="status"
           data-testid="resume-notice"
           className="pointer-events-none absolute inset-x-0 top-16 z-30 flex justify-center px-3"
         >
-          <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-[16px] border border-black/5 bg-white/92 px-4 py-2 shadow-lg backdrop-blur-xl">
+          <div className="td-sheet pointer-events-auto flex max-w-md items-center gap-3 px-4 py-2">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-slate-800">
                 <T
@@ -825,7 +825,7 @@ export function BattleScreen({
                 setResumeNotice(false);
                 setPaused(false);
               }}
-              className="min-h-11 shrink-0 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98]"
+              className="td-primary min-h-11 shrink-0 px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98]"
             >
               <T k="defenders.resume.continue" />
             </button>
@@ -833,10 +833,8 @@ export function BattleScreen({
         </div>
       )}
 
-      <div className="td-arena">
-        <div ref={stageRef} className="td-stage" style={{
-          backgroundImage: `url(/sweetheart/${level.chapter ? "scenes/" + level.chapter : "patisserie"}.webp)`,
-        }}>
+      <div className="td-arena" style={{ backgroundImage: `url(${sceneUrl(level)})` }}>
+        <div ref={stageRef} className="td-stage">
           {/* 包一層跟畫布一樣大的定位容器，教學的提示圈才能用百分比對到塔位。 */}
           <div className="td-board relative">
             <canvas
@@ -861,7 +859,7 @@ export function BattleScreen({
               }}
               onPointerMove={handlePointerMove}
               onPointerLeave={() => { viewRef.current.hoveredSlotId = null; }}
-              className={level.elite ? "block touch-none" : "block touch-manipulation"}
+              className="block touch-none"
             />
             {tutorialStep && (
               <TutorialSlotRings tutorial={tutorial} slots={compiled.slots} />
@@ -914,47 +912,52 @@ export function BattleScreen({
 
         <footer className="td-dock">
           <h3 className="td-dock-title"><T k="defenders.field.powers" /></h3>
-          <button type="button" className="td-power td-ice" disabled={hud.syrup !== "ready" || !!outcome}
-            title={t("defenders.guide.syrup")} onClick={() => {
-              if (canUseSyrup(battle)) playSfx("ultimate");
-              enqueue({ kind: "syrup" });
-            }}>
-            <BattleIcon icon="ice" />
-            <span><T k="defenders.guide.cast" /><small>{hud.syrup === "used" ? t("defenders.guide.used") : "−50% · 3s"}</small></span>
-            <kbd>Q</kbd>
-          </button>
+          <div className="td-ice-slot">
+            <button type="button" className={`td-power td-ice ${tutorialStep ? "invisible" : ""}`}
+              disabled={hud.syrup !== "ready" || !!outcome}
+              title={t("defenders.guide.syrup")} onClick={() => {
+                if (canUseSyrup(battle)) playSfx("ultimate");
+                enqueue({ kind: "syrup" });
+              }}>
+              <BattleIcon icon="ice" />
+              <span><T k="defenders.guide.cast" /><small>{hud.syrup === "used" ? t("defenders.guide.used") : "−50% · 3s"}</small></span>
+              <kbd>Q</kbd>
+            </button>
+            {tutorialStep && <PrepHint tutorial={tutorial} />}
+          </div>
           {level.chapter && <ChapterBar chapter={level.chapter} hud={hud} trigger={() => {
             enqueue({ kind: "triggerDevice" });
             playSfx("ultimate");
           }} />}
           {level.elite && (
-            <>
-              <button type="button" className="td-power td-device" disabled={hud.oven !== "ready"}
-                onClick={() => { enqueue({ kind: "oven" }); playSfx("ultimate"); }}>
-                <DeviceIcon id="oven" />
-                <span><T k="defenders.elite.oven" /><small><T k={hud.oven === "used" ? "defenders.elite.used" : "defenders.elite.ready"} /></small></span>
-                <kbd>W</kbd>
-              </button>
-              <div className="td-readout td-hero" data-warning={!!hud.slamSeconds}>
-                <div className="td-hero-tools">
-                  <CaptainBadge kills={hud.kills} onOpen={() => setHeroOpen(true)} />
-                  <div className="td-bash" data-ready={!hud.regroup && !hud.bashSeconds} title={bashInfo}>
-                    <Shield size={18} fill="currentColor" aria-hidden="true" />
-                    <span><T k="defenders.hero.bash" /></span>
-                    <small>{hud.regroup || hud.bashSeconds ? `${hud.regroup || hud.bashSeconds}s` : t("defenders.hero.auto")}</small>
-                  </div>
-                </div>
-                <div role="status">
-                  {hud.titanStage && <div className="text-amber-200">
-                    <T k={`defenders.elite.phase${hud.titanStage}`} /> {hud.titanHp}%
-                    <progress className="block h-1.5 w-full accent-rose-500" value={hud.titanHp} max={100} />
-                  </div>}
-                  <PatrolHint hud={hud} />
+            <button type="button" className="td-power td-device td-oven" title={t("defenders.elite.oven")} disabled={hud.oven !== "ready"}
+              onClick={() => { enqueue({ kind: "oven" }); playSfx("ultimate"); }}>
+              <DeviceIcon id="oven" />
+              <span><T k="defenders.elite.oven" /><small><T k={hud.oven === "used" ? "defenders.elite.used" : "defenders.elite.ready"} /></small></span>
+              <kbd>W</kbd>
+            </button>
+          )}
+          {level.captainStart && (
+            <div className="td-readout td-hero" data-event={!!(hud.notice || hud.regroup || hud.titanStage || hud.response)} data-warning={!!hud.slamSeconds || !!hud.castSeconds}>
+              <div className="td-hero-tools">
+                <CaptainBadge kills={hud.kills} onOpen={() => setHeroOpen(true)} />
+                <div className="td-bash" data-ready={!hud.regroup && !hud.bashSeconds} title={bashInfo}>
+                  <Shield size={18} fill="currentColor" aria-hidden="true" />
+                  <span><T k="defenders.hero.bash" /></span>
+                  <small>{hud.regroup || hud.bashSeconds ? `${hud.regroup || hud.bashSeconds}s` : t("defenders.hero.auto")}</small>
                 </div>
               </div>
-            </>
+              <div role="status">
+                {hud.titanStage && <div className="text-amber-200">
+                  <T k={`defenders.elite.phase${hud.titanStage}`} /> {hud.titanHp}%
+                  <progress className="block h-1.5 w-full accent-rose-500" value={hud.titanHp} max={100} />
+                </div>}
+                {level.chapter && (!hud.regroup || hud.castSeconds || hud.notice) ? (
+                  <ChapterStatus chapter={level.chapter} hud={hud} />
+                ) : <PatrolHint hud={hud} elite={level.elite} />}
+              </div>
+            </div>
           )}
-          {!level.chapter && !level.elite && <div className="td-readout"><T k="defenders.field.tip" /></div>}
           <h3 className="td-dock-title td-team-title"><T k="defenders.field.team" /></h3>
           {!outcome && (
             <UltimateBar
@@ -993,7 +996,7 @@ export function BattleScreen({
           </div>
           <ol className="mt-3 space-y-2">
             {CAPTAIN_RANKS.map((rank, i) => (
-              <li key={rank.level} className={`rounded-xl p-3 text-sm ${rank.level === captainStats(hud.kills).level ? "bg-teal-100 text-teal-900" : "bg-slate-100 text-slate-700"}`}>
+              <li key={rank.level} className={`rounded-xl p-3 text-sm ${rank.level === captainStats(hud.kills).level ? "bg-teal-100 text-teal-900" : "bg-[#fff7e0] text-slate-700"}`}>
                 <strong>Lv.{rank.level} · {CAPTAIN_RANKS[i - 1]?.next ?? 0} XP</strong>
                 <p><T k="defenders.hero.stats" params={{ damage: rank.damage, time: rank.interval / 1000, n: rank.capacity }} /></p>
               </li>

@@ -19,7 +19,7 @@ import { isTargetingMode, type TargetingMode } from "./targeting";
  *
  * 欄位有任何增減都要把 BATTLE_SNAPSHOT_VERSION 往上加。只讀取明確支援的舊版格式。
  */
-export const BATTLE_SNAPSHOT_VERSION = 4;
+export const BATTLE_SNAPSHOT_VERSION = 5;
 
 export type TowerSnapshot = {
   mastery?: LiveTower["mastery"];
@@ -38,7 +38,8 @@ export type TowerSnapshot = {
 };
 
 export type BattleSnapshot = {
-  rally?: number | Vec2; // 只有精英挑戰有集結點
+  elite?: true;
+  rally?: number | Vec2; // 舊精英存檔用里程，新存檔用地圖座標
   version: typeof BATTLE_SNAPSHOT_VERSION;
   levelId: string;
   /** 關卡的指紋：地圖在兩次部署之間被重畫的話，舊快照就不該再套上去 */
@@ -80,6 +81,7 @@ export function snapshotBattle(
   return {
     version: BATTLE_SNAPSHOT_VERSION,
     levelId: level.spec.id,
+    ...(level.spec.elite && { elite: true as const }),
     slotCount: level.slots.length,
     waveCount: level.spec.waves.length,
     squadIds: [...squadIds],
@@ -180,10 +182,15 @@ export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
   if (!isRecord(raw)) return null;
   // v2、v3 的精英集結點以路徑里程儲存，v4 改成地圖座標。
   if (!isCount(raw.version) || raw.version < 1 || raw.version > BATTLE_SNAPSHOT_VERSION) return null;
+  // v5 起故事和精英都有騎士，不能再用集結點判定模式。
+  if (raw.elite !== undefined && raw.elite !== true) return null;
+  const elite = raw.version < 5 ? raw.rally !== undefined : raw.elite === true;
+  if (elite && (raw.levelId !== "shop-path" || raw.rally === undefined)) return null;
   let rally: BattleSnapshot["rally"];
   if (raw.rally !== undefined) {
-    if (raw.version === 1 || raw.levelId !== "shop-path") return null;
+    if (raw.version === 1) return null;
     if (isAmount(raw.rally)) {
+      if (!elite) return null;
       rally = raw.rally;
     } else {
       if (raw.version < 4 || !isRecord(raw.rally)) return null;
@@ -251,6 +258,7 @@ export function parseBattleSnapshot(raw: unknown): BattleSnapshot | null {
   return {
     version: BATTLE_SNAPSHOT_VERSION,
     levelId: raw.levelId,
+    ...(elite && { elite: true as const }),
     slotCount: raw.slotCount,
     waveCount: raw.waveCount,
     squadIds: [...squadIds],
@@ -285,7 +293,8 @@ export function restoreBattle(
   level: CompiledLevel,
 ): BattleState | null {
   if (snapshot.levelId !== level.spec.id) return null;
-  if (!!level.spec.elite !== (snapshot.rally !== undefined)) return null;
+  if (!!level.spec.elite !== !!snapshot.elite) return null;
+  if (snapshot.rally !== undefined && !level.spec.captainStart) return null;
   let destination = snapshot.rally;
   if (typeof destination === "number") {
     if (!Number.isFinite(destination) || destination < 100 || destination > level.paths[0].totalLength - 80) return null;

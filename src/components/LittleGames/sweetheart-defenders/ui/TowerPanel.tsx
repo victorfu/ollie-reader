@@ -327,7 +327,7 @@ function EmptySlot({
             type="button"
             onClick={() => onPlace(preview.id)}
             disabled={frosting < previewCost}
-            className="td-purchase sticky bottom-0 mt-2 min-h-11 w-full rounded-[10px] bg-[#ff6f9f] text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
+            className="td-purchase sticky bottom-0 mt-2 min-h-11 w-full rounded-[10px] text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
           >
             <span className="flex items-center justify-center gap-1">
               {frosting < previewCost ? (
@@ -428,7 +428,7 @@ function OccupiedSlot({
 
       {tower.spec && onLearn && (
         <section className="mt-3">
-          <h4 className="text-xs font-bold text-violet-900"><T k="defenders.skill.name" /></h4>
+          <h4 className="text-xs font-bold text-teal-900"><T k="defenders.skill.name" /></h4>
           <div className="mt-1 grid grid-cols-2 gap-2">
             {TRACKS.map((track) => {
               const rank = tower.mastery?.[track] ?? 0;
@@ -436,7 +436,7 @@ function OccupiedSlot({
               const ability = track === "reach" ? track : perk(archetype, tower.spec!);
               return (
                 <button type="button" key={track}
-                  className="flex min-h-11 flex-col justify-between gap-1 rounded-xl border border-violet-200 bg-violet-50 p-2 text-left text-xs font-semibold text-violet-950 enabled:hover:bg-violet-100 disabled:opacity-65"
+                  className="flex min-h-11 flex-col justify-between gap-1 rounded-xl border border-teal-800/25 bg-teal-50 p-2 text-left text-xs font-semibold text-teal-950 enabled:hover:bg-teal-100 disabled:opacity-65"
                   disabled={cost === undefined || frosting < cost}
                   onClick={() => onLearn(track)}>
                   <span><T k={`defenders.skill.${ability}`} /></span>
@@ -470,7 +470,7 @@ function OccupiedSlot({
           aria-label={t("defenders.tower.targetingLabel", {
             mode: t(`defenders.targeting.${tower.targeting}`),
           })}
-          className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-black/5 bg-white px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50"
+          className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#d4b27d] bg-[#fff8e5] px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50"
         >
           <Crosshair size={15} strokeWidth={2} aria-hidden="true" />
           <T
@@ -493,9 +493,9 @@ function OccupiedSlot({
                   type="button"
                   onClick={() => onUpgrade(path)}
                   disabled={frosting < upgradeCost}
-                  className="flex min-h-11 flex-1 flex-col items-start rounded-[10px] border border-[#ff6f9f]/40 bg-white px-3 py-2 text-left shadow-sm transition hover:bg-rose-50 disabled:opacity-45"
+                  className="flex min-h-11 flex-1 flex-col items-start rounded-[10px] border border-teal-800/30 bg-[#fff7e3] px-3 py-2 text-left shadow-sm transition hover:bg-teal-50 disabled:opacity-45"
                 >
-                  <span className="flex items-center gap-1 text-sm font-semibold text-[#d94f7d]">
+                  <span className="flex items-center gap-1 text-sm font-semibold text-teal-800">
                     <T k={specNameKey(archetype, path)} />
                     <Candy size={12} strokeWidth={2} aria-hidden="true" />
                     {upgradeCost}
@@ -525,7 +525,7 @@ function OccupiedSlot({
           type="button"
           onClick={() => onUpgrade()}
           disabled={maxed || choosingSpec || frosting < upgradeCost}
-          className={`td-purchase min-h-11 flex-1 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] disabled:opacity-45 ${TUTORIAL_HIGHLIGHT.upgrade} ${
+          className={`td-purchase min-h-11 flex-1 rounded-[10px] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] disabled:opacity-45 ${
             choosingSpec || (maxed && onLearn) ? "hidden" : ""
           }`}
         >
@@ -542,7 +542,7 @@ function OccupiedSlot({
         <button
           type="button"
           onClick={() => setSelling(true)}
-          className="min-h-11 rounded-[10px] border border-black/5 bg-white px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50"
+          className="min-h-11 rounded-[10px] border border-[#d4b27d] bg-[#fff8e5] px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50"
         >
           <T
             k="defenders.tower.sell"

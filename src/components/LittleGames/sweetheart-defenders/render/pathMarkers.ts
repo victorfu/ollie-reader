@@ -115,7 +115,7 @@ export function getPathEntries(level: CompiledLevel): PathEntry[] {
   return entries;
 }
 
-export const ENTRANCE_COLOR = "#ff6f9f";
+export const ENTRANCE_COLOR = "#ca773e";
 
 /**
  * 入口：路面兩側各一根門柱、中間一道門楣，路上一個指向畫面內的大箭頭。
@@ -150,7 +150,7 @@ export function drawEntranceMarker(
   ctx.fill();
   ctx.stroke();
 
-  // 箭頭：白底粉紅邊，在任何路面顏色上都看得到。
+  // 箭頭：暖色底，在任何路面顏色上都看得到。
   ctx.fillStyle = ENTRANCE_COLOR;
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 3;
@@ -170,10 +170,10 @@ export function drawEntranceMarker(
   ctx.restore();
 }
 
-export const CHEVRON_COUNT = 5;
-const CHEVRON_SPACING = 48;
-const CHEVRON_START = 46;
-const CHEVRON_CYCLE_MS = 800;
+export const CHEVRON_COUNT = 2;
+const CHEVRON_SPACING = 14;
+const CHEVRON_START = 67;
+const CHEVRON_CYCLE_MS = 1800;
 
 const chevronSample: Sample = { x: 0, y: 0, angle: 0 };
 
@@ -188,35 +188,27 @@ export function drawDirectionChevrons(
   timeMs: number,
   reducedMotion: boolean,
 ): void {
-  const phase = reducedMotion ? 0 : (timeMs % CHEVRON_CYCLE_MS) / CHEVRON_CYCLE_MS;
-
+  const phase = timeMs / CHEVRON_CYCLE_MS * Math.PI * 2;
+  const travel = reducedMotion ? 0 : 3 * (1 - Math.cos(phase));
+  ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.beginPath();
-  for (let i = 0; i < CHEVRON_COUNT; i += 1) {
-    const distance =
-      entry.distance + CHEVRON_START + (i + phase) * CHEVRON_SPACING;
+  for (let i = 0; i < CHEVRON_COUNT; i++) {
+    const distance = entry.distance + CHEVRON_START + i * CHEVRON_SPACING + travel;
     if (distance >= path.totalLength - 40) break;
-
     sampleInto(chevronSample, path, distance);
-    const cos = Math.cos(chevronSample.angle);
-    const sin = Math.sin(chevronSample.angle);
-    const { x, y } = chevronSample;
-
-    // 本地座標的 (-8,-11) → (5,0) → (-8,11)，手動旋轉，全部畫進同一條路徑。
-    ctx.moveTo(x - 8 * cos + 11 * sin, y - 8 * sin - 11 * cos);
-    ctx.lineTo(x + 5 * cos, y + 5 * sin);
-    ctx.lineTo(x - 8 * cos - 11 * sin, y - 8 * sin + 11 * cos);
+    const { x, y, angle } = chevronSample;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    ctx.moveTo(x - 3 * cos + 5 * sin, y - 3 * sin - 5 * cos);
+    ctx.lineTo(x + 3 * cos, y + 3 * sin);
+    ctx.lineTo(x - 3 * cos - 5 * sin, y - 3 * sin + 5 * cos);
   }
-
   ctx.globalAlpha = 0.9;
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 8;
-  ctx.stroke();
   ctx.strokeStyle = ENTRANCE_COLOR;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 export const GOAL_COLOR = "#e2547a";

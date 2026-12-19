@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { TitleScreen } from "./TitleScreen";
 import { CHARACTERS } from "../data/characters";
 import { LEVELS } from "../data/levels";
+import { CAPTAIN } from "../engine/patrol";
+import { battleArt } from "../render/battleArt";
 import { planSlots } from "../data/slotPlanner";
 import type { AudioControls } from "../useAudioSettings";
 
@@ -161,4 +163,10 @@ it("previews the focused stage with its own terrain and device", () => {
   expect(card.textContent).toContain(LEVELS[0].nameZh);
   expect(card.querySelector("canvas")!.style.backgroundImage).toContain("patisserie.webp");
   expect(card.textContent).not.toContain("蒸氣閥");
+});
+
+it("waits for the knight sprite before the one-shot campaign preview", () => {
+  for (const level of LEVELS) {
+    expect(battleArt(level), level.id).toContain(CAPTAIN);
+  }
 });

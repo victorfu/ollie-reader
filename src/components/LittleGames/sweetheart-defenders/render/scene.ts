@@ -299,7 +299,7 @@ function drawSugarPoolLive(
     ctx.strokeStyle = POOL_ACTIVE_COLOR;
     ctx.globalAlpha = 0.85;
     ctx.lineWidth = 3;
-    tracePool(ctx, zone, 1.05);
+    tracePool(ctx, zone, 0.68);
     ctx.stroke();
   }
 

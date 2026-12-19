@@ -88,6 +88,8 @@ describe("BattleScreen onboarding", () => {
     expect(
       container.querySelector('[data-tutorial-step="tapSlot"]'),
     ).not.toBeNull();
+    expect(container.querySelector(".td-dock .td-prep-hint")).not.toBeNull();
+    expect(container.querySelector("header")?.nextElementSibling).toBe(container.querySelector(".td-arena"));
     const rings = container.querySelectorAll("[data-tutorial-ring]");
     expect(rings.length).toBeGreaterThan(0);
     // 圈跟畫布在同一個定位容器裡，才對得上塔位。

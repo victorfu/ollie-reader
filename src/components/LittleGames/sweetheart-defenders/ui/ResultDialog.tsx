@@ -1,7 +1,8 @@
 import { getCharacter } from "../data/characters";
 import type { LiveTower } from "../types";
 import { CharacterName } from "./CharacterName";
-import { CakeSlice, Coins, LogIn, Star, Trophy } from "lucide-react";
+import { BattleIcon } from "./BattleIcon";
+import { Coins, LogIn, Star, Trophy } from "lucide-react";
 import { starsForRun, summariseRun, type RunOutcome } from "../engine/progress";
 import { GACHA_DRAW_COST } from "../../gacha-machine/gachaLogic";
 import { useId, type ReactNode } from "react";
@@ -61,13 +62,13 @@ export function ResultDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="max-h-full w-full max-w-sm overflow-y-auto rounded-[16px] border border-black/5 bg-white/95 p-6 text-center shadow-2xl backdrop-blur-2xl focus:outline-none"
+        className="td-sheet td-dialog w-full max-w-sm focus:outline-none"
       >
-        <p className="flex justify-center text-[#ff6f9f]" aria-hidden="true">
+        <p className="td-result-mark" aria-hidden="true">
           {cleared ? (
             <Trophy size={44} strokeWidth={1.5} />
           ) : (
-            <CakeSlice size={44} strokeWidth={1.5} className="text-slate-300" />
+            <BattleIcon icon="cake" />
           )}
         </p>
 
@@ -162,7 +163,7 @@ export function ResultDialog({
 
         {/* 訪客沒有代幣錢包：講清楚這些代幣要登入才留得住，不然就是默默不見。 */}
         {reward && reward.guestCoinsPending > 0 && (
-          <p className="mt-2 flex items-center justify-center gap-1.5 rounded-[10px] bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700">
+          <p className="mt-2 flex items-center justify-center gap-1.5 rounded-[10px] bg-[#e1eddb] px-3 py-2 text-xs font-semibold text-[#1a5544]">
             <LogIn size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
             <T
               k="defenders.guest.resultPending"
@@ -192,7 +193,7 @@ export function ResultDialog({
             type="button"
             onClick={onRetry}
             disabled={isSettling}
-            className="min-h-11 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+            className="td-primary px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <T
               k={
@@ -208,7 +209,7 @@ export function ResultDialog({
             type="button"
             onClick={onExit}
             disabled={isSettling}
-            className="min-h-11 rounded-[10px] border border-black/5 bg-white px-4 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="td-secondary px-4 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <T k="defenders.result.menu" />
           </button>
@@ -233,7 +234,7 @@ const REWARD_STATE: Record<RewardState, { label: MessageKey; className: string }
   },
   guest: {
     label: "defenders.result.reward.guest",
-    className: "bg-sky-100 text-sky-700",
+    className: "bg-sky-100 text-[#1a5544]",
   },
 };
 
@@ -252,7 +253,7 @@ function RewardRow({
   return (
     <li
       data-reward={state}
-      className="flex items-center gap-2 rounded-[8px] bg-slate-50/80 px-2.5 py-1.5"
+      className="flex items-center gap-2 rounded-[8px] bg-[#fff8e6] px-2.5 py-1.5"
     >
       <span className="min-w-0 flex-1 font-medium text-slate-700">
         <T k={label} />

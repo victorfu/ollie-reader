@@ -36,7 +36,7 @@ const RANGE_MAX =
   (1 + TRAIT_BASE.focus.rangeBonus);
 
 /**
- * 射程：五個準星，亮幾個就站得多遠。
+ * 射程：五格刻度，亮幾個就站得多遠。
  *
  * 跟 PowerMeter 同一套視覺語言。「射程 195」這個數字沒有東西可以比——
  * 195 算遠還算近？五格跟隔壁那張卡一數就能比，數字留給想算的人。
@@ -53,18 +53,13 @@ export function RangePips({ range }: { range: number }) {
 
   return (
     <span
-      className="flex items-center gap-0.5"
+      className="td-rating text-[#146982]"
       role="img"
       aria-label={t("defenders.character.rangeAria", { n: filled, max: PIPS })}
     >
+      <Crosshair size={14} aria-hidden="true" />
       {Array.from({ length: PIPS }, (_, index) => (
-        <Crosshair
-          key={index}
-          size={13}
-          strokeWidth={2.25}
-          aria-hidden="true"
-          className={index < filled ? "text-sky-500" : "text-slate-300/70"}
-        />
+        <i key={index} data-filled={index < filled} aria-hidden="true" />
       ))}
     </span>
   );
@@ -83,7 +78,7 @@ const DAMAGE_MIN = Math.min(...DAMAGES);
 const DAMAGE_MAX = Math.max(...DAMAGES) * RARITY_TIERS.mythling.power;
 
 /**
- * 攻擊力：五把劍，填滿幾把就是多強。
+ * 攻擊力：五格刻度，填滿幾格就是多強。
  *
  * 「攻擊 33.6」這個數字對小朋友沒有意義——沒有東西可以拿來比。五格的圖示
  * 一眼就看得出「這隻比剛剛那隻兇」，數字留在旁邊給想算的人。
@@ -94,24 +89,19 @@ export function PowerMeter({ damage }: { damage: number }) {
     1,
     Math.max(0, (damage - DAMAGE_MIN) / (DAMAGE_MAX - DAMAGE_MIN)),
   );
-  // 有攻擊力就至少亮一把，不然低傷害的糖漿塔看起來像不會打人。
+  // 有攻擊力就至少亮一格，不然低傷害的糖漿塔看起來像不會打人。
   const filled = damage <= 0 ? 0 : Math.max(1, Math.round(ratio * PIPS));
   const { t } = useLanguage();
 
   return (
     <span
-      className="flex items-center gap-0.5"
+      className="td-rating text-[#b23e32]"
       role="img"
       aria-label={t("defenders.character.powerAria", { n: filled, max: PIPS })}
     >
+      <Swords size={14} aria-hidden="true" />
       {Array.from({ length: PIPS }, (_, index) => (
-        <Swords
-          key={index}
-          size={13}
-          strokeWidth={2.25}
-          aria-hidden="true"
-          className={index < filled ? "text-[#ff6f9f]" : "text-slate-300/70"}
-        />
+        <i key={index} data-filled={index < filled} aria-hidden="true" />
       ))}
     </span>
   );

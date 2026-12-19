@@ -4,14 +4,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CHARACTERS } from "../data/characters";
 import type { HudSnapshot } from "./BattleScreen";
 import { EnglishUi } from "./EnglishUi";
-import { TutorialBanner, TutorialSlotRings } from "./TutorialBanner";
+import { BattleGuide } from "./BattleGuide";
+import { PrepHint, TutorialSlotRings } from "./TutorialBanner";
 import { getTutorialKey, readTutorialDone, writeTutorialDone } from "./tutorial";
 import { useBattleTutorial } from "./useBattleTutorial";
 
 beforeAll(() => {
-  (
-    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-  ).IS_REACT_ACT_ENVIRONMENT = true;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
 const UID = "uid-tutorial";
@@ -50,13 +49,7 @@ function tower(level: 1 | 2): HudSnapshot["towers"][number] {
   };
 }
 
-function Harness({
-  hud,
-  selectedSlotId = null,
-}: {
-  hud: HudSnapshot;
-  selectedSlotId?: string | null;
-}) {
+function Harness({ hud, selectedSlotId = null }: { hud: HudSnapshot; selectedSlotId?: string | null }) {
   const tutorial = useBattleTutorial({
     enabled: !readTutorialDone(UID),
     hud,
@@ -67,7 +60,7 @@ function Harness({
 
   return (
     <>
-      <TutorialBanner tutorial={tutorial} squad={[CHARACTER]} />
+      <PrepHint tutorial={tutorial} />
       <TutorialSlotRings tutorial={tutorial} slots={SLOTS} />
     </>
   );
@@ -94,9 +87,7 @@ describe("first-battle tutorial", () => {
   }
 
   function button(label: string): HTMLButtonElement {
-    const found = [...host.querySelectorAll("button")].find((el) =>
-      (el.textContent ?? "").includes(label),
-    );
+    const found = [...host.querySelectorAll("button")].find((el) => (el.textContent ?? "").includes(label));
     expect(found, `找不到「${label}」按鈕`).toBeDefined();
     return found as HTMLButtonElement;
   }
@@ -115,12 +106,9 @@ describe("first-battle tutorial", () => {
     expect(host.textContent).toContain("開始第 1 波");
 
     render({ ...PREP, phase: "wave", towers: [tower(1)] });
-    expect(host.textContent).toContain("升級");
-    // 買得起升級，圈改畫在自己的塔上。
-    expect(host.querySelectorAll("[data-tutorial-ring]")).toHaveLength(1);
-
-    render({ ...PREP, phase: "wave", towers: [tower(1)], frosting: 0 });
+    expect(host.textContent).toBe("");
     expect(host.querySelectorAll("[data-tutorial-ring]")).toHaveLength(0);
+    expect(readTutorialDone(UID)).toBe(true);
   });
 
   it("can always be skipped, and remembers it", () => {
@@ -131,31 +119,28 @@ describe("first-battle tutorial", () => {
     expect(readTutorialDone(UID)).toBe(true);
   });
 
-  it("ends with the element card and remembers completion", () => {
-    const fighting: HudSnapshot = {
-      ...PREP,
-      phase: "wave",
-      towers: [tower(2)],
-      ultimateCharge: { [CHARACTER.id]: 1 },
-    };
-    render(fighting);
-    expect(host.textContent).toContain("絕招");
-    expect(readTutorialDone(UID)).toBe(false);
+  it("never opens a prompt during combat, after a super or in later prep phases", () => {
+    render(PREP);
+    const fighting = { ...PREP, phase: "wave" as const, towers: [tower(2)] };
+    render({ ...fighting, ultimateCharge: { [CHARACTER.id]: 1 } });
+    expect(readTutorialDone(UID)).toBe(true);
+    render({ ...fighting, ultimateCharge: { [CHARACTER.id]: 0 }, teamCharge: 1 / 3 });
+    expect(host.textContent).toBe("");
+    render({ ...PREP, waveNumber: 3 });
+    expect(host.textContent).toBe("");
+  });
 
-    // 放了絕招：角色充能歸零、隊伍量表漲一格。
-    render({
-      ...fighting,
-      ultimateCharge: { [CHARACTER.id]: 0 },
-      teamCharge: 1 / 3,
-    });
+  it("does not restart when resuming a later wave", () => {
+    render({ ...PREP, waveNumber: 3 });
+    expect(host.textContent).toBe("");
+    expect(readTutorialDone(UID)).toBe(true);
+  });
+
+  it("keeps the element explanation in the player-opened guide", () => {
+    act(() => root.render(<BattleGuide initial="basics" squad={[CHARACTER]} onClose={() => {}} />));
     expect(host.textContent).toContain("屬性相剋");
     expect(host.textContent).toContain("×2");
     expect(host.textContent).toContain("×0.5");
-    expect(readTutorialDone(UID)).toBe(false);
-
-    act(() => button("知道了").click());
-    expect(host.textContent).toBe("");
-    expect(readTutorialDone(UID)).toBe(true);
   });
 
   it("does not show at all once it has been completed", () => {

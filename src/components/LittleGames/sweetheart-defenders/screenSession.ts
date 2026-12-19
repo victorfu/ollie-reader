@@ -121,7 +121,7 @@ function parseStoredSnapshot(raw: string): BattleSnapshot | null {
   if (!snapshot || !level) return null;
 
   // 真的還原一次:塔位不存在、地圖被重畫過的快照在這裡就會被擋下來。
-  return restoreBattle(snapshot, compileLevel(snapshot.rally !== undefined ? SHOP_CHALLENGE : level)) ? snapshot : null;
+  return restoreBattle(snapshot, compileLevel(snapshot.elite ? SHOP_CHALLENGE : level)) ? snapshot : null;
 }
 
 /** 存下這一波開打前的快照;傳 null(打完、離開、重來)就清掉。 */

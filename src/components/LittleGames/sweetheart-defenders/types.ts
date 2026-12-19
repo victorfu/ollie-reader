@@ -230,6 +230,7 @@ export type SceneZone = {
 export type SlotPlan = { count: number };
 
 export type LevelSpec = {
+  captainStart?: Vec2;
   chapter?: import("./data/chapters").Chapter;
   elite?: boolean;
   id: string;

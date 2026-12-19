@@ -286,7 +286,7 @@ export function SquadSelect({
             onClose={() => setDetailId(null)}
             // 看完就能直接決定要不要帶，不用關掉面板再回去清單裡找同一張卡。
             footer={
-              <div className="shrink-0 border-t border-black/5 bg-white/70 p-3">
+              <div className="td-sheet-footer shrink-0 p-3">
                 <button
                   type="button"
                   disabled={isFull && !squadIds.includes(detail.id)}
@@ -296,8 +296,8 @@ export function SquadSelect({
                   }}
                   className={`flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-semibold shadow-sm transition disabled:opacity-45 ${
                     squadIds.includes(detail.id)
-                      ? "border border-[#ff6f9f]/40 bg-white text-[#d94f7d] hover:bg-rose-50"
-                      : "bg-[#ff6f9f] text-white hover:brightness-105"
+                      ? "td-secondary"
+                      : "td-primary"
                   }`}
                 >
                   <T

@@ -12,7 +12,6 @@ import {
   ultimateDescKey,
   ultimateNameKey,
 } from "./names";
-import { TUTORIAL_HIGHLIGHT } from "./tutorial";
 
 type Props = {
   /** 這一場帶進來的隊伍，照選隊順序 */
@@ -64,7 +63,7 @@ export function UltimateBar({
       aria-hidden={hidden ? true : undefined}
       className={`td-ults pointer-events-none ${hidden ? "invisible" : ""}`}
     >
-      <div className={`td-portraits pointer-events-none ${TUTORIAL_HIGHLIGHT.ultimate}`}>
+      <div className="td-portraits pointer-events-none">
         <TeamUltimateButton
           charge={teamCharge}
           anyOnField={placed.size > 0}

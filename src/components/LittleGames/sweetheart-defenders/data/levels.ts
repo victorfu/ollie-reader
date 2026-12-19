@@ -58,6 +58,7 @@ import type { LevelSpec } from "../types";
  */
 const SHOP_PATH: LevelSpec = {
   id: "shop-path",
+  captainStart: { x: 860, y: 90 },
   nameZh: "店門小徑",
   paths: [
     [
@@ -118,6 +119,7 @@ const SHOP_PATH: LevelSpec = {
  */
 const KITCHEN_CROSS: LevelSpec = {
   id: "kitchen-cross",
+  captainStart: { x: 300, y: 360 },
   nameZh: "廚房十字",
   paths: [
     [
@@ -196,6 +198,7 @@ const KITCHEN_CROSS: LevelSpec = {
  */
 const PARLOUR_HALL: LevelSpec = {
   id: "parlour-hall",
+  captainStart: { x: 960, y: 80 },
   nameZh: "冰淇淋長廊",
   paths: [
     [
@@ -261,6 +264,7 @@ const PARLOUR_HALL: LevelSpec = {
  */
 const STOCKROOM_LOOP: LevelSpec = {
   id: "stockroom-loop",
+  captainStart: { x: 540, y: 360 },
   nameZh: "倉庫迴圈",
   paths: [
     [
@@ -308,6 +312,7 @@ const STOCKROOM_LOOP: LevelSpec = {
 /** 地圖 5「糖果工廠」——三個入口各繞一段，到最後四分之一才匯流。 */
 const CANDY_FACTORY: LevelSpec = {
   id: "candy-factory",
+  captainStart: { x: 400, y: 240 },
   nameZh: "糖果工廠",
   paths: [
     [
@@ -401,6 +406,7 @@ const CANDY_FACTORY: LevelSpec = {
  */
 const CHOCOLATE_FOUNTAIN: LevelSpec = {
   id: "chocolate-fountain",
+  captainStart: { x: 1180, y: 540 },
   nameZh: "巧克力噴泉",
   paths: [
     [
@@ -447,6 +453,7 @@ const CHOCOLATE_FOUNTAIN: LevelSpec = {
 /** 地圖 7「棉花糖雲梯」——兩條路上下交叉換邊，一直互相穿過。 */
 const MARSHMALLOW_STAIRS: LevelSpec = {
   id: "marshmallow-stairs",
+  captainStart: { x: 390, y: 240 },
   nameZh: "棉花糖雲梯",
   paths: [
     [
@@ -523,6 +530,7 @@ const MARSHMALLOW_STAIRS: LevelSpec = {
  */
 const CAKE_HALL: LevelSpec = {
   id: "cake-hall",
+  captainStart: { x: 540, y: 120 },
   nameZh: "蛋糕大廳",
   paths: [
     [
@@ -636,6 +644,7 @@ const CAKE_HALL: LevelSpec = {
  */
 const COOKIE_CORRIDOR: LevelSpec = {
   id: "cookie-corridor",
+  captainStart: { x: 760, y: 110 },
   nameZh: "餅乾迴廊",
   paths: [
     [
@@ -685,6 +694,7 @@ const COOKIE_CORRIDOR: LevelSpec = {
  */
 const JAM_FALLS: LevelSpec = {
   id: "jam-falls",
+  captainStart: { x: 400, y: 300 },
   nameZh: "果醬瀑布",
   paths: [
     [
@@ -763,6 +773,7 @@ const JAM_FALLS: LevelSpec = {
  */
 const HONEY_SWIRL: LevelSpec = {
   id: "honey-swirl",
+  captainStart: { x: 897, y: 327 },
   nameZh: "蜂蜜漩渦",
   paths: [
     [
@@ -820,6 +831,7 @@ const HONEY_SWIRL: LevelSpec = {
 /** 地圖「拐杖糖山道」——由下往上四條長髮夾彎，一條路吃滿整張圖。 */
 const CANDY_CANE_PASS: LevelSpec = {
   id: "candy-cane-pass",
+  captainStart: { x: 540, y: 650 },
   nameZh: "拐杖糖山道",
   paths: [
     [

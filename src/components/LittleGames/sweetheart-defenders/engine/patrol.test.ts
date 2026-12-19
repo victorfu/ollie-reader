@@ -33,7 +33,7 @@ describe("店門小徑精英挑戰", () => {
     expect(state.patrol!.position).toEqual(point);
     const normal = createBattle(story, 17);
     stepSimulation(normal, story, [rally], 0);
-    expect(normal.patrol).toBeUndefined();
+    expect(normal.patrol?.position).toEqual(rally.point);
   });
 
   it("只攔三名地面小怪，陣亡後九秒回到新集結點", () => {
@@ -114,7 +114,8 @@ describe("店門小徑精英挑戰", () => {
     const legacy = parseBattleSnapshot({ ...saved, version: 3, rally: 620 })!;
     expect(restoreBattle(legacy, elite)?.patrol?.position).toEqual({ x: 560, y: 90 });
     const old = snapshotBattle(createBattle(story, 17), story, ["shiro"])!;
-    expect(parseBattleSnapshot({ ...old, version: 1 })).toEqual(old);
+    const oldStory = parseBattleSnapshot({ ...old, version: 1, rally: undefined })!;
+    expect(restoreBattle(oldStory, story)?.patrol?.position).toEqual(LEVELS[0].captainStart);
   });
 
   it("不用指令就會普攻近身小怪，保留盾擊", () => {
@@ -208,5 +209,54 @@ describe("店門小徑精英挑戰", () => {
     expect(elite.spec.waves).toHaveLength(10);
     const state = playThrough(SHOP_CHALLENGE, everyDefaultSquad()[1], { useUltimates: true });
     expect(state.phase).toBe("cleared");
+  });
+});
+
+describe("故事關卡的餅乾騎士", () => {
+  it.each(LEVELS)("$nameZh 能自由移動、存檔與自動作戰，不需手動攻擊", (spec) => {
+    const level = compileLevel(spec);
+    const state = createBattle(level, 1);
+    expect(state.patrol?.position).toEqual(spec.captainStart);
+    expect(state.patrol).toBeDefined();
+    const point = { x: 646, y: 358 };
+    stepSimulation(state, level, [{ kind: "rally", point }], 0);
+    const saved = snapshotBattle(state, level, ["shiro"])!;
+    expect(saved.elite).toBeUndefined();
+    const resumed = restoreBattle(parseBattleSnapshot(JSON.parse(JSON.stringify(saved)))!, level)!;
+    expect(resumed.patrol?.position).toEqual(point);
+    expect(resumed.encounter?.chapter).toBe(spec.chapter);
+    stepSimulation(resumed, level, [{ kind: "startWave" }], STEP_MS);
+    const enemy = resumed.enemies[0];
+    Object.assign(enemy, point, { kind: "gumdrop", hp: 200, remaining: 800 });
+    resumed.enemies = [enemy];
+    stepSimulation(resumed, level, [{ kind: "oven" }], 0);
+    expect(resumed.patrol?.ovenUsed).toBe(false);
+    stepSimulation(resumed, level, [], STEP_MS);
+    expect(enemy.hp).toBe(181);
+    Object.assign(enemy, point, { kind: "chocolate" });
+    stepSimulation(resumed, level, [], STEP_MS);
+    expect(enemy.hp).toBe(124);
+    expect(resumed.patrol?.bashMs).toBe(12000);
+  });
+
+  it("故事模式的蛋糕巨人不會因騎士出場而獲得精英重擊", () => {
+    const level = compileLevel(LEVELS[11]);
+    const state = createBattle(level, 1);
+    state.waveIndex = 9;
+    state.patrol!.slamCooldown = 0;
+    stepSimulation(state, level, [{ kind: "startWave" }], STEP_MS);
+    expect(state.enemies.some((enemy) => enemy.kind === "cake-titan")).toBe(true);
+    expect(state.patrol?.slam).toBeNull();
+  });
+
+  it("辨認舊版精英練習與故事存檔，拒絕把其他故事關誤讀為精英", () => {
+    const saved = snapshotBattle(createBattle(story, 1), story, ["shiro"])!;
+    const v4Elite = parseBattleSnapshot({ ...saved, version: 4 })!;
+    expect(v4Elite.elite).toBe(true);
+    expect(restoreBattle(v4Elite, elite)?.patrol?.position).toEqual(saved.rally);
+    expect(restoreBattle(v4Elite, story)).toBeNull();
+    const old = parseBattleSnapshot({ ...saved, version: 4, rally: undefined })!;
+    expect(restoreBattle(old, story)?.patrol?.position).toEqual(story.spec.captainStart);
+    expect(parseBattleSnapshot({ ...saved, levelId: LEVELS[1].id, elite: true })).toBeNull();
   });
 });

@@ -139,8 +139,10 @@ describe("entrance and direction markers", () => {
     const xs = tips.map((args) => args[0] as number);
     expect(xs[0]).toBeGreaterThan(entry.x);
     expect([...xs].sort((a, b) => a - b)).toEqual(xs);
-    // 遠遠超過舊提示那 70px 的小圓點。
-    expect(xs[xs.length - 1] - entry.x).toBeGreaterThan(200);
+    // Keep the direction cue clear of the cave and local to its mouth.
+    expect(xs[0]).toBeGreaterThan(91);
+    expect(xs[xs.length - 1] - entry.x).toBeLessThan(100);
+    expect(xs[xs.length - 1] - xs[0]).toBeLessThan(24);
     for (const [x, y] of tips as number[][]) {
       expect(x).toBeGreaterThan(0);
       expect(x).toBeLessThan(WIDTH);

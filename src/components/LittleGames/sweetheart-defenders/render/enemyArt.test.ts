@@ -328,3 +328,17 @@ describe("walk animation", () => {
     expect(late).not.toBe(early);
   });
 });
+
+describe("enemy entrances", () => {
+  it.each([{ x: 10, y: 90 }, { x: 500, y: 10 }])("keeps the sprite inside the opening at %o", (point) => {
+    const ctx = createRecordingContext();
+    const sprite = document.createElement("canvas");
+    const spec = ENEMIES.gumdrop;
+    drawEnemy(ctx, makeEnemy("gumdrop", point), spec, 0, true, sprite, 100, 100);
+    expect(ctx.argsOf("drawImage")).toHaveLength(1);
+    const [scale] = ctx.argsOf("scale")[0] as number[];
+    expect(scale).toBeGreaterThan(0);
+    expect(scale * spec.radius).toBeLessThanOrEqual(Math.min(point.x, point.y));
+    expect(ctx.argsOf("restore")).toHaveLength(ctx.argsOf("save").length);
+  });
+});

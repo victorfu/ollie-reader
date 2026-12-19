@@ -710,6 +710,16 @@ export function drawEnemy(
 
   ctx.save();
   ctx.translate(enemy.x, enemy.y);
+  // The logical canvas edge can be in the middle of the meadow. Keep the
+  // sprite and its bars inside the opening as it emerges from the left/top.
+  if (sprite && (enemy.x < r * 1.4 || enemy.y < r * 1.5 + 21)) {
+    const emergence = Math.min(enemy.x / (r * 1.4), enemy.y / (r * 1.5 + 21));
+    if (emergence <= 0) {
+      ctx.restore();
+      return;
+    }
+    ctx.scale(emergence, emergence);
+  }
 
   // 影子留在地上不跟著跳：飛行怪的影子離得遠，一看就知道牠在空中。
   ctx.fillStyle = spec.flying ? "rgba(0,0,0,0.14)" : "rgba(0,0,0,0.1)";
@@ -747,7 +757,7 @@ export function drawEnemy(
   ctx.translate(0, pose.bob);
   ctx.scale(1 - pose.squash, 1 + pose.squash);
   if (sprite && spriteWidth > 0 && spriteHeight > 0) {
-    const scale = (r * 2.4) / Math.max(spriteWidth, spriteHeight);
+    const scale = (r * 2.1) / Math.max(spriteWidth, spriteHeight);
     ctx.drawImage(
       sprite,
       (-spriteWidth * scale) / 2,

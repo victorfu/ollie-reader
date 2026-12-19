@@ -1,24 +1,16 @@
-// Source rectangles in the transparent 1254px candy icon sheet.
+// Six equally sized cells in the transparent field kit.
 const icons = {
-  cake: [35, 10, 392],
-  candy: [420, 0, 400],
-  horn: [840, 0, 414],
-  ice: [5, 410, 410],
-  cocoa: [420, 386, 401],
-  heart: [818, 412, 429],
-  book: [835, 814, 416],
+  cake: 0, candy: 1, horn: 2,
+  ice: 3, heart: 4, book: 5,
 } as const;
 
 export function BattleIcon({ icon }: { icon: keyof typeof icons }) {
-  const [x, y, edge] = icons[icon];
+  const index = icons[icon];
   return (
     <span
       className="td-icon"
       aria-hidden="true"
-      style={{
-        backgroundSize: `${(1254 / edge) * 100}%`,
-        backgroundPosition: `${(100 * x) / (1254 - edge)}% ${(100 * y) / (1254 - edge)}%`,
-      }}
+      style={{ backgroundPosition: `${(index % 3) * 50}% ${index < 3 ? 0 : 100}%` }}
     />
   );
 }

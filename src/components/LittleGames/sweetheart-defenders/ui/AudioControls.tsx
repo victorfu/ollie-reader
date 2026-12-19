@@ -59,7 +59,7 @@ export function AudioButton({
         aria-haspopup="true"
         className={`flex min-h-11 min-w-11 items-center justify-center rounded-[10px] border px-3 shadow-sm transition ${
           soundOn
-            ? "border-[#ff6f9f] bg-[#ff6f9f] text-white"
+            ? "td-primary"
             : "border-black/5 bg-white text-slate-500 hover:bg-slate-50"
         }`}
       >
@@ -68,7 +68,7 @@ export function AudioButton({
 
       {open && (
         <div
-          className={`absolute top-[calc(100%+8px)] z-40 w-60 rounded-[14px] border border-black/5 bg-white/95 p-3 shadow-xl backdrop-blur-xl ${
+          className={`td-audio absolute top-[calc(100%+8px)] z-40 w-60 p-3 ${
             align === "right" ? "right-0" : "left-0"
           }`}
         >
@@ -78,8 +78,8 @@ export function AudioButton({
             aria-pressed={soundOn}
             className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] border px-3 text-sm font-semibold shadow-sm transition ${
               soundOn
-                ? "border-[#ff6f9f] bg-[#ff6f9f] text-white"
-                : "border-[#ff6f9f]/40 bg-white text-[#d94f7d] hover:bg-rose-50"
+                ? "td-primary"
+                : "td-secondary"
             }`}
           >
             {soundOn ? (
@@ -136,7 +136,7 @@ function VolumeSlider({
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
         // 觸控時把可按範圍撐到 44px；軌道本身還是細的，只是好拖很多。
-        className="h-2 flex-1 cursor-pointer accent-[#ff6f9f] pointer-coarse:h-11"
+        className="h-2 flex-1 cursor-pointer accent-teal-700 pointer-coarse:h-11"
       />
       <span className="w-9 shrink-0 text-right tabular-nums text-slate-500">
         {Math.round(value * 100)}%

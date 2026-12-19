@@ -79,9 +79,9 @@ function RotateDialog({ onDismiss }: { onDismiss: () => void }) {
         aria-labelledby={titleId}
         aria-describedby={detailId}
         tabIndex={-1}
-        className="w-full max-w-xs rounded-[16px] border border-black/5 bg-white/95 p-6 text-center shadow-2xl backdrop-blur-2xl focus:outline-none"
+        className="td-sheet td-dialog w-full max-w-xs focus:outline-none"
       >
-        <p className="flex justify-center text-[#ff6f9f]" aria-hidden="true">
+        <p className="td-result-mark" aria-hidden="true">
           <Smartphone
             size={44}
             strokeWidth={1.5}
@@ -100,7 +100,7 @@ function RotateDialog({ onDismiss }: { onDismiss: () => void }) {
         <button
           type="button"
           onClick={onDismiss}
-          className="mt-5 min-h-11 w-full rounded-[10px] border border-black/5 bg-white px-4 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50"
+          className="td-primary mt-5 w-full px-4 text-sm transition hover:brightness-105"
         >
           <T k="defenders.rotate.dismiss" />
         </button>

@@ -1,3 +1,4 @@
+import { roundedRect } from "./shapes";
 import type { Vec2 } from "../types";
 import { SLAM_RADIUS, SLAM_WINDUP_MS, type Slam } from "../engine/eliteTactics";
 import {
@@ -44,21 +45,21 @@ export function drawPatrol(
     ctx.lineTo(dest.x, dest.y);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.lineWidth = 2;
+    ctx.fillStyle = "#16a88f18";
+    ctx.beginPath();
+    ctx.arc(dest.x, dest.y, BLOCK_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(dest.x, dest.y, BLOCK_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = "#16a88f18";
-  ctx.fill();
-  ctx.stroke();
   if (patrol.hp > 0) {
-    if (patrol.bashMs === 0) {
+    if (dragTarget && patrol.bashMs === 0) {
       ctx.save();
       ctx.setLineDash([8, 6]);
       ctx.strokeStyle = "#9c5508b0";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, BASH_RADIUS, 0, Math.PI * 2);
+      ctx.arc(dest.x, dest.y, BASH_RADIUS, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -67,19 +68,19 @@ export function drawPatrol(
     ctx.translate(pos.x, pos.y);
     ctx.fillStyle = "rgba(58,35,21,0.22)";
     ctx.beginPath();
-    ctx.ellipse(0, 10, 37, 11, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 10, 21, 7, 0, 0, Math.PI * 2);
     ctx.fill();
     if (sprite) {
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(sprite, -40, -17 - bob, 32, 32);
-      ctx.drawImage(sprite, 8, -17 - bob, 32, 32);
       const swing = time && patrol.cooldownMs > 480 ? 5 : 0;
-      ctx.drawImage(sprite, -29 - swing, -53 + bob, 58, 60);
+      ctx.drawImage(sprite, -27 - swing, -44 + bob, 54, 55);
     }
     ctx.fillStyle = "#493028";
-    ctx.fillRect(-28, -66, 56, 8);
+    roundedRect(ctx, -20, -51, 40, 6, 3);
+    ctx.fill();
     ctx.fillStyle = "#63efbf";
-    ctx.fillRect(-26, -64, (52 * patrol.hp) / 100, 4);
+    roundedRect(ctx, -19, -50, (38 * patrol.hp) / 100, 4, 2);
+    ctx.fill();
   }
   ctx.restore();
 }

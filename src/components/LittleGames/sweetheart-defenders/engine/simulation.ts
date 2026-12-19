@@ -171,7 +171,7 @@ export function getTowerStatsAtSlot(
 
 export function createBattle(level: CompiledLevel, seed: number): BattleState {
   return {
-    ...(level.spec.elite && { patrol: createPatrol() }),
+    ...(level.spec.captainStart && { patrol: createPatrol(level.spec.captainStart) }),
     ...(level.spec.chapter && { encounter: createEncounter(level.spec.chapter, level.paths) }),
     levelId: level.spec.id,
     timeMs: 0,
@@ -279,7 +279,7 @@ function applyCommand(
       return;
     }
     case "oven": {
-      if (!state.patrol || state.phase !== "wave" || state.patrol.ovenUsed) return;
+      if (!level.spec.elite || !state.patrol || state.phase !== "wave" || state.patrol.ovenUsed) return;
       const targets = state.enemies.filter(inOvenRange);
       if (!targets.length) return;
       state.patrol.ovenUsed = true;
@@ -536,7 +536,7 @@ function updateEnemies(
       }
     }
   }
-  if (patrol) {
+  if (level.spec.elite) {
     // 先讀取整隊移動前的位置，避免陣列順序改變協同判定。
     for (const enemy of state.enemies) {
       const ally = escortTarget(enemy, state.enemies);
@@ -586,7 +586,7 @@ function updateEnemies(
 
     const speedFactor =
       enemy.stunMs > 0 ? 0 : 1 - (enemy.slowMs > 0 ? enemy.slowFactor : 0);
-    const phase = patrol && enemy.kind === "cake-titan" ? titanPhase(enemy) : 1;
+    const phase = level.spec.elite && enemy.kind === "cake-titan" ? titanPhase(enemy) : 1;
     if (!blocked.includes(enemy)) {
       enemy.distance += spec.speed * speedFactor * dtSeconds * (phase === 3 ? 2.4 : enemy.boosted ? 1.28 : 1);
     }
@@ -612,7 +612,7 @@ function updateEnemies(
   }
 
   state.enemies = survivors.concat(arrivals);
-  if (patrol) {
+  if (level.spec.elite && patrol) {
     const titan = state.enemies.find((enemy) => enemy.kind === "cake-titan");
     if (titan) {
       const impact = advanceSlam(patrol, titan, dtMs);
@@ -650,7 +650,7 @@ function collectBossSummons(
   const spec = getEnemy(enemy.kind);
 
   if (spec.summon && state.timeMs >= enemy.nextSummonMs) {
-    const enraged = state.patrol && enemy.kind === "cake-titan" && titanPhase(enemy) >= 2;
+    const enraged = level.spec.elite && enemy.kind === "cake-titan" && titanPhase(enemy) >= 2;
     enemy.nextSummonMs = state.timeMs + spec.summon.everyMs / (enraged ? 2 : 1);
     for (let index = 0; index < spec.summon.count; index += 1) {
       // 從 Boss 身後一點點冒出來，才不會整群疊在同一個座標上。

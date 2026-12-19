@@ -1,5 +1,5 @@
-import type { CompiledPath } from "../engine/path";
-import { PATH_WIDTH } from "../constants";
+import type { CompiledLevel } from "../engine/simulation";
+import { tintRoad } from "./roads";
 import { CHAPTERS } from "../data/chapters";
 import { WINDUP_MS, type Encounter } from "../engine/encounter";
 import type { LiveEnemy } from "../types";
@@ -9,7 +9,7 @@ export function drawEncounter(
   event: Encounter,
   enemies: LiveEnemy[],
   reduced: boolean,
-  paths: CompiledPath[],
+  level: CompiledLevel,
 ) {
   const { color, radius } = CHAPTERS[event.chapter];
   ctx.save();
@@ -21,24 +21,9 @@ export function drawEncounter(
       ctx.moveTo(point.x + radius, point.y);
       ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
     }
-    ctx.fillStyle = color + "12";
-    ctx.fill();
-    ctx.strokeStyle = color + "a0";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 7]);
-    ctx.stroke();
-    ctx.setLineDash([]);
     if (typeof ctx.clip === "function") {
       ctx.clip();
-      ctx.strokeStyle = color + "66";
-      ctx.lineWidth = PATH_WIDTH - 12;
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      for (const { points } of paths) {
-        ctx.moveTo(points[0].x, points[0].y);
-        for (const point of points) ctx.lineTo(point.x, point.y);
-      }
-      ctx.stroke();
+      tintRoad(ctx, level, color + "38");
     }
     ctx.restore();
   }

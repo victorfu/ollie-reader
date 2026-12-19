@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { HEIGHT, WIDTH } from "../constants";
 import { compileLevel, createBattle } from "../engine/simulation";
-import { renderBattle, sceneUrl } from "../render/renderer";
+import { battleArt, sceneUrl } from "../render/battleArt";
+import { renderBattle } from "../render/renderer";
 import { waitForSprite } from "../render/sprites";
 import type { LevelSpec } from "../types";
 
@@ -12,12 +13,7 @@ export function StagePreview({ level }: { level: LevelSpec }) {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
     let active = true;
-    const assets = [
-      sceneUrl(level),
-      "/sweetheart/biscuit.webp",
-      "/sweetheart/terrain.webp",
-      "/sweetheart/regalia.webp",
-    ];
+    const assets = battleArt(level);
     void Promise.all(assets.map(waitForSprite)).then(() => {
       if (!active) return;
       const compiled = compileLevel(level);

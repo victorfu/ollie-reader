@@ -1,3 +1,4 @@
+import "./ui/theme.css";
 import { SHOP_CHALLENGE } from "./data/shopChallenge";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../../hooks/useAuth";
@@ -88,7 +89,7 @@ function SweetheartSession({
       return {
         kind: "battle",
         levelId: resume.levelId,
-        elite: resume.rally !== undefined,
+        elite: !!resume.elite,
         squadIds: resume.squadIds,
         runId: 0,
         resume,
@@ -288,11 +289,7 @@ function SweetheartSession({
 
   return (
     <div
-      className="h-screen w-full overflow-hidden"
-      style={{
-        background:
-          "radial-gradient(circle at 18% 18%, rgba(255,200,224,0.5), transparent 42%), radial-gradient(circle at 82% 12%, rgba(198,222,255,0.45), transparent 38%), #fff7fb",
-      }}
+      className="h-dvh w-full overflow-hidden bg-[#172e34]"
     >
       <BattleScreen
         key={`${screen.levelId}-${screen.runId}`}

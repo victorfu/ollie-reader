@@ -44,7 +44,7 @@ export function CharacterDex({ availableCharacterIds, onClose }: Props) {
       // 捲到最後才看得到說明，看起來就像點了沒反應。
       footer={
         selected && (
-          <div className="max-h-[45%] shrink-0 overflow-y-auto border-t border-black/5 bg-white/70 px-4 py-3">
+          <div className="td-sheet-footer max-h-[45%] shrink-0 overflow-y-auto border-t border-black/5 bg-white/70 px-4 py-3">
             <CharacterDetail
               character={selected}
               unlocked={unlocked.has(selected.id)}
@@ -84,11 +84,8 @@ function DexCard({
     <button
       type="button"
       onClick={onSelect}
-      className={`flex flex-col items-center rounded-[12px] border p-1.5 shadow-sm transition ${
-        selected
-          ? "border-[#ff6f9f] bg-white ring-2 ring-[#ff6f9f]/25"
-          : "border-black/5 bg-white/80 hover:-translate-y-0.5 hover:shadow-md"
-      }`}
+      aria-pressed={selected}
+      className="td-entry flex flex-col items-center p-2 transition-colors"
     >
       <img
         src={character.sprite}
@@ -99,7 +96,7 @@ function DexCard({
         }`}
       />
       <span
-        className={`mt-0.5 text-center text-[10px] font-medium leading-tight [overflow-wrap:anywhere] ${
+        className={`mt-0.5 text-center text-xs font-medium leading-tight [overflow-wrap:anywhere] ${
           unlocked ? "text-slate-700" : "text-slate-400"
         }`}
       >

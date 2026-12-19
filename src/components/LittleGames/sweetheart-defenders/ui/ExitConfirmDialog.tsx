@@ -39,7 +39,7 @@ export function ExitConfirmDialog({ onStay, onLeave }: Props) {
         aria-labelledby={titleId}
         aria-describedby={detailId}
         tabIndex={-1}
-        className="w-full max-w-sm rounded-[16px] border border-black/5 bg-white/95 p-6 text-center shadow-2xl backdrop-blur-2xl focus:outline-none"
+        className="td-sheet td-dialog w-full max-w-sm focus:outline-none"
       >
         <h2
           id={titleId}
@@ -56,14 +56,14 @@ export function ExitConfirmDialog({ onStay, onLeave }: Props) {
             type="button"
             autoFocus
             onClick={onStay}
-            className="min-h-11 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff6f9f] focus-visible:ring-offset-2 active:scale-[0.99]"
+            className="td-primary px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 active:scale-[0.99]"
           >
             <T k="defenders.exit.stay" />
           </button>
           <button
             type="button"
             onClick={onLeave}
-            className="min-h-11 rounded-[10px] border border-black/5 bg-white px-4 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff6f9f]"
+            className="td-secondary px-4 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
           >
             <T k="defenders.exit.leave" />
           </button>
