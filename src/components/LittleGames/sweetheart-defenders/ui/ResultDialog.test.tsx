@@ -43,6 +43,24 @@ describe("ResultDialog settlement controls", () => {
     ));
   }
 
+  it("shows the route and counterplay for the actual final breach", () => {
+    act(() => root.render(
+      <ResultDialog
+        outcome={{ ...outcome, phase: "lost", cakes: 0 }}
+        finalBreach={{ kind: "frosting-ghost", pathIndex: 1 }}
+        coinsEarned={0}
+        isSettling={false}
+        settlementError={null}
+        totalWaves={10}
+        onRetry={onRetry}
+        onExit={onExit}
+      />,
+    ));
+    expect(host.textContent).toContain("入口 2");
+    expect(host.textContent).toContain("糖霜幽靈");
+    expect(host.textContent).toContain("重砲打不到");
+  });
+
   it("shows settlement progress and locks every run-changing action", () => {
     render(true);
 

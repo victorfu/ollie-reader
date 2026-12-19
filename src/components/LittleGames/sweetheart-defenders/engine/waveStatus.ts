@@ -22,3 +22,16 @@ export function sameCounts(a?: Counts, b?: Counts) {
 export function nearCounter(enemy: Pick<LiveEnemy, "kind" | "remaining">) {
   return enemy.remaining < getEnemy(enemy.kind).speed * 4;
 }
+
+// Only the head of a delayed pack gets a warning. Use the simulation clock
+// so pausing, opening the scout and changing speed all stay synchronized.
+export function nextArrival(state: Pick<BattleState, "phase" | "spawnQueue" | "timeMs">) {
+  if (state.phase !== "wave") return;
+  for (const entry of state.spawnQueue) {
+    const ms = entry.atMs - state.timeMs;
+    if (ms > 3000) break;
+    if (entry.groupStart && ms > 0) {
+      return { kind: entry.kind, entrance: entry.pathIndex + 1, seconds: Math.ceil(ms / 1000) };
+    }
+  }
+}

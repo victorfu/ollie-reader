@@ -1,3 +1,4 @@
+import { ChevronDown, Shield, Wind } from "lucide-react";
 import type { Counts } from "../engine/waveStatus";
 import { BattleIcon } from "./BattleIcon";
 import { useLanguage } from "../../../../hooks/useLanguage";
@@ -12,10 +13,11 @@ type Props = {
   waveNumber: number;
   total?: number;
   remaining?: Counts;
+  onScout?: () => void;
   onGuide?: (page: EnemyKind | "basics") => void;
 };
 
-export function WavePreview({ wave, waveNumber, total, remaining, onGuide }: Props) {
+export function WavePreview({ wave, waveNumber, total, remaining, onGuide, onScout }: Props) {
   const { t } = useLanguage();
   if (!wave) return null;
   const groups = previewWave(wave);
@@ -37,8 +39,11 @@ export function WavePreview({ wave, waveNumber, total, remaining, onGuide }: Pro
       >
         <BattleIcon icon="book" />
       </button>
-      <strong className="td-wave-number">
+      <button type="button" className="td-wave-number" onClick={onScout}
+        title={t("defenders.scout.title") + " (V)"} aria-haspopup="dialog" aria-keyshortcuts="V"
+        aria-label={t("defenders.hud.waves", { current: waveNumber, total: total ?? waveNumber }) + " · " + t("defenders.scout.title")}>
         <T k="defenders.hud.wave" params={{ n: waveNumber }} />
+        <ChevronDown size={14} className="inline" aria-hidden="true" />
         {total && (
           <progress
             value={waveNumber}
@@ -46,16 +51,18 @@ export function WavePreview({ wave, waveNumber, total, remaining, onGuide }: Pro
             aria-label={t("defenders.hud.waves", { current: waveNumber, total })}
           />
         )}
-      </strong>
+      </button>
       <div className="td-foes">
         {groups.map(({ kind, count }) => {
           const spec = getEnemy(kind);
+          const tactic = kind === "chocolate" && wave.escort ? "escort" :
+            kind === "lollipop" && wave.slipstream ? "slipstream" : null;
           return (
             <button
               key={kind}
               type="button"
               onClick={() => onGuide?.(kind)}
-              title={t(enemyNameKey(kind))}
+              title={t(enemyNameKey(kind)) + (tactic ? " · " + t(`defenders.formation.${tactic}`) : "")}
               data-boss={spec.boss}
               data-cleared={count === 0}
             >
@@ -65,6 +72,11 @@ export function WavePreview({ wave, waveNumber, total, remaining, onGuide }: Pro
                 <T k={enemyNameKey(kind)} />
               </span>
               <b>×{count}</b>
+              {tactic && (
+                <span className="td-tactic" role="img" aria-label={t(`defenders.formation.${tactic}`)}>
+                  {tactic === "escort" ? <Shield size={12} /> : <Wind size={12} />}
+                </span>
+              )}
             </button>
           );
         })}

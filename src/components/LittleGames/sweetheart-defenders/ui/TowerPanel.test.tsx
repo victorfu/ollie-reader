@@ -134,40 +134,27 @@ describe("TowerPanel placement prices", () => {
 });
 
 describe("TowerPanel targeting control", () => {
-  function targetingButton(dom: HTMLElement) {
-    return [...dom.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.dataset.testid === "targeting-mode",
-    );
-  }
-
-  it("shows the current mode and asks for the next one when tapped", () => {
+  it("selects a specific priority in one click and marks the active choice", () => {
     const requested: TargetingMode[] = [];
     const dom = renderPanel({
       tower: tower({ targeting: "strongest" }),
-      onSetTargeting: (mode) => requested.push(mode),
+      onSetTargeting: mode => requested.push(mode),
     });
-
-    const button = targetingButton(dom)!;
-    expect(button.textContent).toContain("血最多的");
-    expect(button.className).toContain("min-h-11");
-
-    act(() => button.click());
-    expect(requested).toEqual(["weakest"]);
+    const modes = dom.querySelectorAll<HTMLButtonElement>(".td-targets button");
+    expect(modes).toHaveLength(4);
+    expect(modes[1].getAttribute("aria-pressed")).toBe("true");
+    expect(modes[1].textContent).toContain("血最多的");
+    act(() => modes[1].click());
+    act(() => modes[3].click());
+    expect(requested).toEqual(["flying"]);
   });
 
-  it("skips 'flying first' on a cannon, which cannot hit flyers", () => {
-    const requested: TargetingMode[] = [];
+  it("omits flying priority for ground-only cannons", () => {
     const dom = renderPanel({
-      tower: tower({
-        characterId: CHOCOCAT.id,
-        paid: getPlaceCost(CHOCOCAT),
-        targeting: "weakest",
-      }),
-      onSetTargeting: (mode) => requested.push(mode),
+      tower: tower({ characterId: CHOCOCAT.id, paid: getPlaceCost(CHOCOCAT) }),
     });
-
-    act(() => targetingButton(dom)!.click());
-    expect(requested).toEqual(["first"]);
+    expect(dom.querySelectorAll(".td-targets button")).toHaveLength(3);
+    expect(dom.querySelector(".td-targets")?.textContent).not.toContain("會飛的");
   });
 
   it("is not offered for towers that do not pick a target", () => {
@@ -175,7 +162,7 @@ describe("TowerPanel targeting control", () => {
       const dom = renderPanel({
         tower: tower({ characterId: pet.id, paid: getPlaceCost(pet) }),
       });
-      expect(targetingButton(dom)).toBeUndefined();
+      expect(dom.querySelector(".td-targets")).toBeNull();
       act(() => root?.unmount());
       host?.remove();
       root = null;

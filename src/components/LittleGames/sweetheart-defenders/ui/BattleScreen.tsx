@@ -1,5 +1,5 @@
 import { Shield } from "lucide-react";
-import { nearCounter, remainingCounts, sameCounts, type Counts } from "../engine/waveStatus";
+import { nearCounter, nextArrival, remainingCounts, sameCounts, type Counts } from "../engine/waveStatus";
 import "./battle.css";
 import { BattleIcon, DeviceIcon } from "./BattleIcon";
 import { ChapterBar, ChapterStatus } from "./ChapterBar";
@@ -45,6 +45,7 @@ import {
   snapshotBattle,
   type BattleSnapshot,
 } from "../engine/snapshot";
+import { getPathEntries } from "../render/pathMarkers";
 import { battleArt, sceneUrl } from "../render/battleArt";
 import { renderBattle, type ViewState } from "../render/renderer";
 import { preloadSprites } from "../render/sprites";
@@ -58,9 +59,12 @@ import type {
 } from "../types";
 import type { AudioControls } from "../useAudioSettings";
 import { ExitConfirmDialog } from "./ExitConfirmDialog";
+import { WaveScout, type ScoutPlan } from "./WaveScout";
 import { BattleGuide } from "./BattleGuide";
 import { Hud } from "./Hud";
 import { ResultDialog } from "./ResultDialog";
+import { adjacentSlot } from "./slotNavigation";
+import { RedeployBar } from "./RedeployBar";
 import { TowerPanel } from "./TowerPanel";
 import { UltimateBar } from "./UltimateBar";
 import { T } from "../../../common/T";
@@ -84,6 +88,7 @@ type TowerSummary = Pick<
  */
 export type HudSnapshot = {
   remaining?: Counts;
+  incoming?: ReturnType<typeof nextArrival>;
   danger?: number;
   targets?: number;
   deviceUsed?: boolean;
@@ -165,6 +170,7 @@ function snapshotOf(state: BattleState, level: LevelSpec): HudSnapshot {
   }
   const titan = level.elite ? state.enemies.find((e) => e.kind === "cake-titan") : undefined;
   return {
+    incoming: nextArrival(state),
     remaining: state.phase === "wave" ? remainingCounts(state) : undefined,
     targets,
     danger,
@@ -208,6 +214,9 @@ function snapshotOf(state: BattleState, level: LevelSpec): HudSnapshot {
 function sameSnapshot(a: HudSnapshot, b: HudSnapshot): boolean {
   return (
     sameCounts(a.remaining, b.remaining) &&
+    a.incoming?.seconds === b.incoming?.seconds &&
+    a.incoming?.entrance === b.incoming?.entrance &&
+    a.incoming?.kind === b.incoming?.kind &&
     a.danger === b.danger &&
     a.bashSeconds === b.bashSeconds &&
     a.targets === b.targets &&
@@ -335,11 +344,15 @@ export function BattleScreen({
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   // 接回來的戰鬥先停著：小孩可能還沒回到螢幕前，不能一載入就開始倒數。
   const [heroOpen, setHeroOpen] = useState(false);
-  const [guide, setGuide] = useState<EnemyKind | "basics" | null>(null);
+  const [guide, setGuide] = useState<EnemyKind | "basics" | "scout" | null>(null);
   const [paused, setPaused] = useState(resumed !== null);
   const [resumeNotice, setResumeNotice] = useState(resumed !== null);
   // 戰鬥中按返回鍵先問一句；問的期間模擬停住。
   const [confirmingExit, setConfirmingExit] = useState(false);
+  const [plan, setPlan] = useState<ScoutPlan | null>(null);
+  const [movingFrom, setMovingFrom] = useState<string | null>(null);
+  const moving = hud.phase === "prep" && hud.towers.find(tower => tower.slotId === movingFrom);
+  const [cursorId, setCursorId] = useState<string | null>(null);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [previewCharacterId, setPreviewPetId] = useState<string | null>(null);
   // 畫布實際的縮放倍率；直放的手機上小到塔位點不到時，用它決定要不要請玩家轉橫。
@@ -376,15 +389,23 @@ export function BattleScreen({
   }, [availableCharacters, level]);
 
   useEffect(() => {
+    viewRef.current.movingFrom = movingFrom;
+    viewRef.current.scoutRoute = plan?.route;
     viewRef.current.selectedSlotId = selectedSlotId;
     viewRef.current.previewCharacterId = previewCharacterId;
-  }, [selectedSlotId, previewCharacterId]);
+  }, [selectedSlotId, previewCharacterId, plan, movingFrom]);
+
+  useEffect(() => {
+    if (plan) {
+      stageRef.current?.querySelector<HTMLButtonElement>(".td-candidate[aria-pressed=true]")?.focus({ preventScroll: true });
+    }
+  }, [plan]);
 
   // 迴圈跑在 rAF 裡，不能靠 props 重新綁定；用 ref 把暫停狀態遞進去。
   // 離開確認視窗開著也算暫停——怪不能趁小孩在想的時候繼續偷蛋糕。
   useEffect(() => {
-    pausedRef.current = paused || confirmingExit || heroOpen || guide !== null;
-  }, [paused, confirmingExit, guide, heroOpen]);
+    pausedRef.current = paused || confirmingExit || heroOpen || guide !== null || !!moving;
+  }, [paused, confirmingExit, guide, heroOpen, moving]);
 
   // 使用者要求減少動態時，畫布裡的閃白與大範圍閃光也要收斂（見 ViewState）。
   useEffect(() => {
@@ -653,6 +674,7 @@ export function BattleScreen({
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       if (event.button !== 0 || event.isPrimary === false) return;
       event.currentTarget.focus({ preventScroll: true });
+      setPlan(null);
       const point = toLogicalPoint(event.clientX, event.clientY);
       const hero = battle.patrol;
       if (hero && point && hero.hp > 0 && !selectedSlotId &&
@@ -667,10 +689,15 @@ export function BattleScreen({
         enqueue({ kind: "rally", point });
         playSfx("select");
       }
-      setSelectedSlotId(slotId === selectedSlotId ? null : slotId);
+      if (moving) {
+        if (!slotId) setMovingFrom(null);
+        setSelectedSlotId(slotId);
+      } else {
+        setSelectedSlotId(slotId === selectedSlotId ? null : slotId);
+      }
       setPreviewPetId(null);
     },
-    [slotAt, battle, stageScale, selectedSlotId, toLogicalPoint, enqueue],
+    [slotAt, battle, stageScale, selectedSlotId, toLogicalPoint, enqueue, moving],
   );
 
   const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -707,8 +734,13 @@ export function BattleScreen({
   );
 
   const closePanel = useCallback(() => {
+    setMovingFrom(null);
     setSelectedSlotId(null);
+    setPlan(null);
     setPreviewPetId(null);
+    if (arenaRef.current?.querySelector(".td-panel :focus-visible, .td-move-bar :focus-visible")) {
+      canvasRef.current?.focus({ preventScroll: true });
+    }
   }, []);
 
   // 還在打的時候按返回鍵要先確認；已經結算了就直接走，沒有東西會被丟掉。
@@ -742,7 +774,10 @@ export function BattleScreen({
       const key = event.key.toLowerCase();
       if (key === "escape" && selectedSlotId) {
         closePanel();
-        canvasRef.current?.focus();
+        canvasRef.current?.focus({ preventScroll: true });
+        setCursorId(selectedSlotId);
+      } else if (key === "v") {
+        setGuide("scout");
       } else if (key === " " && !(event.target instanceof HTMLButtonElement && event.target.matches(":focus-visible"))) {
         togglePause();
       } else {
@@ -759,6 +794,10 @@ export function BattleScreen({
     return () => window.removeEventListener("keydown", shortcuts);
   }, [closePanel, confirmingExit, guide, heroOpen, outcome, resumeNotice, selectedSlotId, togglePause]);
 
+  const incomingEntry = hud.incoming && !hud.danger && !plan && compiled.paths.length > 1
+    ? getPathEntries(compiled)[hud.incoming.entrance - 1]
+    : undefined;
+  const cursor = cursorId ? compiled.slotById.get(cursorId) : undefined;
   const selectedTower = hud.towers.find(
     (tower) => tower.slotId === selectedSlotId,
   );
@@ -781,6 +820,7 @@ export function BattleScreen({
   return (
     <div
       ref={arenaRef}
+      onPointerDownCapture={() => setCursorId(null)}
       className={`td-battle group/tutorial relative flex h-full w-full flex-col ${FOCUS_RING_SCOPE}`}
       data-tutorial-step={tutorialStep ?? undefined}
     >
@@ -792,7 +832,11 @@ export function BattleScreen({
         audio={audio}
         holdCountdown={!!tutorialStep && hud.waveNumber === 1}
         onGuide={setGuide}
-        onStartWave={() => enqueue({ kind: "startWave" })}
+        onScout={() => setGuide("scout")}
+        onStartWave={() => {
+          if (moving) closePanel();
+          enqueue({ kind: "startWave" });
+        }}
         onToggleSpeed={() =>
           enqueue({ kind: "setSpeed", multiplier: hud.speed === 1 ? 2 : 1 })
         }
@@ -841,13 +885,38 @@ export function BattleScreen({
               ref={canvasRef}
               tabIndex={0}
               aria-label={t("defenders.field.keyboard")}
-              onKeyDown={(event) => {
+              onFocus={event => {
+                if (event.currentTarget.matches(":focus-visible")) {
+                  setCursorId(selectedSlotId ?? cursorId ?? compiled.slots[0]?.id);
+                }
+              }}
+              onKeyDown={event => {
+                if (event.altKey || event.ctrlKey || event.metaKey) return;
+                const from = selectedSlot ?? cursor ?? compiled.slots[0];
+                if (!from) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  if (moving) {
+                    arenaRef.current?.querySelector<HTMLButtonElement>(".td-move-confirm")?.focus();
+                  } else if (selectedSlot) {
+                    const panel = stageRef.current?.querySelector(".td-panel");
+                    const action = panel?.querySelector<HTMLButtonElement>(
+                      ".td-candidate, .td-purchase:not(:disabled):not(.hidden), .td-targets [aria-pressed=true]",
+                    );
+                    (action ?? panel?.querySelector("button"))?.focus();
+                  } else {
+                    setCursorId(from.id);
+                    setSelectedSlotId(from.id);
+                  }
+                  return;
+                }
                 if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
                 event.preventDefault();
-                const slots = compiled.slots;
-                const direction = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
-                const index = selectedSlot ? slots.indexOf(selectedSlot) : direction > 0 ? -1 : 0;
-                setSelectedSlotId(slots[(index + direction + slots.length) % slots.length].id);
+                const next = cursor || selectedSlot ? adjacentSlot(compiled.slots, from, event.key) : from;
+                viewRef.current.hoveredSlotId = null;
+                setPlan(null);
+                setCursorId(next.id);
+                setSelectedSlotId(next.id);
                 setPreviewPetId(null);
               }}
               onPointerDown={handlePointerDown}
@@ -861,15 +930,39 @@ export function BattleScreen({
               onPointerLeave={() => { viewRef.current.hoveredSlotId = null; }}
               className="block touch-none"
             />
+            {incomingEntry && hud.incoming && (
+              <span className="td-entry-flag" aria-hidden="true" style={{
+                left: `${incomingEntry.x / WIDTH * 100}%`,
+                top: `${Math.max(30, incomingEntry.y - 39) / HEIGHT * 100}%`,
+              }}>{hud.incoming.entrance}</span>
+            )}
+            {moving && [moving.slotId, selectedSlotId].map((id, index) => {
+              const spot = id && compiled.slotById.get(id);
+              if (!spot || (index === 1 && id === moving.slotId)) return null;
+              return <span key={id} className="td-move-spot" data-source={index === 0} aria-hidden="true"
+                style={{ left: `${spot.x / WIDTH * 100}%`, top: `${spot.y / HEIGHT * 100}%` }} />;
+            })}
+            {!moving && cursor && (
+              <span
+                className="td-slot-cursor"
+                data-slot={cursor.id}
+                aria-hidden="true"
+                style={{ left: `${cursor.x / WIDTH * 100}%`, top: `${cursor.y / HEIGHT * 100}%` }}
+              />
+            )}
+            <span className="sr-only" role="status">
+              {cursor && t("defenders.field.slot", { n: compiled.slots.indexOf(cursor) + 1 })}
+            </span>
             {tutorialStep && (
               <TutorialSlotRings tutorial={tutorial} slots={compiled.slots} />
             )}
           </div>
-          {selectedSlotId && !outcome && (
+          {selectedSlotId && !outcome && !moving && (
             <TowerPanel
               key={selectedSlotId}
-              threats={hud.remaining
-                ? Object.keys(hud.remaining) as EnemyKind[]
+              scoutWave={plan?.wave}
+              threats={plan ? [plan.kind] : hud.remaining
+                ? (Object.keys(hud.remaining) as EnemyKind[]).filter(kind => hud.remaining?.[kind])
                 : previewWave(level.waves[hud.waveNumber - 1]).map((entry) => entry.kind)}
               offset={selectedSlot && {
                 x: (selectedSlot.x - WIDTH / 2) * stageScale,
@@ -897,6 +990,11 @@ export function BattleScreen({
                 playSfx("upgrade");
                 enqueue({ kind: "upgradeTower", slotId: selectedSlotId, spec });
               }}
+              onRedeploy={hud.phase === "prep" ? () => {
+                setMovingFrom(selectedSlotId);
+                setPlan(null);
+                canvasRef.current?.focus({ preventScroll: true });
+              } : undefined}
               onSell={() => {
                 playSfx("sell");
                 enqueue({ kind: "sellTower", slotId: selectedSlotId });
@@ -910,7 +1008,16 @@ export function BattleScreen({
           )}
         </div>
 
-        <footer className="td-dock">
+        {moving && selectedSlotId && (
+          <RedeployBar level={compiled} source={moving} target={selectedTower}
+            destination={selectedSlotId} frosting={hud.frosting} onCancel={closePanel}
+            onConfirm={() => {
+              enqueue({ kind: "redeploy", from: moving.slotId, to: selectedSlotId });
+              playSfx("place");
+              closePanel();
+            }} />
+        )}
+        <footer className="td-dock" hidden={!!moving}>
           <h3 className="td-dock-title"><T k="defenders.field.powers" /></h3>
           <div className="td-ice-slot">
             <button type="button" className={`td-power td-ice ${tutorialStep ? "invisible" : ""}`}
@@ -1005,7 +1112,21 @@ export function BattleScreen({
         </Popup>
       )}
 
-      {guide && !outcome && (
+      {guide === "scout" && !outcome && (
+        <WaveScout level={compiled} hud={hud} squad={availableCharacters}
+          onClose={() => setGuide(null)}
+          onPreview={(slotId, petId, plan) => {
+            setMovingFrom(null);
+            setPlan(plan);
+            setGuide(null);
+            setSelectedSlotId(slotId);
+            setPreviewPetId(petId);
+            setCursorId(slotId);
+          }}
+        />
+      )}
+
+      {guide && guide !== "scout" && !outcome && (
         <BattleGuide initial={guide} squad={availableCharacters} onClose={() => setGuide(null)} />
       )}
 
@@ -1018,6 +1139,7 @@ export function BattleScreen({
       {outcome && (
         <ResultDialog
           outcome={outcome}
+          finalBreach={battle.finalBreach}
           report={level.elite ? { towers: battle.towers, frosting: hud.frosting } : undefined}
           coinsEarned={coinsEarned}
           reward={reward}

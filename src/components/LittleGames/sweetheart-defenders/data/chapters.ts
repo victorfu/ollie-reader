@@ -1,110 +1,204 @@
-import type { EnemyKind, LevelSpec, WaveGroup } from "../types";
+import type { LevelSpec } from "../types";
+import { brute, buildWaves, ghost, gum, king, queen, soda, spin, thief, titan, type Formations } from "./waveBuilder";
 
-function send(kind: EnemyKind, count: number, gapMs: number, delayMs = 0, pathIndex = 0): WaveGroup {
-  return { kind, count, gapMs, delayMs, pathIndex };
-}
-
-// 機關中心用路程比例定位。指定波次取代通用編隊，保留通關獎金和 Boss 波。
-// 多線的增援明確指定入口，不平均攤掉側翼的壓力。
-type Plan = {
-  at: number;
-  radius: number;
-  color: string;
-  formations: Record<number, WaveGroup[]>;
+// 先學會用彎道，讓飛賊從後追上壯漢。兩次短跑之間留出調動騎士的時間。
+const tutorial: Formations = {
+  1: [gum(6, 780), gum(5, 470, 5800)],
+  2: [gum(7, 650), thief(5, 460, 2800), brute(1, 0, 5800)],
+  3: [brute(4, 1900), gum(7, 500, 3400)],
+  4: [thief(6, 400), gum(4, 700, 2800), thief(6, 360, 7500)],
+  5: [king(1, 0), brute(3, 2300, 2200), gum(8, 550, 6900)],
+  6: [gum(12, 360), thief(4, 600, 5900), gum(5, 450, 8800)],
+  7: [brute(2, 2400), gum(12, 540, 1200), thief(8, 350, 6300)],
+  8: [brute(3, 1200), gum(11, 390, 1600), brute(3, 1400, 7000)],
+  9: [thief(8, 350), brute(2, 1250, 3200), thief(12, 340, 8200)],
+  10: [king(2, 8200), brute(5, 2000, 2800), gum(8, 510, 5300), thief(4, 430, 11200)],
 };
 
+type Plan = { at: number; radius: number; color: string; formations: Formations };
+
 export const CHAPTERS = {
+  // 兩路交錯，先各守一邊，再讓兩位女王分走不同入口。
   "kitchen-cross": {
     at: 0.23, radius: 135, color: "#bd402b",
     formations: {
-      2: [send("gumdrop", 7, 550), send("marshmallow", 5, 470, 1700, 1), send("chocolate", 1, 0, 4500)],
-      6: [send("soda", 5, 1050, 0, 1), send("gumdrop", 10, 560), send("marshmallow", 4, 320, 6200, 1)],
+      1: [gum(8, 720), soda(4, 900, 2400, 2)],
+      2: [gum(7, 550), thief(5, 470, 1700, 2), brute(1, 0, 4500)],
+      3: [brute(4, 1800, 0, 2), gum(7, 550, 3100)],
+      4: [thief(7, 370, 0, 2), gum(5, 520, 1200), thief(7, 320, 5400)],
+      5: [king(1, 0), brute(4, 2100, 1900, 2), gum(9, 520, 5300)],
+      6: [soda(5, 1050, 0, 2), gum(10, 560), thief(4, 320, 6200, 2)],
+      7: [gum(13, 500, 0, 2), brute(2, 1900), thief(9, 400, 5800)],
+      8: [brute(7, 1550), soda(8, 760, 1100, 2), soda(4, 600, 7400)],
+      9: [thief(10, 360), soda(4, 920, 2800, 2), thief(11, 320, 6900, 2)],
+      10: [queen(1, 0, 0, 2), brute(5, 1950, 2000), soda(13, 650, 5100, 2), queen(1, 0, 8000)],
     },
   },
+  // 斜道讓壯漢能護住跟上的泡泡，破甲後還要有第二道清群火力。
   "cookie-corridor": {
     at: 0.19, radius: 145, color: "#783d18",
     formations: {
-      3: [send("chocolate", 4, 1650), send("gumdrop", 8, 620, 2200)],
-      8: [send("chocolate", 7, 1430), send("soda", 6, 1050, 2600), send("marshmallow", 6, 320, 9400)],
+      1: [soda(8, 800), gum(5, 420, 4500)],
+      2: [gum(8, 620), thief(6, 370, 3400), brute(1, 0, 5200)],
+      3: [brute(4, 1650), gum(8, 620, 2200)],
+      4: [brute(2, 1500), thief(7, 360, 1800), thief(8, 350, 7400)],
+      5: [king(1, 0), brute(4, 1800, 2000), soda(10, 720, 3100)],
+      6: [gum(15, 400), soda(9, 690, 5000)],
+      7: [brute(2, 3000), soda(14, 640, 900), thief(9, 420, 6400)],
+      8: [brute(7, 1430), soda(6, 1050, 2600), thief(6, 320, 9400)],
+      9: [thief(12, 320), brute(3, 1450, 4400), thief(10, 370, 7100)],
+      10: [queen(2, 11000), brute(6, 2050, 1400), gum(15, 490, 4100)],
     },
   },
+  // 短航線只給約十二秒，第二波少量試飛，第九波分兩批考驗留招。
   "parlour-hall": {
     at: 0.31, radius: 140, color: "#1869ad",
     formations: {
-      4: [send("gumdrop", 8, 430), send("frosting-ghost", 5, 950, 1600, 1), send("marshmallow", 4, 390, 5300, 1)],
-      6: [send("soda", 7, 720), send("gumdrop", 12, 420, 1900, 1), send("frosting-ghost", 3, 1150, 5800)],
+      1: [gum(9, 540), soda(5, 990, 1700, 2)],
+      2: [soda(9, 690, 0, 2), ghost(4, 1050, 3100), brute(2, 1800, 5200)],
+      3: [brute(5, 1850), gum(9, 570, 1600, 2)],
+      4: [gum(8, 430), ghost(5, 950, 1600, 2), thief(4, 390, 5300, 2)],
+      5: [queen(1, 0, 0, 2), brute(4, 2100, 1700), gum(11, 550, 5200)],
+      6: [soda(7, 720), gum(12, 420, 1900, 2), ghost(3, 1150, 5800)],
+      7: [brute(3, 2200, 0, 2), thief(10, 450, 1600, 2), gum(15, 390, 4600)],
+      8: [brute(8, 1520), soda(8, 690, 1200), soda(6, 710, 7100, 2)],
+      9: [thief(18, 430, 0, 2), ghost(4, 650, 1200), ghost(5, 690, 8400, 2)],
+      10: [king(1, 0), brute(6, 1820, 1500, 2), soda(16, 610, 4100), king(1, 0, 7800, 2)],
     },
   },
+  // 倉庫的回收機關鼓勵等泡泡分裂。旋風和泡泡從第六波起結伴。
   "stockroom-loop": {
     at: 0.29, radius: 130, color: "#995019",
     formations: {
-      2: [send("soda", 7, 860), send("marshmallow", 6, 390, 3900), send("chocolate", 1, 0, 6400)],
-      7: [send("chocolate", 3, 2500), send("soda", 11, 560, 1900), send("lollipop", 8, 600, 5600)],
+      1: [soda(5, 770), gum(5, 460, 2900), soda(4, 660, 6300)],
+      2: [soda(7, 860), thief(6, 390, 3900), brute(1, 0, 6400)],
+      3: [brute(5, 1880), soda(9, 750, 1400)],
+      4: [spin(7, 660), thief(6, 390, 4000), spin(5, 620, 7400)],
+      5: [king(1, 0), brute(4, 1900, 2800), soda(11, 670, 4800)],
+      6: [gum(14, 410), spin(3, 1850, 4100), soda(9, 650, 4700)],
+      7: [brute(3, 2500), soda(11, 560, 1900), spin(8, 600, 5600)],
+      8: [spin(9, 710), gum(14, 420, 4800)],
+      9: [thief(10, 360), spin(9, 700, 3100), thief(8, 330, 9400)],
+      10: [queen(2, 7400), spin(7, 970, 3200), gum(16, 490, 5400)],
     },
   },
+  // 第二入口的空路明顯較短。靠機關把地面敵人推回去，讓防空塔騰出時間。
   "jam-falls": {
     at: 0.22, radius: 155, color: "#bf165c",
     formations: {
-      3: [send("chocolate", 4, 1900, 0, 1), send("soda", 7, 930), send("marshmallow", 5, 420, 3200, 1)],
-      9: [send("marshmallow", 13, 350), send("frosting-ghost", 6, 890, 1200, 1), send("soda", 7, 650, 6100, 1)],
+      1: [soda(10, 710), gum(6, 580, 3400, 2)],
+      2: [gum(10, 590, 0, 2), ghost(7, 840, 2500), spin(2, 1100, 5300)],
+      3: [brute(4, 1900, 0, 2), soda(7, 930), thief(5, 420, 3200, 2)],
+      4: [ghost(7, 640), thief(6, 440, 2000), ghost(5, 920, 7100, 2)],
+      5: [queen(1, 0), brute(5, 1950, 1500), soda(12, 620, 3800, 2)],
+      6: [gum(18, 410), soda(10, 750, 2900, 2)],
+      7: [brute(3, 1800, 0, 2), soda(17, 540, 1300, 2), thief(11, 420, 5400)],
+      8: [spin(9, 760), gum(15, 480, 3200, 2)],
+      9: [thief(13, 350), ghost(6, 890, 1200, 2), soda(7, 650, 6100, 2)],
+      10: [king(1, 0, 0, 2), spin(7, 950, 2600), gum(18, 450, 4300, 2), king(1, 0, 8100)],
     },
   },
+  // 三線輪流主攻。第八波旋風和泡泡在第三路結隊，別被第一路引走。
   "candy-factory": {
     at: 0.18, radius: 115, color: "#007c76",
     formations: {
-      2: [send("chocolate", 2, 3500, 0, 2), send("gumdrop", 8, 530), send("marshmallow", 7, 380, 3000, 1)],
-      6: [send("soda", 7, 800), send("gumdrop", 11, 480, 2000, 1), send("lollipop", 6, 780, 4400, 2)],
+      1: [gum(6, 550), soda(6, 800, 1800, 3), gum(5, 440, 4700, 2)],
+      2: [brute(2, 3500, 0, 3), gum(8, 530), thief(7, 380, 3000, 2)],
+      3: [brute(6, 1650, 0, 2), gum(10, 480, 1300, 2), thief(3, 450, 5400, 3)],
+      4: [thief(7, 400), ghost(7, 840, 1600, 3), thief(6, 360, 5700, 2)],
+      5: [king(1, 0, 0, 3), brute(5, 1750, 1200), gum(12, 500, 4100, 2)],
+      6: [soda(7, 800), gum(11, 480, 1900, 2), spin(6, 780, 4400, 3)],
+      7: [gum(18, 370, 0, 3), brute(3, 1650, 1800), thief(12, 390, 4800, 2)],
+      8: [soda(6, 620), spin(7, 910, 1300, 3), soda(10, 640, 1700, 3), spin(3, 850, 7000, 2)],
+      9: [spin(10, 700, 0, 2), thief(10, 380, 2300, 3), ghost(6, 870, 5200), spin(5, 740, 6400)],
+      10: [queen(1, 0, 0, 2), spin(7, 830, 2400), soda(18, 540, 3500, 3), queen(1, 0, 7300, 3)],
     },
   },
+  // 向內繞行，快攻追過慢隊。把持續灼燒留給旋風車隊或首領蓄力。
   "chocolate-fountain": {
     at: 0.27, radius: 145, color: "#8c3040",
     formations: {
-      4: [send("lollipop", 7, 620), send("soda", 5, 760, 1800), send("marshmallow", 6, 290, 5300)],
-      8: [send("chocolate", 6, 1650), send("lollipop", 6, 1020, 1900), send("gumdrop", 16, 420, 4400)],
+      1: [gum(11, 470), soda(6, 660, 3800)],
+      2: [spin(4, 980), soda(11, 690, 600), spin(5, 750, 6200)],
+      3: [brute(6, 1730), gum(10, 540, 1600)],
+      4: [spin(7, 620), soda(5, 760, 1800), thief(6, 290, 5300)],
+      5: [queen(1, 0), brute(5, 1850, 2100), gum(13, 490, 4000)],
+      6: [soda(10, 550), gum(11, 400, 3200), soda(10, 570, 8200)],
+      7: [brute(3, 2100), gum(18, 390, 1200), thief(12, 360, 6100)],
+      8: [brute(6, 1650), spin(6, 1020, 1900), gum(16, 420, 4400)],
+      9: [thief(9, 350), spin(11, 620, 2600), thief(12, 330, 8000)],
+      10: [titan(2, 7800), spin(8, 1040, 2700), soda(19, 560, 3400)],
     },
   },
+  // 蜂蜜對旋風造成傷害、其餘敵人減速。空襲和結隊的免緩速怪交替。
   "honey-swirl": {
     at: 0.36, radius: 170, color: "#b15c04",
     formations: {
-      3: [send("chocolate", 5, 1850), send("gumdrop", 10, 460, 1500), send("marshmallow", 6, 400, 6700)],
-      7: [send("soda", 10, 680), send("frosting-ghost", 6, 1070, 1900), send("lollipop", 6, 800, 6200)],
+      1: [soda(11, 660), gum(6, 500, 3900)],
+      2: [gum(11, 530), spin(2, 2200, 2500), thief(7, 400, 4800)],
+      3: [brute(5, 1850), gum(10, 460, 1500), thief(6, 400, 6700)],
+      4: [ghost(6, 650), thief(8, 350, 3100), ghost(14, 360, 3000)],
+      5: [titan(1, 0), brute(5, 1900, 2300), soda(13, 650, 3900)],
+      6: [soda(12, 690), gum(10, 440, 1800), gum(10, 400, 8300)],
+      7: [soda(10, 680), ghost(6, 1070, 1900), spin(6, 800, 6200)],
+      8: [spin(10, 810), gum(17, 460, 4100)],
+      9: [spin(11, 560), ghost(11, 630, 3500), spin(11, 540, 7300)],
+      10: [queen(2, 4500), spin(8, 910, 2200), ghost(8, 480, 7500), gum(14, 420, 4100)],
     },
   },
+  // 雲梯機關打得到所有飛行怪。分批飛入，玩家要選擇先救哪一路。
   "marshmallow-stairs": {
     at: 0.24, radius: 150, color: "#4150be",
     formations: {
-      4: [send("marshmallow", 9, 400, 0, 1), send("frosting-ghost", 7, 810), send("gumdrop", 6, 450, 4800)],
-      9: [send("lollipop", 9, 590), send("frosting-ghost", 9, 720, 2100, 1), send("marshmallow", 12, 340, 6500, 1)],
+      1: [soda(12, 640, 0, 2), gum(7, 520, 3100)],
+      2: [gum(11, 500), ghost(8, 820, 2100, 2), spin(2, 1350, 6400)],
+      3: [brute(7, 1580), soda(11, 650, 1400)],
+      4: [thief(9, 400, 0, 2), ghost(9, 620), gum(6, 450, 4800)],
+      5: [titan(1, 0, 0, 2), brute(5, 1810, 1400), soda(14, 580, 4000, 2)],
+      6: [gum(21, 380, 0, 2), soda(12, 700, 2200)],
+      7: [brute(3, 2800), thief(13, 370, 1100), soda(19, 510, 3000, 2)],
+      8: [spin(10, 810, 0, 2), gum(12, 440, 1600), ghost(5, 820, 5700)],
+      9: [spin(9, 590), ghost(9, 720, 2100, 2), thief(12, 340, 6500, 2)],
+      10: [queen(1, 0), spin(8, 890, 2100, 2), gum(20, 400, 3800), queen(1, 0, 4800, 2)],
     },
   },
+  // 免緩速前鋒和壯漢護送輪換，山道用暈眩拆隊，尾段要能接住巨人召喚。
   "candy-cane-pass": {
     at: 0.26, radius: 145, color: "#bd2845",
     formations: {
-      2: [send("lollipop", 2, 3300), send("gumdrop", 11, 540, 800), send("marshmallow", 8, 340, 5100)],
-      6: [send("soda", 9, 830), send("gumdrop", 15, 390, 1300), send("lollipop", 6, 570, 5600)],
+      1: [gum(12, 460), soda(7, 720, 2600)],
+      2: [spin(2, 3300), gum(11, 540, 800), thief(8, 340, 5100)],
+      3: [spin(7, 880), gum(11, 460, 3400)],
+      4: [thief(15, 350), ghost(12, 420, 6100)],
+      5: [queen(1, 0), spin(6, 970, 2000), gum(14, 510, 4800)],
+      6: [soda(9, 830), gum(15, 390, 1300), spin(6, 570, 5600)],
+      7: [spin(3, 2600), gum(20, 400, 1500), thief(13, 350, 7500)],
+      8: [brute(6, 1300), soda(18, 510, 1400), brute(5, 1140, 9200)],
+      9: [spin(12, 490), thief(12, 340, 3100), ghost(7, 640, 5200), spin(6, 620, 8700)],
+      10: [titan(2, 7200), brute(8, 1580, 1900), soda(21, 520, 3300)],
     },
   },
+  // 四路到交會點的距離不同。內側晚發可夾擊外側，飛行怪則直接繞過交會點。
   "cake-hall": {
     at: 0.2, radius: 120, color: "#8a2c94",
     formations: {
-      3: [send("chocolate", 3, 1820), send("lollipop", 3, 1350, 0, 3), send("soda", 5, 1150, 1800, 1), send("gumdrop", 7, 620, 3200, 2)],
-      7: [send("lollipop", 6, 720), send("marshmallow", 12, 430, 3200, 2), send("soda", 8, 850, 650, 3), send("chocolate", 4, 1600, 1100, 1)],
+      1: [gum(6, 560), gum(6, 560, 3200, 2), soda(4, 890, 700, 4), soda(3, 890, 3400, 3)],
+      2: [soda(14, 520, 0, 2), ghost(5, 510, 1200), spin(4, 1100, 1200, 2), ghost(6, 450, 5700, 4)],
+      3: [brute(3, 1820), spin(3, 1350, 0, 4), soda(5, 1150, 1800, 2), soda(9, 425, 0, 3), gum(5, 620, 3200, 3)],
+      4: [thief(8, 400, 0, 4), thief(8, 400, 1650, 3), ghost(4, 800, 2600, 2), ghost(4, 780, 6200)],
+      5: [queen(1, 0, 0, 2), brute(6, 1740, 900, 4), gum(7, 610, 2100, 4), gum(7, 580, 5100, 3)],
+      6: [soda(11, 650, 0, 4), soda(11, 650, 2700, 3), gum(7, 470, 1700, 2), gum(6, 480, 6300)],
+      7: [spin(6, 720), thief(12, 430, 3200, 3), soda(8, 850, 650, 4), brute(4, 1600, 1100, 2)],
+      8: [spin(6, 920), soda(9, 660, 450), spin(5, 900, 4200, 4), soda(10, 640, 4500, 4)],
+      9: [spin(10, 630, 0, 4), thief(12, 370, 1900, 2), ghost(12, 410, 6100, 3), spin(8, 620, 6900)],
+      10: [titan(1, 0), spin(9, 960, 2000, 2), soda(11, 660, 2400, 2), soda(10, 670, 4700, 3), titan(1, 0, 4200, 3)],
     },
   },
 } satisfies Record<string, Plan>;
 
 export type Chapter = keyof typeof CHAPTERS;
 
-export function prepareChapter(level: LevelSpec): LevelSpec {
-  if (!Object.hasOwn(CHAPTERS, level.id)) return level;
-  const chapter = level.id as Chapter;
-  const plan: Plan = CHAPTERS[chapter];
-  return {
-    ...level,
-    chapter,
-    waves: level.waves.map((wave, index) => ({
-      ...wave,
-      groups: plan.formations[index + 1] ?? wave.groups,
-    })),
-  };
+export function campaign(id: Chapter | "shop-path"): Pick<LevelSpec, "id" | "chapter" | "waves"> {
+  if (id === "shop-path") return { id, waves: buildWaves(tutorial, false) };
+  return { id, chapter: id, waves: buildWaves(CHAPTERS[id].formations, id !== "kitchen-cross") };
 }

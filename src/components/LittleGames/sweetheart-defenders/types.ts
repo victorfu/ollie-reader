@@ -173,6 +173,8 @@ export type WaveGroup = {
 };
 
 export type WaveSpec = {
+  escort?: boolean;
+  slipstream?: boolean;
   groups: WaveGroup[];
   /** 打完這一波的獎金 */
   bonus: number;
@@ -399,6 +401,8 @@ export type Effect = {
 export type BattlePhase = "prep" | "wave" | "cleared" | "lost";
 
 export type BattleState = {
+  /** Only recorded at defeat, never needed in a prep checkpoint. */
+  finalBreach?: Pick<LiveEnemy, "kind" | "pathIndex">;
   encounter?: import("./engine/encounter").Encounter;
   patrol?: import("./engine/patrol").Patrol;
   levelId: string;
@@ -419,7 +423,7 @@ export type BattleState = {
   beams: Beam[];
   effects: Effect[];
   /** 本波還沒生出來的敵人 */
-  spawnQueue: { atMs: number; kind: EnemyKind; pathIndex: number }[];
+  spawnQueue: import("./engine/waves").SpawnEntry[];
   /** 每個烤箱口距離下次噴火還有多久（毫秒），索引對應 LevelSpec.zones */
   zoneTimers: number[];
   /**
@@ -459,6 +463,7 @@ export type Command =
   | { kind: "learn"; slotId: string; track: keyof Mastery }
   | { kind: "upgradeTower"; slotId: string; spec?: SpecPath }
   | { kind: "sellTower"; slotId: string }
+  | { kind: "redeploy"; from: string; to: string }
   /** 改這座塔先打誰。空塔位、應援與藤蔓會被忽略。 */
   | { kind: "setTargeting"; slotId: string; mode: TargetingMode }
   | { kind: "startWave" }

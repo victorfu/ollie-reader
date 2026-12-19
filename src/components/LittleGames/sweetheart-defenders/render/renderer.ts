@@ -1,3 +1,4 @@
+import { canHitFlying } from "../engine/targeting";
 import { nearCounter } from "../engine/waveStatus";
 import { drawEncounter } from "./encounter";
 import { drawOven, drawPatrol, drawSlam } from "./patrol";
@@ -19,7 +20,7 @@ import {
   type CompiledLevel,
 } from "../engine/simulation";
 import type { BattleState, Vec2 } from "../types";
-import { drawPaths, tintRoad } from "./roads";
+import { drawPaths, roadSamples, tintRoad } from "./roads";
 import { drawEnemy } from "./enemyArt";
 import {
   drawDirectionChevrons,
@@ -50,7 +51,11 @@ import {
   drawMuzzle,
 } from "./towerFx";
 
+export type ScoutRoute = { index: number; flying: boolean };
+
 export type ViewState = {
+  scoutRoute?: ScoutRoute;
+  movingFrom?: string | null;
   dragTarget?: Vec2 | null;
   /** 被點開的塔位；會畫出射程圈 */
   selectedSlotId: string | null;
@@ -119,7 +124,8 @@ export function renderBattle(
   if (state.encounter) drawEncounter(ctx, state.encounter, state.enemies, reducedMotion, level);
   if (level.spec.elite && state.patrol) drawOven(ctx, state.patrol);
   drawZones(ctx, level, state, reducedMotion);
-  drawRouteHints(ctx, state, level, reducedMotion);
+  if (view.scoutRoute) drawScoutRoute(ctx, level, view.scoutRoute);
+  else drawRouteHints(ctx, state, level, reducedMotion);
   drawCounter(ctx, level, state);
   drawSlots(ctx, state, level, view);
 
@@ -279,7 +285,16 @@ function drawRouteHints(
   if (!prep) return;
 
   const entries = getPathEntries(level);
+  const groups = level.spec.waves[state.waveIndex].groups;
   for (let i = 0; i < level.paths.length; i += 1) {
+    let active = false;
+    for (const group of groups) {
+      if ((group.pathIndex ?? 0) === i && !getEnemy(group.kind).flying) {
+        active = true;
+        break;
+      }
+    }
+    if (!active) continue;
     drawDirectionChevrons(
       ctx,
       level.paths[i],
@@ -290,11 +305,61 @@ function drawRouteHints(
   }
 }
 
+// Cache the painted centre line. The simulation still measures range on
+// the movement path, independently of the cosmetic bends in the ground.
+const centreLines = new WeakMap<CompiledLevel, Vec2[][]>();
+function drawScoutRoute(
+  ctx: CanvasRenderingContext2D, level: CompiledLevel, route: ScoutRoute, covered = false,
+) {
+  let lines = centreLines.get(level);
+  if (!lines) {
+    const entries = getPathEntries(level);
+    lines = level.paths.map((path, i) => roadSamples([entries[i], ...path.points.slice(1)]));
+    centreLines.set(level, lines);
+  }
+  const points = route.flying ? level.flightPaths[route.index].points : lines[route.index];
+  ctx.save();
+  ctx.lineJoin = ctx.lineCap = "round";
+  tracePolyline(ctx, points);
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = covered ? "#075d4e" : route.flying ? "#694493" : "#894421";
+  ctx.stroke();
+  ctx.lineWidth = 7;
+  if (route.flying) ctx.setLineDash([10, 19]);
+  ctx.strokeStyle = covered ? "#8affdb" : route.flying ? "#f3deff" : "#ffcf63";
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderScoutMap(
+  ctx: CanvasRenderingContext2D, level: CompiledLevel, route: ScoutRoute,
+  spot?: { x: number; y: number; range: number },
+) {
+  ctx.save();
+  paintStaticLayer(ctx, level);
+  drawScoutRoute(ctx, level, route);
+  if (spot) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, spot.range, 0, Math.PI * 2);
+    ctx.fillStyle = "#0a80682b";
+    ctx.fill();
+    ctx.strokeStyle = "#125640";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.clip();
+    drawScoutRoute(ctx, level, route, true);
+    ctx.restore();
+  }
+  drawCounter(ctx, level, { cakes: 0 });
+  ctx.restore();
+}
+
 /** 路徑終點的櫃檯，上面擺著剩下的蛋糕。 */
 function drawCounter(
   ctx: CanvasRenderingContext2D,
   level: CompiledLevel,
-  state: BattleState,
+  state: Pick<BattleState, "cakes">,
 ): void {
   const points = level.paths[0].points;
   const end = points[points.length - 1];
@@ -829,7 +894,7 @@ function drawRangePreview(
 
   let tower = null;
   for (let i = 0; i < state.towers.length; i += 1) {
-    if (state.towers[i].slotId === view.selectedSlotId) tower = state.towers[i];
+    if (state.towers[i].slotId === (view.movingFrom ?? view.selectedSlotId)) tower = state.towers[i];
   }
   const pet = tower
     ? getCharacter(tower.characterId)
@@ -855,7 +920,26 @@ function drawRangePreview(
   if (typeof ctx.clip === "function") {
     ctx.save();
     ctx.clip();
-    tintRoad(ctx, level, "rgba(51,245,182,0.38)");
+    if (stats.archetype !== "cheer") {
+      if (view.scoutRoute) {
+        if (!view.scoutRoute.flying || canHitFlying(stats.archetype)) {
+          drawScoutRoute(ctx, level, view.scoutRoute, true);
+        }
+      } else {
+        tintRoad(ctx, level, "rgba(51,245,182,0.38)");
+      }
+      if (!view.scoutRoute && canHitFlying(stats.archetype)) {
+        for (const index of flyingPathIndices(level, state.waveIndex)) {
+          tracePolyline(ctx, level.flightPaths[index].points);
+          ctx.lineWidth = 7;
+          ctx.strokeStyle = "#076853";
+          ctx.stroke();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "#90ffdc";
+          ctx.stroke();
+        }
+      }
+    }
     ctx.restore();
   }
   ctx.strokeStyle = "#086a5c";

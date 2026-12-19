@@ -7,6 +7,11 @@ import {
 } from "../constants";
 import type { TowerCharacter, TowerLevel } from "../types";
 
+/** 準備期每移動一座收費一次，交換兩座各收一次，費用不併入售塔退款。 */
+export function redeployCost(swap: boolean) {
+  return swap ? 30 : 15;
+}
+
 /** 一隻角色的底價：場上還沒有同一隻時，放第一座的費用。 */
 export function getPlaceCost(pet: TowerCharacter): number {
   return RARITY_TIERS[pet.rarity].cost;

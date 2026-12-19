@@ -5,7 +5,7 @@ import { getPathEntries } from "./pathMarkers";
 
 // Sample each bend inside the collision corridor. Paint a whole band across
 // every route before the next one so forks have no internal borders.
-function roadSamples(points: Vec2[]) {
+export function roadSamples(points: Vec2[]) {
   const samples: Vec2[] = [];
   let start = points[0];
   function segment(end: Vec2, control?: Vec2) {

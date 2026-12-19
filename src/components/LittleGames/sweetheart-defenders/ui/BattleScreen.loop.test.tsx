@@ -175,6 +175,45 @@ describe("BattleScreen main loop", () => {
     expect(script.step).toHaveBeenCalled();
   });
 
+  it("scouts a future wave without advancing or buying, then opens a preview", () => {
+    script.step = vi.fn();
+    render();
+    act(() => container.querySelector<HTMLButtonElement>(".td-wave-number")!.click());
+    act(() => container.querySelector<HTMLButtonElement>(".td-scout-nav button:last-child")!.click());
+    frame();
+    expect(script.step).not.toHaveBeenCalled();
+    expect(container.querySelector(".td-scout-nav")?.textContent).toContain("第 2 波");
+    act(() => container.querySelector<HTMLButtonElement>(".td-plan .td-primary")!.click());
+    frame();
+    expect(script.step).toHaveBeenCalled();
+    expect(script.commands).toHaveLength(0);
+    expect(container.querySelector(".td-panel")?.textContent).toContain("第 2 波");
+    expect(container.querySelector(".td-candidate[aria-pressed=true]")).toBe(document.activeElement);
+    act(() => container.querySelector<HTMLButtonElement>(".td-purchase")!.click());
+    frame();
+    expect(script.commands).toMatchObject([{ kind: "placeTower", characterId: POCHACCO.id }]);
+  });
+
+  it("keeps arrow focus on one spot and restores it after Escape", () => {
+    render();
+    const canvas = container.querySelector("canvas")!;
+    const key = (key: string) => act(() => {
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    key("ArrowRight");
+    const first = container.querySelector(".td-slot-cursor")?.getAttribute("data-slot");
+    key("ArrowDown");
+    const cursor = container.querySelector(".td-slot-cursor");
+    expect(cursor?.getAttribute("data-slot")).not.toBe(first);
+    expect(container.querySelectorAll(".td-slot-cursor")).toHaveLength(1);
+    key("Enter");
+    expect(document.activeElement).toBe(container.querySelector(".td-candidate"));
+    key("Escape");
+    expect(container.querySelector(".td-panel")).toBeNull();
+    expect(document.activeElement).toBe(canvas);
+    expect(container.querySelector(".td-slot-cursor")).toBe(cursor);
+  });
+
   it("pauses the simulation while browsing all monster portraits and resumes on Escape", () => {
     script.step = vi.fn();
     render();

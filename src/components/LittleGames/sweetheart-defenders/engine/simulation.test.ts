@@ -324,6 +324,7 @@ describe("cakes", () => {
     run(state, level, secondsToSteps(20));
 
     expect(state.leaked).toBe(1);
+    expect(state.finalBreach).toBeUndefined();
     expect(state.cakes).toBe(MAX_CAKES - 1);
   });
 
@@ -342,6 +343,7 @@ describe("cakes", () => {
     run(state, level, secondsToSteps(60));
 
     expect(state.phase).toBe("lost");
+    expect(state.finalBreach).toEqual({ kind: "gumdrop", pathIndex: 0 });
     expect(state.cakes).toBe(0);
   });
 });

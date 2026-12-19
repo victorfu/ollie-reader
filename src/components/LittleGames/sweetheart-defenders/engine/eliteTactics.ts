@@ -14,7 +14,7 @@ export function escortTarget(guard: LiveEnemy, enemies: LiveEnemy[]) {
   let first: LiveEnemy | undefined;
   for (const other of enemies) {
     const spec = getEnemy(other.kind);
-    if (spec.flying || spec.boss || other.kind === "chocolate" || other.escortShield) continue;
+    if (other.pathIndex !== guard.pathIndex || spec.flying || spec.boss || other.kind === "chocolate" || other.escortShield) continue;
     if (other.distance < 90 || Math.abs(guard.distance - other.distance) > 115) continue;
     if (!first || other.distance > first.distance) first = other;
   }
@@ -24,7 +24,7 @@ export function escortTarget(guard: LiveEnemy, enemies: LiveEnemy[]) {
 // 旋風帶動周圍泡泡沿路加速。多個旋風不能疊加，暈眩可中斷。
 export function inSlipstream(enemy: LiveEnemy, enemies: LiveEnemy[]) {
   if (enemy.kind !== "soda" && enemy.kind !== "soda-mini") return false;
-  return enemies.some((e) => e.kind === "lollipop" && e.stunMs <= 0 &&
+  return enemies.some((e) => e.pathIndex === enemy.pathIndex && e.kind === "lollipop" && e.stunMs <= 0 &&
     Math.abs(e.distance - enemy.distance) <= 130);
 }
 

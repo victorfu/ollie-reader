@@ -1,5 +1,4 @@
-import { prepareChapter } from "./chapters";
-import { buildWaves } from "./waveBuilder";
+import { campaign } from "./chapters";
 import type { LevelSpec } from "../types";
 
 /**
@@ -13,19 +12,8 @@ import type { LevelSpec } from "../types";
  * 2400px，而且壓軸關不能是全部裡最短的。改版前最後一關 22 秒就被走完
  *（比第一關還短），難度曲線整個是亂的。
  *
- * waveBuilder 產生基本波表，chapters.ts 再換入各關的手工編隊和機關。
- *
- * hpScale 是難度曲線本身：三種難度的選單拿掉之後（小朋友一律選輕鬆，等於
- * 同一份內容平衡了三次卻只有一次被玩到），鬆緊全部由這個值承擔。
- *
- * 這十二個值是用 engine/testBot.ts 的機器人一關一關量出來的（每關 6 支預設
- * 隊伍 × 5 種擺放順序，絕招全開與完全不按各一輪），不是等差數列：
- *   1.05 · 1.15 · 1.2 · 1.3 · 1.55 · 1.4 · 1.6 · 1.6 · 1.7 · 1.9 · 1.72 · 1.9
- * 數字不單調是因為地圖本身不一樣難——雙入口又有飛行怪的第 4、6 關，同樣的
- * 血量比單線的第 5、7 關難守；第 11 關一條路要擋兩隻蛋糕巨人，比四條長路的
- * 壓軸關更吃緊。目標是「機器人量到的結果」大致一路變難：不按絕招時第一關
- * 一塊不掉，第 2–7 關每支隊伍都過得了（平均守住 9 塊上下），第 8–12 關平均
- * 守住 7–8 塊、30 場裡最多輸 6 場。engine/balance*.test.ts 鎖著這些結果。
+ * chapters.ts 定義每波的入口、編隊與出擊時機。各關沿用原有 hpScale，
+ * 由 engine/balance*.test.ts 驗證預設隊伍、無絕招和單一角色的結果。
  *
  * 十二張圖都重畫過了，levels.test.ts 對每一張用同一套幾何規則，沒有豁免
  * 清單。每張圖的路線形狀刻意不同（折返、斜切、分岔、交叉、內旋、外旋），
@@ -57,7 +45,7 @@ import type { LevelSpec } from "../types";
  * 倍也殺不動。射程差異變得有意義，選角才有取捨。
  */
 const SHOP_PATH: LevelSpec = {
-  id: "shop-path",
+  ...campaign("shop-path"),
   captainStart: { x: 860, y: 90 },
   nameZh: "店門小徑",
   paths: [
@@ -91,14 +79,6 @@ const SHOP_PATH: LevelSpec = {
   // 教學關只放一種地形區，而且是加成型的：站對地方有好處，站錯也不會被罰。
   // 位置壓在 s3（741,178）上，讓那個塔位變成「看得出來比較好」的位置。
   zones: [{ kind: "sugarPool", x: 741, y: 200, radius: 86 }],
-  waves: buildWaves({
-    swarm: ["gumdrop"],
-    rush: ["marshmallow"],
-    tank: ["chocolate"],
-    bosses: ["pudding-king"],
-    intensity: 1,
-    pathCount: 1,
-  }),
   hpScale: 1.05,
   startingFrosting: 425,
   theme: {
@@ -118,7 +98,7 @@ const SHOP_PATH: LevelSpec = {
  * 交叉留在入口段，剩下的長度走同一條路。
  */
 const KITCHEN_CROSS: LevelSpec = {
-  id: "kitchen-cross",
+  ...campaign("kitchen-cross"),
   captainStart: { x: 300, y: 360 },
   nameZh: "廚房十字",
   paths: [
@@ -162,14 +142,6 @@ const KITCHEN_CROSS: LevelSpec = {
   zones: [
     { kind: "sugarPool", x: 548, y: 280, radius: 60 },
   ],
-  waves: buildWaves({
-    swarm: ["gumdrop", "soda"],
-    rush: ["marshmallow"],
-    tank: ["chocolate"],
-    bosses: ["pudding-king", "macaron-queen"],
-    intensity: 1.1,
-    pathCount: 2,
-  }),
   // 多一條路等於防線要拆成兩半，開場的錢得夠蓋兩邊，不然第一波就會漏。
   hpScale: 1.15,
   startingFrosting: 578,
@@ -197,7 +169,7 @@ const KITCHEN_CROSS: LevelSpec = {
  * 地面的怪都會經過，旁邊放糖漿就能多燒一輪。
  */
 const PARLOUR_HALL: LevelSpec = {
-  id: "parlour-hall",
+  ...campaign("parlour-hall"),
   captainStart: { x: 960, y: 80 },
   nameZh: "冰淇淋長廊",
   paths: [
@@ -233,14 +205,6 @@ const PARLOUR_HALL: LevelSpec = {
   zones: [
     { kind: "ovenVent", x: 1150, y: 340, radius: 48 },
   ],
-  waves: buildWaves({
-    swarm: ["gumdrop", "soda"],
-    rush: ["marshmallow", "frosting-ghost"],
-    tank: ["chocolate"],
-    bosses: ["macaron-queen", "pudding-king"],
-    intensity: 1.3,
-    pathCount: 2,
-  }),
   hpScale: 1.3,
   startingFrosting: 527,
   theme: {
@@ -263,7 +227,7 @@ const PARLOUR_HALL: LevelSpec = {
  * 那裡原本只打得到一小段，射程一長就搆得到底邊。
  */
 const STOCKROOM_LOOP: LevelSpec = {
-  id: "stockroom-loop",
+  ...campaign("stockroom-loop"),
   captainStart: { x: 540, y: 360 },
   nameZh: "倉庫迴圈",
   paths: [
@@ -289,14 +253,6 @@ const STOCKROOM_LOOP: LevelSpec = {
     { kind: "ovenVent", x: 900, y: 110, radius: 48 },
     { kind: "sugarPool", x: 988, y: 303, radius: 60 },
   ],
-  waves: buildWaves({
-    swarm: ["soda", "gumdrop"],
-    rush: ["marshmallow", "lollipop"],
-    tank: ["chocolate", "lollipop"],
-    bosses: ["pudding-king", "macaron-queen"],
-    intensity: 1.35,
-    pathCount: 1,
-  }),
   hpScale: 1.55,
   startingFrosting: 578,
   theme: {
@@ -311,7 +267,7 @@ const STOCKROOM_LOOP: LevelSpec = {
 
 /** 地圖 5「糖果工廠」——三個入口各繞一段，到最後四分之一才匯流。 */
 const CANDY_FACTORY: LevelSpec = {
-  id: "candy-factory",
+  ...campaign("candy-factory"),
   captainStart: { x: 400, y: 240 },
   nameZh: "糖果工廠",
   paths: [
@@ -371,14 +327,6 @@ const CANDY_FACTORY: LevelSpec = {
     { kind: "ovenVent", x: 620, y: 120, radius: 48 },
     { kind: "sugarPool", x: 948, y: 123, radius: 56 },
   ],
-  waves: buildWaves({
-    swarm: ["gumdrop", "soda"],
-    rush: ["marshmallow", "frosting-ghost", "lollipop"],
-    tank: ["chocolate", "lollipop"],
-    bosses: ["pudding-king", "macaron-queen"],
-    intensity: 1.5,
-    pathCount: 3,
-  }),
   // 三個入口，開場至少要能一條路擺兩座。
   hpScale: 1.6,
   startingFrosting: 731,
@@ -405,7 +353,7 @@ const CANDY_FACTORY: LevelSpec = {
  * 一個烤箱口——櫃檯前的最後一道火。
  */
 const CHOCOLATE_FOUNTAIN: LevelSpec = {
-  id: "chocolate-fountain",
+  ...campaign("chocolate-fountain"),
   captainStart: { x: 1180, y: 540 },
   nameZh: "巧克力噴泉",
   paths: [
@@ -430,14 +378,6 @@ const CHOCOLATE_FOUNTAIN: LevelSpec = {
     { kind: "sugarPool", x: 1028, y: 166, radius: 56 },
     { kind: "ovenVent", x: 620, y: 400, radius: 48 },
   ],
-  waves: buildWaves({
-    swarm: ["gumdrop", "soda"],
-    rush: ["marshmallow", "lollipop"],
-    tank: ["chocolate", "lollipop"],
-    bosses: ["macaron-queen", "cake-titan"],
-    intensity: 1.55,
-    pathCount: 1,
-  }),
   hpScale: 1.6,
   startingFrosting: 646,
   theme: {
@@ -452,7 +392,7 @@ const CHOCOLATE_FOUNTAIN: LevelSpec = {
 
 /** 地圖 7「棉花糖雲梯」——兩條路上下交叉換邊，一直互相穿過。 */
 const MARSHMALLOW_STAIRS: LevelSpec = {
-  id: "marshmallow-stairs",
+  ...campaign("marshmallow-stairs"),
   captainStart: { x: 390, y: 240 },
   nameZh: "棉花糖雲梯",
   paths: [
@@ -501,14 +441,6 @@ const MARSHMALLOW_STAIRS: LevelSpec = {
     { kind: "sugarPool", x: 668, y: 107, radius: 58 },
     { kind: "sugarPool", x: 1192, y: 242, radius: 58 },
   ],
-  waves: buildWaves({
-    swarm: ["soda", "gumdrop"],
-    rush: ["marshmallow", "frosting-ghost", "lollipop"],
-    tank: ["chocolate", "lollipop"],
-    bosses: ["cake-titan", "macaron-queen"],
-    intensity: 1.65,
-    pathCount: 2,
-  }),
   hpScale: 1.9,
   startingFrosting: 782,
   theme: {
@@ -529,7 +461,7 @@ const MARSHMALLOW_STAIRS: LevelSpec = {
  * 得清楚的長路，開場仍然要同時顧四個方向。
  */
 const CAKE_HALL: LevelSpec = {
-  id: "cake-hall",
+  ...campaign("cake-hall"),
   captainStart: { x: 540, y: 120 },
   nameZh: "蛋糕大廳",
   paths: [
@@ -610,14 +542,6 @@ const CAKE_HALL: LevelSpec = {
     { kind: "sugarPool", x: 224, y: 80, radius: 56 },
     { kind: "sugarPool", x: 727, y: 528, radius: 58 },
   ],
-  waves: buildWaves({
-    swarm: ["gumdrop", "soda"],
-    rush: ["marshmallow", "frosting-ghost", "lollipop"],
-    tank: ["chocolate", "lollipop"],
-    bosses: ["macaron-queen", "cake-titan"],
-    intensity: 1.75,
-    pathCount: 4,
-  }),
   hpScale: 1.9,
   startingFrosting: 952,
   theme: {
@@ -643,7 +567,7 @@ const CAKE_HALL: LevelSpec = {
  * 波表換張地圖再打一次。
  */
 const COOKIE_CORRIDOR: LevelSpec = {
-  id: "cookie-corridor",
+  ...campaign("cookie-corridor"),
   captainStart: { x: 760, y: 110 },
   nameZh: "餅乾迴廊",
   paths: [
@@ -664,14 +588,6 @@ const COOKIE_CORRIDOR: LevelSpec = {
   zones: [
     { kind: "sugarPool", x: 1088, y: 198, radius: 58 },
   ],
-  waves: buildWaves({
-    swarm: ["soda", "gumdrop"],
-    rush: ["marshmallow"],
-    tank: ["chocolate"],
-    bosses: ["pudding-king", "macaron-queen"],
-    intensity: 1.2,
-    pathCount: 1,
-  }),
   hpScale: 1.2,
   startingFrosting: 500,
   theme: {
@@ -693,7 +609,7 @@ const COOKIE_CORRIDOR: LevelSpec = {
  * 必須跟走地路線一起看。
  */
 const JAM_FALLS: LevelSpec = {
-  id: "jam-falls",
+  ...campaign("jam-falls"),
   captainStart: { x: 400, y: 300 },
   nameZh: "果醬瀑布",
   paths: [
@@ -739,14 +655,6 @@ const JAM_FALLS: LevelSpec = {
     { kind: "ovenVent", x: 400, y: 620, radius: 48 },
     { kind: "sugarPool", x: 996, y: 133, radius: 60 },
   ],
-  waves: buildWaves({
-    swarm: ["soda", "gumdrop"],
-    rush: ["marshmallow", "frosting-ghost"],
-    tank: ["chocolate", "lollipop"],
-    bosses: ["macaron-queen", "pudding-king"],
-    intensity: 1.45,
-    pathCount: 2,
-  }),
   hpScale: 1.4,
   startingFrosting: 700,
   theme: {
@@ -772,7 +680,7 @@ const JAM_FALLS: LevelSpec = {
  * 的 s17（給狙擊守最後一段）。
  */
 const HONEY_SWIRL: LevelSpec = {
-  id: "honey-swirl",
+  ...campaign("honey-swirl"),
   captainStart: { x: 897, y: 327 },
   nameZh: "蜂蜜漩渦",
   paths: [
@@ -808,14 +716,6 @@ const HONEY_SWIRL: LevelSpec = {
     { kind: "ovenVent", x: 640, y: 250, radius: 48 },
     { kind: "sugarPool", x: 1208, y: 384, radius: 60 },
   ],
-  waves: buildWaves({
-    swarm: ["soda", "gumdrop"],
-    rush: ["frosting-ghost", "marshmallow", "lollipop"],
-    tank: ["chocolate", "lollipop"],
-    bosses: ["cake-titan", "macaron-queen"],
-    intensity: 1.6,
-    pathCount: 1,
-  }),
   hpScale: 1.7,
   startingFrosting: 750,
   theme: {
@@ -830,7 +730,7 @@ const HONEY_SWIRL: LevelSpec = {
 
 /** 地圖「拐杖糖山道」——由下往上四條長髮夾彎，一條路吃滿整張圖。 */
 const CANDY_CANE_PASS: LevelSpec = {
-  id: "candy-cane-pass",
+  ...campaign("candy-cane-pass"),
   captainStart: { x: 540, y: 650 },
   nameZh: "拐杖糖山道",
   paths: [
@@ -858,14 +758,6 @@ const CANDY_CANE_PASS: LevelSpec = {
     { kind: "sugarPool", x: 615, y: 382, radius: 58 },
     { kind: "sugarPool", x: 1086, y: 202, radius: 58 },
   ],
-  waves: buildWaves({
-    swarm: ["gumdrop", "soda"],
-    rush: ["marshmallow", "frosting-ghost", "lollipop"],
-    tank: ["lollipop", "chocolate"],
-    bosses: ["macaron-queen", "cake-titan"],
-    intensity: 1.7,
-    pathCount: 1,
-  }),
   hpScale: 1.72,
   startingFrosting: 850,
   theme: {
@@ -891,7 +783,7 @@ export const LEVELS: LevelSpec[] = [
   MARSHMALLOW_STAIRS,
   CANDY_CANE_PASS,
   CAKE_HALL,
-].map(prepareChapter);
+];
 
 export function getLevel(id: string): LevelSpec | undefined {
   return LEVELS.find((level) => level.id === id);

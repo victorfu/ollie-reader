@@ -13,6 +13,7 @@ export const HP_GROWTH_PER_WAVE = 0.2;
 export const BOSS_HP_GROWTH_PER_WAVE = 0.1;
 
 export type SpawnEntry = {
+  groupStart?: boolean;
   /** 這隻怪要在模擬時間的哪一刻生出來（毫秒，絕對時間） */
   atMs: number;
   kind: EnemyKind;
@@ -31,6 +32,7 @@ export function buildSpawnQueue(wave: WaveSpec, startMs: number): SpawnEntry[] {
     for (let index = 0; index < group.count; index += 1) {
       queue.push({
         atMs: startMs + group.delayMs + index * group.gapMs,
+        groupStart: index === 0 && group.delayMs > 0,
         kind: group.kind,
         pathIndex: group.pathIndex ?? 0,
       });

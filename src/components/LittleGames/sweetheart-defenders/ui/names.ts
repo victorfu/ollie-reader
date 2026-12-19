@@ -18,6 +18,10 @@ export function levelNameKey(levelId: string): MessageKey {
   return `defenders.level.${levelId}.name` as MessageKey;
 }
 
+export function levelStrategyKey(id: string): MessageKey {
+  return `defenders.level.${id}.strategy` as MessageKey;
+}
+
 export function enemyNameKey(kind: EnemyKind): MessageKey {
   return `defenders.enemy.${kind}.name`;
 }

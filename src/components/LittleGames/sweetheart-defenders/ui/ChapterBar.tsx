@@ -39,6 +39,7 @@ export function ChapterBar({
           )}
         </small>
       </span>
+      {ready && <b className="td-device-count" aria-hidden="true">{seconds > 0 ? "!" : targets}</b>}
       <kbd>W</kbd>
     </button>
   );

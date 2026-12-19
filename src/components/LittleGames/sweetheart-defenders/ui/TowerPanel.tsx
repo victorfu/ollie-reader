@@ -6,17 +6,18 @@ import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
 import { getTowerStats, getTrait } from "../engine/combat";
 import { CharacterTags } from "./CharacterTags";
 import {
+  redeployCost,
   getPlaceCost,
   getPlacementCost,
   getSellRefund,
   getUpgradeCost,
 } from "../engine/economy";
 import {
-  nextTargetingMode,
+  targetingModesFor,
   usesTargeting,
   type TargetingMode,
 } from "../engine/targeting";
-import { Candy, Crosshair, X } from "lucide-react";
+import { Candy, X } from "lucide-react";
 import { playSfx } from "../audio";
 import { SPEC_PATHS, type SpecPath } from "../data/specialisations";
 import type { EnemyKind, Mastery, LiveTower, TowerCharacter, TowerLevel } from "../types";
@@ -34,6 +35,7 @@ type TowerSummary = Pick<
 >;
 
 type Props = {
+  scoutWave?: number;
   threats?: EnemyKind[];
   offset?: { x: number; y: number; clearance: number };
   rangeBonus?: number;
@@ -48,6 +50,7 @@ type Props = {
   onPlace: (characterId: string) => void;
   onLearn?: (track: keyof Mastery) => void;
   onUpgrade: (spec?: SpecPath) => void;
+  onRedeploy?: () => void;
   onSell: () => void;
   onSetTargeting: (mode: TargetingMode) => void;
   onClose: () => void;
@@ -55,6 +58,7 @@ type Props = {
 
 // 以塔位距畫面中心的偏移量，將面板放在空間較大的一側。
 export function TowerPanel({
+  scoutWave,
   threats = [],
   offset = { x: 0, y: 0, clearance: 0 },
   rangeBonus = 0,
@@ -68,6 +72,7 @@ export function TowerPanel({
   onPlace,
   onLearn,
   onUpgrade,
+  onRedeploy,
   onSell,
   onSetTargeting,
   onClose,
@@ -85,12 +90,14 @@ export function TowerPanel({
             frosting={frosting}
             onLearn={onLearn}
             onUpgrade={onUpgrade}
+            onRedeploy={onRedeploy}
             onSell={onSell}
             onSetTargeting={onSetTargeting}
             onClose={onClose}
           />
         ) : (
           <EmptySlot
+            scoutWave={scoutWave}
             threats={threats}
             rangeBonus={rangeBonus}
             frosting={frosting}
@@ -185,6 +192,7 @@ function Metric({
 }
 
 function EmptySlot({
+  scoutWave,
   threats,
   rangeBonus,
   frosting,
@@ -195,6 +203,7 @@ function EmptySlot({
   onPlace,
   onClose,
 }: {
+  scoutWave?: number;
   threats: EnemyKind[];
   rangeBonus: number;
   frosting: number;
@@ -219,8 +228,9 @@ function EmptySlot({
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-slate-800">
           {preview ? (
-            <span className="flex items-center gap-1">
+            <span className="flex flex-wrap items-center gap-1">
               <CharacterName character={preview} />
+              {scoutWave && <small className="text-teal-800"><T k="defenders.hud.wave" params={{ n: scoutWave }} /></small>}
               {choices.filter(({ pets }) => pets.includes(preview)).map(({ kind }) => (
                 <span key={kind} className="flex items-center text-xs text-teal-800">
                   ×2 <img className="size-6 object-contain" src={getEnemy(kind).sprite} alt={t(enemyNameKey(kind))} />
@@ -373,6 +383,7 @@ function OccupiedSlot({
   frosting,
   onLearn,
   onUpgrade,
+  onRedeploy,
   onSell,
   onSetTargeting,
   onClose,
@@ -383,6 +394,7 @@ function OccupiedSlot({
   frosting: number;
   onLearn?: (track: keyof Mastery) => void;
   onUpgrade: (spec?: SpecPath) => void;
+  onRedeploy?: () => void;
   onSell: () => void;
   onSetTargeting: (mode: TargetingMode) => void;
   onClose: () => void;
@@ -414,6 +426,12 @@ function OccupiedSlot({
             <CharacterTags pet={pet} />
           </div>
         </div>
+        {onRedeploy && (
+          <button type="button" className="td-secondary td-move-start px-2 text-xs disabled:opacity-50"
+            title={t("defenders.move.help")} disabled={frosting < redeployCost(false)} onClick={onRedeploy}>
+            <T k="defenders.move.title" />
+          </button>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -458,26 +476,25 @@ function OccupiedSlot({
         <UpgradeStats pet={pet} level={tower.level === 1 ? 2 : 3} rangeBonus={rangeBonus} />
       )}
 
-      {/* 先打誰：按一下換下一個模式。應援與藤蔓沒有單一目標可選，不顯示。 */}
       {usesTargeting(archetype) && (
-        <button
-          type="button"
-          data-testid="targeting-mode"
-          onClick={() => {
-            playSfx("select");
-            onSetTargeting(nextTargetingMode(tower.targeting, archetype));
-          }}
-          aria-label={t("defenders.tower.targetingLabel", {
-            mode: t(`defenders.targeting.${tower.targeting}`),
-          })}
-          className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#d4b27d] bg-[#fff8e5] px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50"
-        >
-          <Crosshair size={15} strokeWidth={2} aria-hidden="true" />
-          <T
-            k="defenders.tower.targeting"
-            params={{ mode: t(`defenders.targeting.${tower.targeting}`) }}
-          />
-        </button>
+        <div className="td-targets" role="group" aria-label={t("defenders.tower.priority")}>
+          {targetingModesFor(archetype).map(mode => (
+            <button
+              key={mode}
+              type="button"
+              className="min-h-11"
+              aria-pressed={tower.targeting === mode}
+              aria-label={t("defenders.tower.targeting", { mode: t(`defenders.targeting.${mode}`) })}
+              onClick={() => {
+                if (tower.targeting === mode) return;
+                playSfx("select");
+                onSetTargeting(mode);
+              }}
+            >
+              <T k={`defenders.targeting.${mode}`} />
+            </button>
+          ))}
+        </div>
       )}
 
       {choosingSpec && (

@@ -30,6 +30,7 @@ import {
 import { computeDamage, getTowerStats } from "./combat";
 import {
   getEarlyStartBonus,
+  redeployCost,
   getPlacementCost,
   getSellRefund,
   getUpgradeCost,
@@ -347,6 +348,19 @@ function applyCommand(
       return;
     }
 
+    case "redeploy": {
+      if (state.phase !== "prep" || command.from === command.to || !level.slotById.has(command.to)) return;
+      const source = state.towers.find(t => t.slotId === command.from);
+      if (!source) return;
+      const other = state.towers.find(t => t.slotId === command.to);
+      const cost = redeployCost(!!other);
+      if (state.frosting < cost) return;
+      state.frosting -= cost;
+      source.slotId = command.to;
+      if (other) other.slotId = command.from;
+      return;
+    }
+
     case "sellTower": {
       const index = state.towers.findIndex((t) => t.slotId === command.slotId);
       if (index === -1) return;
@@ -536,10 +550,13 @@ function updateEnemies(
       }
     }
   }
-  if (level.spec.elite) {
+  const wave = level.spec.waves[state.waveIndex];
+  const escort = level.spec.elite || wave.escort;
+  const slipstream = level.spec.elite || wave.slipstream;
+  if (escort || slipstream) {
     // 先讀取整隊移動前的位置，避免陣列順序改變協同判定。
     for (const enemy of state.enemies) {
-      const ally = escortTarget(enemy, state.enemies);
+      const ally = escort && escortTarget(enemy, state.enemies);
       if (ally) {
         enemy.escortSpent = true;
         ally.escortShield = Math.ceil(ally.maxHp * 0.4);
@@ -547,7 +564,7 @@ function updateEnemies(
         addBeam(state, [{ x: enemy.x, y: enemy.y }, { x: ally.x, y: ally.y }], "#38c8fa", 5);
         addEffect(state, "heal", ally, 45, "#61eaff");
       }
-      enemy.boosted = inSlipstream(enemy, state.enemies);
+      if (slipstream) enemy.boosted = inSlipstream(enemy, state.enemies);
     }
   }
   const survivors: LiveEnemy[] = [];
@@ -636,6 +653,9 @@ function updateEnemies(
 }
 
 function stealCakes(state: BattleState, enemy: LiveEnemy, amount: number): void {
+  if (state.cakes > 0 && amount >= state.cakes) {
+    state.finalBreach = { kind: enemy.kind, pathIndex: enemy.pathIndex };
+  }
   state.cakes -= amount;
   state.leaked += amount;
   addEffect(state, "steal", enemy, 26, "#ff6b8a");

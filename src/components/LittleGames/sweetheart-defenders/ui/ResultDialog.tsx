@@ -1,5 +1,7 @@
 import { getCharacter } from "../data/characters";
-import type { LiveTower } from "../types";
+import { getEnemy } from "../data/enemies";
+import { enemyNameKey } from "./names";
+import type { BattleState, LiveTower } from "../types";
 import { CharacterName } from "./CharacterName";
 import { BattleIcon } from "./BattleIcon";
 import { Coins, LogIn, Star, Trophy } from "lucide-react";
@@ -19,6 +21,7 @@ import {
 type Props = {
   report?: { towers: LiveTower[]; frosting: number };
   outcome: RunOutcome;
+  finalBreach?: BattleState["finalBreach"];
   /** 這一場賺到的扭蛋代幣；0 表示這關的獎勵早就領過了 */
   coinsEarned: number;
   /**
@@ -35,6 +38,7 @@ type Props = {
 
 export function ResultDialog({
   report,
+  finalBreach,
   outcome,
   coinsEarned,
   reward,
@@ -119,6 +123,20 @@ export function ResultDialog({
               params={{ two: thresholds.two, three: thresholds.three }}
             />
           </p>
+        )}
+
+        {!cleared && finalBreach && (
+          <section className="mt-3 flex items-center gap-3 rounded-xl p-3 text-left text-sm">
+            <img className="size-12 object-contain" src={getEnemy(finalBreach.kind).sprite} alt="" />
+            <div>
+              <h3 className="font-bold">
+                <T k="defenders.result.breach" params={{
+                  name: t(enemyNameKey(finalBreach.kind)), n: finalBreach.pathIndex + 1,
+                }} />
+              </h3>
+              <p className="mt-1"><T k={`defenders.guide.tip.${finalBreach.kind}`} /></p>
+            </div>
+          </section>
         )}
 
         {report && (

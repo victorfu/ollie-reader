@@ -31,7 +31,7 @@ import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
 import type { ReactNode } from "react";
 import { CharacterName } from "./CharacterName";
-import { characterName, enemyNameKey } from "./names";
+import { characterName, enemyNameKey, levelStrategyKey } from "./names";
 import { FOCUS_RING_SCOPE } from "./a11y";
 
 type Props = {
@@ -397,6 +397,9 @@ export function SquadSelect({
               </div>
               <p>
                 <T k="defenders.menu.matchup" />
+              </p>
+              <p className="mt-2 font-semibold">
+                {target && <T k={target.elite ? "defenders.elite.info" : levelStrategyKey(target.id)} />}
               </p>
             </div>
           )}

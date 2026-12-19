@@ -1,3 +1,5 @@
+import { getEnemy } from "../data/enemies";
+import { enemyNameKey } from "./names";
 import { BattleIcon } from "./BattleIcon";
 import { ArrowLeft, Swords, Pause, Play } from "lucide-react";
 import type { EnemyKind, WaveSpec } from "../types";
@@ -18,6 +20,7 @@ type Props = {
   paused: boolean;
   audio: AudioControls;
   holdCountdown?: boolean;
+  onScout?: () => void;
   onGuide?: (page: EnemyKind | "basics") => void;
   onStartWave: () => void;
   onToggleSpeed: () => void;
@@ -34,6 +37,7 @@ export function Hud({
   audio,
   holdCountdown,
   onGuide,
+  onScout,
   onStartWave,
   onToggleSpeed,
   onTogglePause,
@@ -78,6 +82,7 @@ export function Hud({
       </div>
       <WavePreview
         onGuide={onGuide}
+        onScout={onScout}
         wave={nextWave}
         waveNumber={hud.waveNumber}
         total={hud.waveCount}
@@ -117,6 +122,12 @@ export function Hud({
               </small>
             </span>
           </button>
+          {hud.incoming && !hud.danger && (
+            <span className="td-incoming">
+              <img src={getEnemy(hud.incoming.kind).sprite} alt={t(enemyNameKey(hud.incoming.kind))} />
+              <span>{t("defenders.scout.entry", { n: hud.incoming.entrance })}<br />{hud.incoming.seconds}s</span>
+            </span>
+          )}
           <span hidden={inPrep || finished} className="td-score" data-danger={!!hud.danger} role="status">
             <Swords size={18} />
             <T k={hud.danger ? "defenders.field.danger" : "defenders.elite.kills"} />{" "}

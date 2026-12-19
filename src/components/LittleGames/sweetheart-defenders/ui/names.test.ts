@@ -16,6 +16,7 @@ import {
   characterName,
   enemyNameKey,
   levelNameKey,
+  levelStrategyKey,
   specDescKey,
   specNameKey,
   ultimateDescKey,
@@ -50,6 +51,7 @@ describe("sweetheart defenders content names", () => {
   it("translates every level name", () => {
     for (const level of LEVELS) {
       expectTranslated(levelNameKey(level.id), level.nameZh);
+      expectInBothLanguages(levelStrategyKey(level.id));
     }
   });
 
