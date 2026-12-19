@@ -1,6 +1,6 @@
 import { counters } from "./matchup";
 import { getEnemy } from "../data/enemies";
-import { useState, type CSSProperties } from "react";
+import { memo, useState, type CSSProperties } from "react";
 import { MASTERY_COST, MAX_RANK, perk, TRACKS } from "../data/mastery";
 import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
 import { getTowerStats, getTrait } from "../engine/combat";
@@ -114,13 +114,15 @@ export function TowerPanel({
   );
 }
 
-function PetDetails({
+const PetDetails = memo(function PetDetails({
+  hidden = false,
   rangeBonus,
   pet,
   level,
   spec = null,
   mastery,
 }: {
+  hidden?: boolean;
   rangeBonus: number;
   pet: TowerCharacter;
   level: TowerLevel;
@@ -133,7 +135,7 @@ function PetDetails({
   const stats = getTowerStats(pet, level, spec, mastery);
 
   return (
-    <div className="td-stats">
+    <div className="td-stats" aria-hidden={hidden || undefined}>
       <p className="text-xs leading-snug text-slate-600">
         <span className="font-semibold text-slate-700">
           <T k={`defenders.archetype.${archetype}`} />
@@ -172,7 +174,7 @@ function PetDetails({
       </dl>
     </div>
   );
-}
+});
 
 function Metric({
   label,
@@ -226,21 +228,20 @@ function EmptySlot({
   return (
     <>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-slate-800">
-          {preview ? (
-            <span className="flex flex-wrap items-center gap-1">
-              <CharacterName character={preview} />
+        <div className="td-preview-heading text-sm font-semibold text-slate-800">
+          <span aria-hidden={!!preview}><T k="defenders.tower.pick" /></span>
+          {availableCharacters.map(pet => (
+            <span key={pet.id} aria-hidden={pet !== preview} className="flex flex-wrap items-center gap-1">
+              <CharacterName character={pet} />
               {scoutWave && <small className="text-teal-800"><T k="defenders.hud.wave" params={{ n: scoutWave }} /></small>}
-              {choices.filter(({ pets }) => pets.includes(preview)).map(({ kind }) => (
+              {choices.filter(({ pets }) => pets.includes(pet)).map(({ kind }) => (
                 <span key={kind} className="flex items-center text-xs text-teal-800">
                   ×2 <img className="size-6 object-contain" src={getEnemy(kind).sprite} alt={t(enemyNameKey(kind))} />
                 </span>
               ))}
             </span>
-          ) : (
-            <T k="defenders.tower.pick" />
-          )}
-        </p>
+          ))}
+        </div>
         <button
           type="button"
           onClick={onClose}
@@ -307,8 +308,9 @@ function EmptySlot({
         })}
       </div>
 
-      {!preview && (
-        <div className="td-preview-note">
+      {/* 同一格疊放各夥伴的說明，依隊伍、語言和可用寬度自動取最高值。 */}
+      <div className="td-placement">
+        <div className="td-preview-note" aria-hidden={!!preview}>
           <strong><T k="defenders.field.hint" /></strong>
           {rangeBonus > 0 && <span className="ml-2 text-teal-800"><T k="defenders.stat.range" /> +{Math.round(rangeBonus * 100)}%</span>}
           {choices.length ? (
@@ -324,20 +326,21 @@ function EmptySlot({
             </div>
           ) : <p className="mt-2"><T k="defenders.guide.build" /></p>}
         </div>
-      )}
-      {preview && (
-        <>
-          <PetDetails rangeBonus={rangeBonus} pet={preview} level={1} />
-          {previewCost > getPlaceCost(preview) && (
-            <p className="mt-1.5 text-[11px] leading-snug text-amber-700">
-              <T k="defenders.tower.duplicateHint" />
-            </p>
-          )}
+        {availableCharacters.map(pet => (
+          <PetDetails key={pet.id} hidden={pet !== preview} rangeBonus={rangeBonus} pet={pet} level={1} />
+        ))}
+        {availableCharacters.some(pet => fieldTowers.some(tower => tower.characterId === pet.id)) && (
+          <p className="td-surcharge mt-1.5 text-[11px] leading-snug text-amber-700"
+            aria-hidden={!preview || previewCost <= getPlaceCost(preview)}>
+            <T k="defenders.tower.duplicateHint" />
+          </p>
+        )}
+        {preview && (
           <button
             type="button"
             onClick={() => onPlace(preview.id)}
             disabled={frosting < previewCost}
-            className="td-purchase sticky bottom-0 mt-2 min-h-11 w-full rounded-[10px] text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
+            className="td-purchase sticky bottom-0 mt-2 min-h-11 w-full rounded-[10px] text-sm leading-tight font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
           >
             <span className="flex items-center justify-center gap-1">
               {frosting < previewCost ? (
@@ -354,8 +357,8 @@ function EmptySlot({
                 : previewCost}
             </span>
           </button>
-        </>
-      )}
+        )}
+      </div>
     </>
   );
 }

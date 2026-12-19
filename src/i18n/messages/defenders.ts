@@ -213,7 +213,7 @@ export const defendersZh = {
   "defenders.archetypeDesc.sniper": "射程超遠、一發很痛，但要等很久。",
   "defenders.archetypeDesc.lullaby": "有機率讓怪睡著站在原地。",
   "defenders.archetypeDesc.burst": "打中會爆炸，波及旁邊的怪。",
-  "defenders.archetypeDesc.cannon": "傷害最高又能穿透護甲，可惜很慢，也打不到會飛的怪。",
+  "defenders.archetypeDesc.cannon": "傷害最高、能破甲，但攻速慢，無法對空。",
   "defenders.archetypeDesc.cheer": "不攻擊，但讓旁邊的夥伴打得更快。",
 
   // Traits
@@ -697,7 +697,7 @@ export const defendersEn: Record<keyof typeof defendersZh, string> = {
   "defenders.archetypeDesc.sniper": "Shoots really far and hits really hard, but takes a long time to reload.",
   "defenders.archetypeDesc.lullaby": "Sometimes puts monsters to sleep so they stop moving.",
   "defenders.archetypeDesc.burst": "Shots explode and hit the monsters nearby too.",
-  "defenders.archetypeDesc.cannon": "The strongest hits, and they break through armor. But it’s slow and can’t hit flying monsters.",
+  "defenders.archetypeDesc.cannon": "Hits hardest and pierces armor. Slow, ground only.",
   "defenders.archetypeDesc.cheer": "Doesn’t attack, but helps nearby friends attack faster.",
 
   // Traits

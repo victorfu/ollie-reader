@@ -72,6 +72,23 @@ describe("UltimateBar", () => {
     expect(cheer.disabled).toBe(false);
   });
 
+  it("marks only castable skills and keeps their shortcut order", () => {
+    const dom = renderBar({ charge: { [CANNON.id]: 0.98, [CHEER.id]: 1 } });
+    const { team, cannon, cheer } = buttons(dom);
+    expect(team.querySelector(".td-ready-mark")).not.toBeNull();
+    expect(cannon.querySelector(".td-ready-mark")).toBeNull();
+    expect(cheer.querySelector(".td-ready-mark")).not.toBeNull();
+    expect([team, cannon, cheer].map(b => b.getAttribute("aria-keyshortcuts"))).toEqual(["R", "1", "2"]);
+  });
+
+  it("does not signal a full but unavailable move", () => {
+    const { team, cannon, cheer } = buttons(renderBar({ hasEnemies: false, placed: new Set([CANNON.id]) }));
+    for (const button of [team, cannon, cheer]) {
+      expect(button.querySelector(".td-ready-mark")).toBeNull();
+      expect(button.disabled).toBe(true);
+    }
+  });
+
   it("disables target-needing ultimates between waves instead of wasting them", () => {
     const onCast = vi.fn();
     const { team, cannon, cheer } = buttons(

@@ -4,7 +4,7 @@ import { ultimateStatusFor } from "../data/ultimates";
 import type { TowerCharacter } from "../types";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { msg } from "../../../../i18n/translate";
-import { T } from "../../../common/T";
+import { Zap } from "lucide-react";
 import {
   TEAM_ULTIMATE_DESC_KEY,
   TEAM_ULTIMATE_NAME_KEY,
@@ -37,14 +37,14 @@ type Props = {
  *
  * 大招做成「點畫面上發光的那座塔」對小朋友太難——塔很小、又會被怪蓋住，而且
  * 同一個角色放三座時根本不知道要點哪一座。改成固定位置的頭像：位置永遠
- * 一樣、目標夠大，充滿了就發光跳一下，點下去那個角色的所有塔一起放招。
+ * 一樣、目標夠大，可以施放時就亮起閃電標記，點下去那個角色的所有塔一起放招。
  *
  * 還沒上場的角色顯示成灰的，順便當作「這場帶了誰」的提醒。
  *
  * 第一顆愛心是隊伍大絕招：放旁邊任何一顆角色絕招它就漲一格，集滿按下去
  * 全隊攻擊整張地圖。擺在同一排的理由跟上面一樣——位置固定、目標夠大。
  *
- * 寬螢幕固定在下方，低高度橫向裝置改排在戰場右側。
+ * 一般畫面在戰場下方置中，低高度寬螢幕改用右側中段的空間。
  */
 export function UltimateBar({
   squad,
@@ -86,6 +86,23 @@ export function UltimateBar({
   );
 }
 
+function ChargeRing({ color, charge, ready }: { color: string; charge: number; ready: boolean }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="td-charge"
+        style={{ background: `conic-gradient(${color} ${Math.min(1, charge) * 360}deg, transparent 0deg)` }}
+      />
+      {ready && (
+        <span className="td-ready-mark" aria-hidden="true">
+          <Zap size={13} strokeWidth={2} fill="currentColor" />
+        </span>
+      )}
+    </>
+  );
+}
+
 function TeamUltimateButton({
   charge,
   anyOnField,
@@ -124,33 +141,13 @@ function TeamUltimateButton({
         name,
         desc: msg(TEAM_ULTIMATE_DESC_KEY),
       })}
-      className={`pointer-events-auto relative flex size-11 shrink-0 items-center justify-center rounded-full border-2 transition [@media(min-height:621px)_and_(min-width:640px)]:size-14 ${
-        ready
-          ? "border-[#ff6f9f] bg-gradient-to-b from-[#ffd3e2] to-[#ff9ebd] shadow-[0_0_0_4px_rgba(255,111,159,0.35)] hover:-translate-y-1 active:scale-95 motion-safe:animate-pulse"
-          : "border-black/10 bg-white/70"
-      }`}
+      aria-keyshortcuts="R"
+      className="pointer-events-auto"
     >
-      {/* 充能環跟角色鈕同一套畫法，一眼看得出「這也是會充能的鈕」。 */}
-      <span
-        aria-hidden="true"
-        className="absolute inset-[-3px] rounded-full"
-        style={{
-          background: `conic-gradient(#ff6f9f ${Math.min(1, charge) * 360}deg, transparent 0deg)`,
-          opacity: 0.9,
-          mask: "radial-gradient(circle, transparent 62%, #000 64%)",
-          WebkitMask: "radial-gradient(circle, transparent 62%, #000 64%)",
-        }}
-      />
-
+      <ChargeRing color="#ff7896" charge={charge} ready={ready} />
       <kbd aria-hidden="true">R</kbd>
       <BattleIcon icon="heart" />
-      {!ready && <small aria-hidden="true">{Math.floor(charge * 100)}%</small>}
-
-      {ready && (
-        <span className="absolute -bottom-1 whitespace-nowrap rounded-full bg-[#ff6f9f] px-1.5 text-[10px] font-bold text-white shadow-sm">
-          <T k={TEAM_ULTIMATE_NAME_KEY} />
-        </span>
-      )}
+      {ready && <span className="sr-only">{t(TEAM_ULTIMATE_NAME_KEY)}</span>}
     </button>
   );
 }
@@ -204,37 +201,14 @@ function UltimateButton({
         name: names.name,
         desc: msg(ultimateDescKey(archetype)),
       })}
-      className={`pointer-events-auto relative flex size-11 shrink-0 items-center justify-center rounded-full border-2 transition [@media(min-height:621px)_and_(min-width:640px)]:size-14 ${
-        ready
-          ? "border-[#ff6f9f] bg-white shadow-[0_0_0_4px_rgba(255,111,159,0.25)] hover:-translate-y-1 active:scale-95 motion-safe:animate-pulse"
-          : "border-black/10 bg-white/70"
-      } ${onField ? "" : "opacity-40 grayscale"}`}
+      aria-keyshortcuts={String(shortcut)}
+      data-on-field={onField}
+      className="pointer-events-auto"
     >
-      {/* 充能環：用 conic-gradient 畫一圈，滿了就整圈是主元素的顏色。 */}
-      <span
-        aria-hidden="true"
-        className="absolute inset-[-3px] rounded-full"
-        style={{
-          background: `conic-gradient(${color} ${Math.min(1, charge) * 360}deg, transparent 0deg)`,
-          opacity: onField ? 0.9 : 0.25,
-          mask: "radial-gradient(circle, transparent 62%, #000 64%)",
-          WebkitMask: "radial-gradient(circle, transparent 62%, #000 64%)",
-        }}
-      />
-
+      <ChargeRing color={color} charge={charge} ready={ready} />
       <kbd aria-hidden="true">{shortcut}</kbd>
-      {!ready && onField && <small aria-hidden="true">{Math.floor(charge * 100)}%</small>}
-      <img
-        src={character.sprite}
-        alt=""
-        className="size-9 object-contain lg:size-11"
-      />
-
-      {ready && (
-        <span className="absolute -bottom-1 rounded-full bg-[#ff6f9f] px-1.5 text-[10px] font-bold text-white shadow-sm">
-          <T k={ultimateNameKey(archetype)} />
-        </span>
-      )}
+      <img src={character.sprite} alt="" />
+      {ready && <span className="sr-only">{t(ultimateNameKey(archetype))}</span>}
     </button>
   );
 }
