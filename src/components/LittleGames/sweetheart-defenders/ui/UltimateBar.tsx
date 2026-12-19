@@ -1,4 +1,4 @@
-import { Heart } from "lucide-react";
+import { BattleIcon } from "./BattleIcon";
 import { ARCHETYPE_BY_ELEMENT, ELEMENT_COLOR } from "../data/elements";
 import { ultimateStatusFor } from "../data/ultimates";
 import type { TowerCharacter } from "../types";
@@ -28,10 +28,6 @@ type Props = {
    * ——模擬層本來就不會放、也不扣充能，按鈕跟著暗掉才不會騙人。
    */
   hasEnemies: boolean;
-  /**
-   * 塔位面板打開時讓位。用 invisible 而不是卸載：窄長的畫面上這一列排在畫布
-   * 下方、佔版面高度，卸載會讓畫布在每次點塔位時忽大忽小。
-   */
   hidden?: boolean;
   onCast: (characterId: string) => void;
   onCastTeam: () => void;
@@ -49,7 +45,7 @@ type Props = {
  * 第一顆愛心是隊伍大絕招：放旁邊任何一顆角色絕招它就漲一格，集滿按下去
  * 全隊攻擊整張地圖。擺在同一排的理由跟上面一樣——位置固定、目標夠大。
  *
- * 橫向排在戰場右側，直向排在下方，避免遮住塔位。
+ * 寬螢幕固定在下方，低高度橫向裝置改排在戰場右側。
  */
 export function UltimateBar({
   squad,
@@ -66,22 +62,19 @@ export function UltimateBar({
   return (
     <div
       aria-hidden={hidden ? true : undefined}
-      className={`pointer-events-none z-10 flex shrink-0 items-center justify-center p-1 lg:p-2 ${
-        hidden ? "invisible" : ""
-      }`}
+      className={`td-ults pointer-events-none ${hidden ? "invisible" : ""}`}
     >
-      <div
-        className={`pointer-events-none flex items-end gap-1 rounded-[18px] landscape:flex-col landscape:gap-2 [@media(orientation:landscape)_and_(max-height:620px)]:grid [@media(orientation:landscape)_and_(max-height:620px)]:grid-cols-2 border border-black/5 bg-white/85 p-2 shadow-[0_8px_32px_rgba(150,110,130,0.22)] backdrop-blur-xl ${TUTORIAL_HIGHLIGHT.ultimate}`}
-      >
+      <div className={`td-portraits pointer-events-none ${TUTORIAL_HIGHLIGHT.ultimate}`}>
         <TeamUltimateButton
           charge={teamCharge}
           anyOnField={placed.size > 0}
           hasEnemies={hasEnemies}
           onCast={onCastTeam}
         />
-        {squad.map((character) => (
+        {squad.map((character, index) => (
           <UltimateButton
             key={character.id}
+            shortcut={index + 1}
             character={character}
             onField={placed.has(character.id)}
             charge={charge[character.id] ?? 0}
@@ -114,6 +107,8 @@ function TeamUltimateButton({
   return (
     <button
       type="button"
+      data-ready={ready}
+      data-skill={t(TEAM_ULTIMATE_NAME_KEY)}
       onClick={onCast}
       disabled={!ready}
       aria-label={
@@ -148,12 +143,9 @@ function TeamUltimateButton({
         }}
       />
 
-      <Heart
-        aria-hidden="true"
-        className={`size-7 sm:size-8 ${ready ? "text-white" : "text-[#ff9ebd]"}`}
-        fill="currentColor"
-        strokeWidth={1.5}
-      />
+      <kbd aria-hidden="true">R</kbd>
+      <BattleIcon icon="heart" />
+      {!ready && <small aria-hidden="true">{Math.floor(charge * 100)}%</small>}
 
       {ready && (
         <span className="absolute -bottom-1 whitespace-nowrap rounded-full bg-[#ff6f9f] px-1.5 text-[10px] font-bold text-white shadow-sm">
@@ -165,12 +157,14 @@ function TeamUltimateButton({
 }
 
 function UltimateButton({
+  shortcut,
   character,
   onField,
   charge,
   hasEnemies,
   onCast,
 }: {
+  shortcut: number;
   character: TowerCharacter;
   onField: boolean;
   charge: number;
@@ -191,6 +185,8 @@ function UltimateButton({
   return (
     <button
       type="button"
+      data-ready={ready}
+      data-skill={t(ultimateNameKey(archetype))}
       onClick={onCast}
       disabled={!ready}
       aria-label={
@@ -227,6 +223,8 @@ function UltimateButton({
         }}
       />
 
+      <kbd aria-hidden="true">{shortcut}</kbd>
+      {!ready && onField && <small aria-hidden="true">{Math.floor(charge * 100)}%</small>}
       <img
         src={character.sprite}
         alt=""

@@ -1,3 +1,6 @@
+import { nearCounter, remainingCounts, sameCounts, type Counts } from "../engine/waveStatus";
+import "./battle.css";
+import { BattleIcon, DeviceIcon } from "./BattleIcon";
 import { ChapterBar } from "./ChapterBar";
 import { inDevice } from "../engine/encounter";
 import { Popup } from "./Popup";
@@ -78,6 +81,8 @@ type TowerSummary = Pick<
  * 點的中間值；所以每幀從它抽一份不可變快照出來，React 只依這份快照重繪。
  */
 export type HudSnapshot = {
+  remaining?: Counts;
+  danger?: number;
   targets?: number;
   deviceUsed?: boolean;
   castSeconds?: number;
@@ -150,12 +155,16 @@ function PatrolHint({ hud }: { hud: HudSnapshot }) {
 function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
   const event = state.encounter;
   let targets = 0;
-  if (event && !event.used) {
-    for (const enemy of state.enemies) if (inDevice(event, enemy)) targets++;
+  let danger = 0;
+  for (const enemy of state.enemies) {
+    if (event && !event.used && inDevice(event, enemy)) targets++;
+    if (nearCounter(enemy)) danger++;
   }
   const titan = state.patrol && state.enemies.find((e) => e.kind === "cake-titan");
   return {
+    remaining: state.phase === "wave" ? remainingCounts(state) : undefined,
     targets,
+    danger,
     deviceUsed: event?.used,
     castSeconds: Math.ceil((event?.remaining ?? 0) / 1000),
     notice: event?.noticeMs ? event.interrupted ? "interrupted" : "cast" : undefined,
@@ -194,6 +203,8 @@ function snapshotOf(state: BattleState, waveCount: number): HudSnapshot {
 
 function sameSnapshot(a: HudSnapshot, b: HudSnapshot): boolean {
   return (
+    sameCounts(a.remaining, b.remaining) &&
+    a.danger === b.danger &&
     a.targets === b.targets &&
     a.deviceUsed === b.deviceUsed &&
     a.castSeconds === b.castSeconds &&
@@ -297,6 +308,8 @@ export function BattleScreen({
   onRetry,
   onFinished,
 }: Props) {
+  const { t } = useLanguage();
+  const arenaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
@@ -614,19 +627,24 @@ export function BattleScreen({
       if (!point) return null;
 
       // 觸控時手指比較粗，判定半徑放寬一點。
-      const hitRadius = SLOT_RADIUS + 10;
+      let nearest = Math.max(SLOT_RADIUS + 10, 22 / (stageScale || 1));
+      let hit: string | null = null;
       for (const slot of compiled.slots) {
-        if (Math.hypot(slot.x - point.x, slot.y - point.y) <= hitRadius) {
-          return slot.id;
+        const distance = Math.hypot(slot.x - point.x, slot.y - point.y);
+        if (distance <= nearest) {
+          nearest = distance;
+          hit = slot.id;
         }
       }
-      return null;
+      return hit;
     },
-    [compiled.slots, toLogicalPoint],
+    [compiled.slots, toLogicalPoint, stageScale],
   );
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (event.button !== 0 || event.isPrimary === false) return;
+      event.currentTarget.focus({ preventScroll: true });
       const slotId = slotAt(event.clientX, event.clientY);
       if (slotId) playSfx("select");
       else if (level.elite && !selectedSlotId) {
@@ -636,7 +654,7 @@ export function BattleScreen({
           playSfx("select");
         }
       }
-      setSelectedSlotId(slotId);
+      setSelectedSlotId(slotId === selectedSlotId ? null : slotId);
       setPreviewPetId(null);
     },
     [slotAt, level.elite, selectedSlotId, toLogicalPoint, compiled, enqueue],
@@ -665,6 +683,38 @@ export function BattleScreen({
 
   const stayInBattle = useCallback(() => setConfirmingExit(false), []);
 
+  const selectedSlot = selectedSlotId ? compiled.slotById.get(selectedSlotId) : undefined;
+  const togglePause = useCallback(() => {
+    setResumeNotice(false);
+    setPaused((current) => !current);
+  }, []);
+
+  useEffect(() => {
+    if (outcome || guide || heroOpen || confirmingExit || resumeNotice) return;
+    const shortcuts = (event: KeyboardEvent) => {
+      if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || event.isComposing || event.defaultPrevented) return;
+      const arena = arenaRef.current;
+      if (!arena || arena.querySelector('[role="dialog"], [aria-expanded="true"]')) return;
+      const key = event.key.toLowerCase();
+      if (key === "escape" && selectedSlotId) {
+        closePanel();
+        canvasRef.current?.focus();
+      } else if (key === " " && !(event.target instanceof HTMLButtonElement && event.target.matches(":focus-visible"))) {
+        togglePause();
+      } else {
+        const buttons = arena.querySelectorAll<HTMLButtonElement>(".td-portraits button");
+        const action = key === "q" ? ".td-ice" : key === "w" ? ".td-device" : key === "n" ? ".td-go" : "";
+        const target = action ? arena.querySelector<HTMLButtonElement>(action)
+          : /^[1-5]$/.test(key) ? buttons[Number(key)] : key === "r" ? buttons[0] : null;
+        if (!target || target.disabled) return;
+        target.click();
+      }
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", shortcuts);
+    return () => window.removeEventListener("keydown", shortcuts);
+  }, [closePanel, confirmingExit, guide, heroOpen, outcome, resumeNotice, selectedSlotId, togglePause]);
+
   const selectedTower = hud.towers.find(
     (tower) => tower.slotId === selectedSlotId,
   );
@@ -686,7 +736,8 @@ export function BattleScreen({
 
   return (
     <div
-      className={`group/tutorial relative flex h-full w-full flex-col ${FOCUS_RING_SCOPE}`}
+      ref={arenaRef}
+      className={`td-battle group/tutorial relative flex h-full w-full flex-col ${FOCUS_RING_SCOPE}`}
       data-tutorial-step={tutorialStep ?? undefined}
     >
       <Hud
@@ -697,53 +748,14 @@ export function BattleScreen({
         audio={audio}
         holdCountdown={!!tutorialStep && hud.waveNumber === 1}
         onGuide={setGuide}
-        onSyrup={() => {
-          if (canUseSyrup(battle)) playSfx("ultimate");
-          enqueue({ kind: "syrup" });
-        }}
         onStartWave={() => enqueue({ kind: "startWave" })}
         onToggleSpeed={() =>
           enqueue({ kind: "setSpeed", multiplier: hud.speed === 1 ? 2 : 1 })
         }
-        onTogglePause={() => {
-          setResumeNotice(false);
-          setPaused((current) => !current);
-        }}
+        onTogglePause={togglePause}
         onExit={requestExit}
         exitDisabled={isSettling}
       />
-
-      {level.chapter && !outcome && (
-        <ChapterBar chapter={level.chapter} hud={hud} trigger={() => {
-          enqueue({ kind: "triggerDevice" });
-          playSfx("ultimate");
-        }} />
-      )}
-
-      {level.elite && !outcome && (
-        <div className="flex min-h-11 items-center justify-center gap-2 bg-amber-50 px-2 text-xs font-semibold text-amber-950 lg:gap-6">
-          <CaptainBadge kills={hud.kills} onOpen={() => setHeroOpen(true)} />
-          <span role="status"><PatrolHint hud={hud} /></span>
-          {hud.titanStage && (
-            <div className="w-1/3 max-w-72 text-center text-rose-900">
-              <T k={`defenders.elite.phase${hud.titanStage}`} /> {hud.titanHp}%
-              <progress className="block h-2 w-full accent-rose-600" value={hud.titanHp} max={100} />
-            </div>
-          )}
-          <button
-            type="button"
-            disabled={hud.oven !== "ready"}
-            onClick={() => {
-              enqueue({ kind: "oven" });
-              playSfx("ultimate");
-            }}
-            className="min-h-11 shrink-0 rounded-xl bg-orange-600 px-3 text-white shadow-sm disabled:bg-orange-100 disabled:text-orange-900"
-          >
-            <T k="defenders.elite.oven" />
-            {hud.oven !== "ready" && <span className="block text-[10px]"><T k={hud.oven === "used" ? "defenders.elite.used" : "defenders.elite.ready"} /></span>}
-          </button>
-        </div>
-      )}
 
       {tutorialStep && (
         <TutorialBanner tutorial={tutorial} squad={availableCharacters} />
@@ -781,89 +793,137 @@ export function BattleScreen({
         </div>
       )}
 
-      {/* 面板定位在畫布這一層，不是整個畫面，才不會蓋到上面的 HUD 按鈕。 */}
-      <div className="relative flex min-h-0 flex-1 flex-col landscape:flex-row">
-        {/* 畫布是固定 16:9 的，寬螢幕上左右一定會留白。留白填上這一關自己的
-            配色，那兩條就從「還沒畫完的空白」變成畫面的一部分。 */}
-        <div
-          ref={stageRef}
-          className="flex min-h-0 min-w-0 flex-1 items-center justify-center"
-          style={{
-            background: `radial-gradient(circle at 50% 40%, ${level.theme.floor}, ${level.theme.floorEdge})`,
-          }}
-        >
+      <div className="td-arena">
+        <div ref={stageRef} className="td-stage" style={{
+          backgroundImage: `url(/sweetheart/${level.chapter ? "scenes/" + level.chapter : "patisserie"}.webp)`,
+        }}>
           {/* 包一層跟畫布一樣大的定位容器，教學的提示圈才能用百分比對到塔位。 */}
-          <div className="relative">
+          <div className="td-board relative">
             <canvas
               ref={canvasRef}
+              tabIndex={0}
+              aria-label={t("defenders.field.keyboard")}
+              onKeyDown={(event) => {
+                if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+                event.preventDefault();
+                const slots = compiled.slots;
+                const direction = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+                const index = selectedSlot ? slots.indexOf(selectedSlot) : direction > 0 ? -1 : 0;
+                setSelectedSlotId(slots[(index + direction + slots.length) % slots.length].id);
+                setPreviewPetId(null);
+              }}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
-              className="block touch-manipulation rounded-[16px] shadow-[0_18px_50px_rgba(180,120,150,0.28)] ring-1 ring-black/5"
+              onPointerLeave={() => { viewRef.current.hoveredSlotId = null; }}
+              className="block touch-manipulation"
             />
             {tutorialStep && (
               <TutorialSlotRings tutorial={tutorial} slots={compiled.slots} />
             )}
           </div>
+          {selectedSlotId && !outcome && (
+            <TowerPanel
+              key={selectedSlotId}
+              threats={hud.remaining
+                ? Object.keys(hud.remaining) as EnemyKind[]
+                : previewWave(level.waves[hud.waveNumber - 1]).map((entry) => entry.kind)}
+              offset={selectedSlot && {
+                x: (selectedSlot.x - WIDTH / 2) * stageScale,
+                y: (selectedSlot.y - HEIGHT / 2) * stageScale,
+                clearance: SLOT_RADIUS * stageScale + 16,
+              }}
+              rangeBonus={compiled.rangeBonusBySlot.get(selectedSlotId)}
+              tower={selectedTower}
+              pet={selectedCharacter}
+              frosting={hud.frosting}
+              availableCharacters={availableCharacters}
+              fieldTowers={hud.towers}
+              previewCharacterId={previewCharacterId}
+              onPreviewCharacter={setPreviewPetId}
+              onPlace={(characterId) => {
+                playSfx("place");
+                enqueue({ kind: "placeTower", slotId: selectedSlotId, characterId });
+                closePanel();
+              }}
+              onLearn={(track) => {
+                playSfx("upgrade");
+                enqueue({ kind: "learn", slotId: selectedSlotId, track });
+              }}
+              onUpgrade={(spec) => {
+                playSfx("upgrade");
+                enqueue({ kind: "upgradeTower", slotId: selectedSlotId, spec });
+              }}
+              onSell={() => {
+                playSfx("sell");
+                enqueue({ kind: "sellTower", slotId: selectedSlotId });
+                closePanel();
+              }}
+              onSetTargeting={(mode) =>
+                enqueue({ kind: "setTargeting", slotId: selectedSlotId, mode })
+              }
+              onClose={closePanel}
+            />
+          )}
         </div>
 
-        {/* 絕招列永遠在底部同一個位置；塔位面板開起來時讓位（隱藏但不卸載，
-            見 UltimateBar 的 hidden），免得疊在一起。 */}
-        {!outcome && (
-          <UltimateBar
-            squad={availableCharacters}
-            placed={placedCharacterIds}
-            charge={hud.ultimateCharge}
-            teamCharge={hud.teamCharge}
-            hasEnemies={hud.hasEnemies}
-            hidden={selectedSlotId !== null}
-            onCast={(characterId) => {
-              // 按鈕亮不亮看的是上一幀的畫面；真的放得出去才出聲。
-              if (getUltimateStatus(battle, characterId) === "ready") {
-                playSfx("ultimate");
-              }
-              enqueue({ kind: "castUltimate", characterId });
-            }}
-            onCastTeam={() => {
-              if (canCastTeamUltimate(battle)) playSfx("teamUltimate");
-              enqueue({ kind: "castTeamUltimate" });
-            }}
-          />
-        )}
-
-        {selectedSlotId && !outcome && (
-          <TowerPanel
-            rangeBonus={compiled.rangeBonusBySlot.get(selectedSlotId)}
-            tower={selectedTower}
-            pet={selectedCharacter}
-            frosting={hud.frosting}
-            availableCharacters={availableCharacters}
-            fieldTowers={hud.towers}
-            previewCharacterId={previewCharacterId}
-            onPreviewCharacter={setPreviewPetId}
-            onPlace={(characterId) => {
-              playSfx("place");
-              enqueue({ kind: "placeTower", slotId: selectedSlotId, characterId });
-              closePanel();
-            }}
-            onLearn={(track) => {
-              playSfx("upgrade");
-              enqueue({ kind: "learn", slotId: selectedSlotId, track });
-            }}
-            onUpgrade={(spec) => {
-              playSfx("upgrade");
-              enqueue({ kind: "upgradeTower", slotId: selectedSlotId, spec });
-            }}
-            onSell={() => {
-              playSfx("sell");
-              enqueue({ kind: "sellTower", slotId: selectedSlotId });
-              closePanel();
-            }}
-            onSetTargeting={(mode) =>
-              enqueue({ kind: "setTargeting", slotId: selectedSlotId, mode })
-            }
-            onClose={closePanel}
-          />
-        )}
+        <footer className="td-dock">
+          <h3 className="td-dock-title"><T k="defenders.field.powers" /></h3>
+          <button type="button" className="td-power td-ice" disabled={hud.syrup !== "ready" || !!outcome}
+            title={t("defenders.guide.syrup")} onClick={() => {
+              if (canUseSyrup(battle)) playSfx("ultimate");
+              enqueue({ kind: "syrup" });
+            }}>
+            <BattleIcon icon="ice" />
+            <span><T k="defenders.guide.cast" /><small>{hud.syrup === "used" ? t("defenders.guide.used") : "−50% · 3s"}</small></span>
+            <kbd>Q</kbd>
+          </button>
+          {level.chapter && <ChapterBar chapter={level.chapter} hud={hud} trigger={() => {
+            enqueue({ kind: "triggerDevice" });
+            playSfx("ultimate");
+          }} />}
+          {level.elite && (
+            <>
+              <button type="button" className="td-power td-device" disabled={hud.oven !== "ready"}
+                onClick={() => { enqueue({ kind: "oven" }); playSfx("ultimate"); }}>
+                <DeviceIcon id="oven" />
+                <span><T k="defenders.elite.oven" /><small><T k={hud.oven === "used" ? "defenders.elite.used" : "defenders.elite.ready"} /></small></span>
+                <kbd>W</kbd>
+              </button>
+              <div className="td-readout td-hero" data-warning={!!hud.slamSeconds}>
+                <CaptainBadge kills={hud.kills} onOpen={() => setHeroOpen(true)} />
+                <div role="status">
+                  {hud.titanStage && <div className="text-amber-200">
+                    <T k={`defenders.elite.phase${hud.titanStage}`} /> {hud.titanHp}%
+                    <progress className="block h-1.5 w-full accent-rose-500" value={hud.titanHp} max={100} />
+                  </div>}
+                  <PatrolHint hud={hud} />
+                </div>
+              </div>
+            </>
+          )}
+          {!level.chapter && !level.elite && <div className="td-readout"><T k="defenders.field.tip" /></div>}
+          <h3 className="td-dock-title td-team-title"><T k="defenders.field.team" /></h3>
+          {!outcome && (
+            <UltimateBar
+              squad={availableCharacters}
+              placed={placedCharacterIds}
+              charge={hud.ultimateCharge}
+              teamCharge={hud.teamCharge}
+              hasEnemies={hud.hasEnemies}
+              onCast={(characterId) => {
+                // 按鈕亮不亮看的是上一幀的畫面；真的放得出去才出聲。
+                if (getUltimateStatus(battle, characterId) === "ready") {
+                  playSfx("ultimate");
+                }
+                enqueue({ kind: "castUltimate", characterId });
+              }}
+              onCastTeam={() => {
+                if (canCastTeamUltimate(battle)) playSfx("teamUltimate");
+                enqueue({ kind: "castTeamUltimate" });
+              }}
+            />
+          )}
+        </footer>
       </div>
 
       {heroOpen && !outcome && (

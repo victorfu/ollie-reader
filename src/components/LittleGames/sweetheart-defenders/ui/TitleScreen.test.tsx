@@ -150,3 +150,15 @@ it("地圖和清單共用十二關、鎖定狀態與進度", () => {
   click(toggle);
   expect(stages()[1].getAttribute("aria-current")).toBe("step");
 });
+
+it("previews the focused stage with its own terrain and device", () => {
+  const dom = renderTitle({ [LEVELS[0].id]: 3 });
+  const card = dom.querySelector(".td-stage-card")!;
+  expect(card.textContent).toContain(LEVELS[1].nameZh);
+  expect(card.textContent).toContain("蒸氣閥");
+  expect(card.querySelector("canvas")!.style.backgroundImage).toContain("kitchen-cross.webp");
+  act(() => dom.querySelector<HTMLButtonElement>(".td-island button")!.focus());
+  expect(card.textContent).toContain(LEVELS[0].nameZh);
+  expect(card.querySelector("canvas")!.style.backgroundImage).toContain("patisserie.webp");
+  expect(card.textContent).not.toContain("蒸氣閥");
+});

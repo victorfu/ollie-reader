@@ -26,3 +26,18 @@ export function getSprite(url: string): HTMLImageElement | null {
 export function preloadSprites(urls: string[]): void {
   for (const url of urls) getSprite(url);
 }
+
+/** 非動畫畫面等圖載入成功或失敗再繪製，避免為關卡預覽常駐動畫迴圈。 */
+export function waitForSprite(url: string): Promise<void> {
+  if (getSprite(url) || failed.has(url)) return Promise.resolve();
+  const image = cache.get(url)!;
+  return new Promise((resolve) => {
+    const done = () => {
+      image.removeEventListener("load", done);
+      image.removeEventListener("error", done);
+      resolve();
+    };
+    image.addEventListener("load", done);
+    image.addEventListener("error", done);
+  });
+}

@@ -37,6 +37,7 @@ let host: HTMLDivElement | null = null;
 
 function renderPanel(options: {
   rangeBonus?: number;
+  onSell?: () => void;
   tower?: Summary;
   fieldTowers?: { characterId: string }[];
   previewCharacterId?: string | null;
@@ -59,7 +60,7 @@ function renderPanel(options: {
         onPreviewCharacter={() => {}}
         onPlace={() => {}}
         onUpgrade={() => {}}
-        onSell={() => {}}
+        onSell={options.onSell ?? (() => {})}
         onSetTargeting={options.onSetTargeting ?? (() => {})}
         onClose={() => {}}
       />,
@@ -189,4 +190,18 @@ it("糖霜池面板顯示實際射程與升級後的射程", () => {
   });
   expect(panel.textContent).toContain("406+20%");
   expect(panel.textContent).toContain("438");
+});
+
+it("requires a separate sale confirmation and lets the player cancel", () => {
+  const onSell = vi.fn();
+  const dom = renderPanel({ tower: tower(), onSell });
+  const click = (text: string) => act(() => {
+    [...dom.querySelectorAll("button")].find((button) => button.textContent?.includes(text))!.click();
+  });
+  click("賣掉");
+  click("取消");
+  expect(onSell).not.toHaveBeenCalled();
+  click("賣掉");
+  click("確認賣掉");
+  expect(onSell).toHaveBeenCalledOnce();
 });

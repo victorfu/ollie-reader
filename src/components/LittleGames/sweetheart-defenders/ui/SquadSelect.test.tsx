@@ -164,3 +164,32 @@ describe("the squad screen explains what each character does", () => {
     expect(started).toEqual([[vine.id, sniper.id]]);
   });
 });
+
+describe("選角篩選", () => {
+  it("combines role and name filters without dropping selected friends", () => {
+    const [sniper, vine] = ROSTER;
+    const dom = renderSquad([vine.id]);
+    const search = dom.querySelector("input")!;
+    const role = dom.querySelector("select")!;
+    const cards = () => [...dom.querySelectorAll(".td-pick")];
+    const type = (value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, value);
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    type(sniper.name.toUpperCase());
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0].textContent).toContain(sniper.nameZh);
+    act(() => {
+      role.value = "vine";
+      role.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(cards()).toHaveLength(0);
+    expect(dom.querySelector('[role="status"]')?.textContent).toContain("找不到");
+    type(vine.nameZh);
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0].getAttribute("aria-pressed")).toBe("true");
+    click(buttonByText(dom, "出發"));
+    expect(started).toEqual([[vine.id]]);
+  });
+});

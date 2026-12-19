@@ -1,3 +1,6 @@
+import { counters } from "./matchup";
+import { getEnemy } from "../data/enemies";
+import { useState, type CSSProperties } from "react";
 import { MASTERY_COST, MAX_RANK, perk, TRACKS } from "../data/mastery";
 import { ARCHETYPE_BY_ELEMENT } from "../data/elements";
 import { getTowerStats, getTrait } from "../engine/combat";
@@ -16,12 +19,12 @@ import {
 import { Candy, Crosshair, X } from "lucide-react";
 import { playSfx } from "../audio";
 import { SPEC_PATHS, type SpecPath } from "../data/specialisations";
-import type { Mastery, LiveTower, TowerCharacter, TowerLevel } from "../types";
+import type { EnemyKind, Mastery, LiveTower, TowerCharacter, TowerLevel } from "../types";
 import type { MessageKey } from "../../../../i18n/translate";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
 import { CharacterName } from "./CharacterName";
-import { characterName, specDescKey, specNameKey } from "./names";
+import { characterName, enemyNameKey, specDescKey, specNameKey } from "./names";
 import { TUTORIAL_HIGHLIGHT } from "./tutorial";
 
 /** TowerPanel 只需要知道塔的等級，不需要冷卻、傷害那些每幀都在動的欄位。 */
@@ -31,6 +34,8 @@ type TowerSummary = Pick<
 >;
 
 type Props = {
+  threats?: EnemyKind[];
+  offset?: { x: number; y: number; clearance: number };
   rangeBonus?: number;
   tower: TowerSummary | undefined;
   pet: TowerCharacter | undefined;
@@ -48,13 +53,10 @@ type Props = {
   onClose: () => void;
 };
 
-/**
- * 點塔位後開的面板。
- *
- * 桌機放右側直欄、手機放底部——底部滿版在桌機會蓋住地圖下緣的塔位，那正是
- * 打到後面最需要看清楚的地方。
- */
+// 以塔位距畫面中心的偏移量，將面板放在空間較大的一側。
 export function TowerPanel({
+  threats = [],
+  offset = { x: 0, y: 0, clearance: 0 },
   rangeBonus = 0,
   tower,
   pet,
@@ -71,8 +73,10 @@ export function TowerPanel({
   onClose,
 }: Props) {
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-2 landscape:inset-x-auto landscape:bottom-0 landscape:right-0 landscape:top-0 landscape:items-start">
-      <div className="pointer-events-auto max-h-[52vh] w-full max-w-3xl overflow-y-auto rounded-[16px] border border-black/5 bg-white/92 p-3 shadow-[0_-8px_40px_rgba(150,110,130,0.22)] backdrop-blur-xl landscape:max-h-full landscape:w-80 lg:shadow-[0_8px_40px_rgba(150,110,130,0.22)]">
+    <div className="td-anchor" data-side={offset.x > 0 ? "left" : "right"}
+      data-vertical={offset.y > 0 ? "above" : "below"}
+      style={{ "--slot-x": offset.x + "px", "--slot-y": offset.y + "px", "--clear": offset.clearance + "px" } as CSSProperties}>
+      <div className="td-panel">
         {tower && pet ? (
           <OccupiedSlot
             rangeBonus={rangeBonus}
@@ -87,6 +91,7 @@ export function TowerPanel({
           />
         ) : (
           <EmptySlot
+            threats={threats}
             rangeBonus={rangeBonus}
             frosting={frosting}
             availableCharacters={availableCharacters}
@@ -121,7 +126,7 @@ function PetDetails({
   const stats = getTowerStats(pet, level, spec, mastery);
 
   return (
-    <div className="mt-2 space-y-1.5 rounded-[10px] bg-slate-50/80 p-2">
+    <div className="td-stats">
       <p className="text-xs leading-snug text-slate-600">
         <span className="font-semibold text-slate-700">
           <T k={`defenders.archetype.${archetype}`} />
@@ -180,6 +185,7 @@ function Metric({
 }
 
 function EmptySlot({
+  threats,
   rangeBonus,
   frosting,
   availableCharacters,
@@ -189,6 +195,7 @@ function EmptySlot({
   onPlace,
   onClose,
 }: {
+  threats: EnemyKind[];
   rangeBonus: number;
   frosting: number;
   availableCharacters: TowerCharacter[];
@@ -199,8 +206,12 @@ function EmptySlot({
   onClose: () => void;
 }) {
   const preview = availableCharacters.find((candidate) => candidate.id === previewCharacterId);
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   // 跟模擬層扣款走同一個函式：同一隻場上越多座，下一座越貴。
+  const choices = threats.map((kind) => ({
+    kind,
+    pets: availableCharacters.filter((pet) => counters(pet, getEnemy(kind))),
+  })).filter((choice) => choice.pets.length > 0);
   const previewCost = preview ? getPlacementCost(fieldTowers, preview) : 0;
 
   return (
@@ -208,7 +219,14 @@ function EmptySlot({
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-slate-800">
           {preview ? (
-            <CharacterName character={preview} />
+            <span className="flex items-center gap-1">
+              <CharacterName character={preview} />
+              {choices.filter(({ pets }) => pets.includes(preview)).map(({ kind }) => (
+                <span key={kind} className="flex items-center text-xs text-teal-800">
+                  ×2 <img className="size-6 object-contain" src={getEnemy(kind).sprite} alt={t(enemyNameKey(kind))} />
+                </span>
+              ))}
+            </span>
           ) : (
             <T k="defenders.tower.pick" />
           )}
@@ -223,7 +241,7 @@ function EmptySlot({
       </div>
 
       <div
-        className={`flex flex-wrap gap-2 rounded-[12px] lg:justify-start ${TUTORIAL_HIGHLIGHT.pickCharacter}`}
+        className={`td-candidates ${TUTORIAL_HIGHLIGHT.pickCharacter}`}
       >
         {availableCharacters.map((candidate) => {
           const cost = getPlacementCost(fieldTowers, candidate);
@@ -237,8 +255,12 @@ function EmptySlot({
               // 買不起的也要能點開來看——不然玩家在存到錢之前根本不知道這隻
               // 是幹嘛的，也就無從決定要不要存。只有「放上去」才擋。
               aria-disabled={!affordable}
-              onPointerEnter={() => onPreviewCharacter(candidate.id)}
-              onFocus={() => onPreviewCharacter(candidate.id)}
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") onPreviewCharacter(candidate.id);
+              }}
+              onFocus={(event) => {
+                if (event.currentTarget.matches(":focus-visible")) onPreviewCharacter(candidate.id);
+              }}
               onClick={() => {
                 if (!isPreviewing) {
                   onPreviewCharacter(candidate.id);
@@ -247,11 +269,9 @@ function EmptySlot({
                 if (affordable) onPlace(candidate.id);
                 else playSfx("denied");
               }}
-              className={`flex w-[88px] shrink-0 flex-col items-center rounded-[12px] border p-1.5 text-center transition [overflow-wrap:anywhere] ${
-                isPreviewing
-                  ? "border-[#ff6f9f] bg-rose-50 shadow-sm"
-                  : "border-black/5 bg-white hover:bg-slate-50"
-              } ${affordable ? "" : "opacity-55"}`}
+              aria-pressed={isPreviewing}
+              title={characterName(candidate, language)}
+              className="td-candidate"
             >
               <img
                 src={candidate.sprite}
@@ -261,9 +281,9 @@ function EmptySlot({
               <span className="mt-0.5 text-[11px] font-medium leading-tight text-slate-700">
                 <CharacterName character={candidate} />
               </span>
-              <div className="mt-1">
-                <CharacterTags pet={candidate} />
-              </div>
+              <span className="text-[11px] font-bold">
+                {t(`defenders.archetype.${ARCHETYPE_BY_ELEMENT[candidate.elements[0]]}`)}
+              </span>
               <span
                 className={`mt-1 flex items-center gap-0.5 text-[11px] font-semibold ${
                   affordable ? "text-amber-600" : "text-slate-400"
@@ -277,6 +297,24 @@ function EmptySlot({
         })}
       </div>
 
+      {!preview && (
+        <div className="td-preview-note">
+          <strong><T k="defenders.field.hint" /></strong>
+          {rangeBonus > 0 && <span className="ml-2 text-teal-800"><T k="defenders.stat.range" /> +{Math.round(rangeBonus * 100)}%</span>}
+          {choices.length ? (
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              {choices.map(({ kind, pets }) => (
+                <span key={kind} className="inline-flex items-center gap-1 rounded-xl bg-orange-50 px-2 py-1">
+                  <img className="size-7 object-contain" src={getEnemy(kind).sprite} alt={t(enemyNameKey(kind))} />
+                  <span className="font-bold text-teal-800">×2</span>
+                  {pets.map((pet) => <img key={pet.id} className="size-7 object-contain" src={pet.sprite}
+                    alt={characterName(pet, language)} title={characterName(pet, language)} />)}
+                </span>
+              ))}
+            </div>
+          ) : <p className="mt-2"><T k="defenders.guide.build" /></p>}
+        </div>
+      )}
       {preview && (
         <>
           <PetDetails rangeBonus={rangeBonus} pet={preview} level={1} />
@@ -289,7 +327,7 @@ function EmptySlot({
             type="button"
             onClick={() => onPlace(preview.id)}
             disabled={frosting < previewCost}
-            className="sticky bottom-0 mt-2 min-h-11 w-full rounded-[10px] bg-[#ff6f9f] text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
+            className="td-purchase sticky bottom-0 mt-2 min-h-11 w-full rounded-[10px] bg-[#ff6f9f] text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45"
           >
             <span className="flex items-center justify-center gap-1">
               {frosting < previewCost ? (
@@ -349,6 +387,7 @@ function OccupiedSlot({
   onSetTargeting: (mode: TargetingMode) => void;
   onClose: () => void;
 }) {
+  const [selling, setSelling] = useState(false);
   const maxed = tower.level >= 4;
   const upgradeCost = maxed ? 0 : getUpgradeCost(pet, tower.level as 1 | 2 | 3);
   // 3 → 4 是分岔：不再是一顆「升級」，而是兩條路線二選一。
@@ -472,12 +511,21 @@ function OccupiedSlot({
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      {selling ? (
+        <div className="td-actions">
+          <strong className="text-xs"><T k="defenders.field.sell" /></strong>
+          <button type="button" onClick={() => setSelling(false)}><T k="defenders.tower.cancel" /></button>
+          <button type="button" className="td-confirm" onClick={onSell}>
+            <T k="defenders.field.confirm" /> +{getSellRefund(tower.paid)}
+          </button>
+        </div>
+      ) : (
+      <div className="td-actions">
         <button
           type="button"
           onClick={() => onUpgrade()}
           disabled={maxed || choosingSpec || frosting < upgradeCost}
-          className={`min-h-11 flex-1 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] disabled:opacity-45 ${TUTORIAL_HIGHLIGHT.upgrade} ${
+          className={`td-purchase min-h-11 flex-1 rounded-[10px] bg-[#ff6f9f] px-4 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] disabled:opacity-45 ${TUTORIAL_HIGHLIGHT.upgrade} ${
             choosingSpec || (maxed && onLearn) ? "hidden" : ""
           }`}
         >
@@ -493,7 +541,7 @@ function OccupiedSlot({
         </button>
         <button
           type="button"
-          onClick={onSell}
+          onClick={() => setSelling(true)}
           className="min-h-11 rounded-[10px] border border-black/5 bg-white px-3 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-slate-50"
         >
           <T
@@ -502,6 +550,7 @@ function OccupiedSlot({
           />
         </button>
       </div>
+      )}
     </>
   );
 }

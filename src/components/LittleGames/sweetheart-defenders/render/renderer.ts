@@ -1,3 +1,4 @@
+import { nearCounter } from "../engine/waveStatus";
 import { drawEncounter } from "./encounter";
 import { drawOven, drawPatrol, drawSlam } from "./patrol";
 import {
@@ -18,7 +19,7 @@ import {
   getTowerStatsAtSlot,
   type CompiledLevel,
 } from "../engine/simulation";
-import type { BattleState, Vec2 } from "../types";
+import type { BattleState, LevelSpec, Vec2 } from "../types";
 import { drawEnemy } from "./enemyArt";
 import {
   drawDirectionChevrons,
@@ -77,11 +78,15 @@ const REDUCED_MOTION_FLASH_RADIUS = 150;
 /** 預設的靜態圖層快取。整個遊戲同時只有一張戰鬥畫布，共用一份就夠。 */
 const defaultStaticLayer = createStaticLayerCache();
 const paintedScene = new WeakMap<StaticLayerCache, number>();
-function backdrop(level: CompiledLevel) {
-  return level.spec.chapter
-    ? getSprite(`/sweetheart/scenes/${level.spec.chapter}.webp`)
-    : level.spec.id === "shop-path" && getSprite("/sweetheart/patisserie.webp");
+export function sceneUrl(level: LevelSpec) {
+  return level.chapter ? `/sweetheart/scenes/${level.chapter}.webp` : "/sweetheart/patisserie.webp";
 }
+
+function backdrop(level: CompiledLevel) {
+  return (level.spec.chapter || level.spec.id === "shop-path") && getSprite(sceneUrl(level.spec));
+}
+const TERRAIN = "/sweetheart/terrain.webp";
+const REGALIA = "/sweetheart/regalia.webp";
 const BISCUIT = "/sweetheart/biscuit.webp";
 const buffTracker = createBuffTracker();
 
@@ -105,7 +110,8 @@ export function renderBattle(
 
   // 首次解碼完成時更新備援地板。
   if (level.spec.chapter || level.spec.id === "shop-path") {
-    const ready = Number(!!backdrop(level)) + 2 * Number(!!getSprite(BISCUIT));
+    const ready = Number(!!backdrop(level)) + 2 * Number(!!getSprite(BISCUIT))
+      + 4 * Number(!!getSprite(TERRAIN)) + 8 * Number(!!getSprite(REGALIA));
     if (ready !== (paintedScene.get(staticLayer) ?? 0)) {
       paintedScene.set(staticLayer, ready);
       staticLayer.invalidate();
@@ -113,7 +119,7 @@ export function renderBattle(
   }
   staticLayer.draw(ctx, level, paintStaticLayer);
   if (!level.spec.chapter) drawAnimatedProps(ctx, level.spec, state.timeMs, reducedMotion);
-  if (state.encounter) drawEncounter(ctx, state.encounter, state.enemies, reducedMotion);
+  if (state.encounter) drawEncounter(ctx, state.encounter, state.enemies, reducedMotion, level.paths);
   if (state.patrol) drawOven(ctx, state.patrol);
   drawZones(ctx, level, state, reducedMotion);
   drawRouteHints(ctx, state, level, reducedMotion);
@@ -162,15 +168,31 @@ export function paintStaticLayer(
       const other = endOf(level.paths[j].points);
       if (other.x === end.x && other.y === end.y) drawn = true;
     }
-    if (!drawn) drawGoalMarker(ctx, end);
+    if (!drawn && !getSprite(REGALIA)) drawGoalMarker(ctx, end);
   }
 
+  const terrain = getSprite(TERRAIN);
   const entries = getPathEntries(level);
-  for (let i = 0; i < entries.length; i += 1) {
-    drawEntranceMarker(ctx, entries[i]);
+  if (!terrain) {
+    for (const entry of entries) drawEntranceMarker(ctx, entry);
+    drawZoneBases(ctx, level.spec.zones ?? NO_ZONES);
+    return;
   }
-
-  drawZoneBases(ctx, level.spec.zones ?? NO_ZONES);
+  ctx.save();
+  ctx.imageSmoothingQuality = "high";
+  for (const entry of entries) {
+    ctx.save();
+    ctx.translate(entry.x, entry.y);
+    ctx.rotate(entry.angle - Math.PI / 2);
+    ctx.drawImage(terrain, 1500, 16, 612, 690, -21, -18, 42, 47);
+    ctx.restore();
+  }
+  for (const zone of level.spec.zones ?? NO_ZONES) {
+    const pool = zone.kind === "sugarPool";
+    const r = zone.radius * (pool ? 1 : 0.65);
+    ctx.drawImage(terrain, pool ? 0 : 728, 0, 720, 720, zone.x - r, zone.y - r, 2 * r, 2 * r);
+  }
+  ctx.restore();
 }
 
 const NO_ZONES: never[] = [];
@@ -218,7 +240,7 @@ function drawPaths(
   ctx.lineJoin = "round";
 
   for (const compiled of level.paths) {
-    tracePolyline(ctx, compiled.points);
+    traceRoad(ctx, compiled.points);
 
     const biscuit = (level.spec.chapter || level.spec.id === "shop-path") && getSprite(BISCUIT);
     const paving = biscuit && ctx.createPattern(biscuit, "repeat");
@@ -256,6 +278,19 @@ function drawPaths(
     ctx.stroke();
     ctx.setLineDash(NO_DASH);
   }
+}
+
+// 圓角只修飾路面，半徑限制在道路半寬內，仍涵蓋折線上的怪物。
+function traceRoad(ctx: CanvasRenderingContext2D, points: Vec2[]) {
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1], b = points[i], c = points[i + 1];
+    const radius = Math.min(28, Math.hypot(b.x - a.x, b.y - a.y) / 3, Math.hypot(c.x - b.x, c.y - b.y) / 3);
+    ctx.arcTo(b.x, b.y, c.x, c.y, radius);
+  }
+  const last = points[points.length - 1];
+  ctx.lineTo(last.x, last.y);
 }
 
 function tracePolyline(ctx: CanvasRenderingContext2D, points: Vec2[]): void {
@@ -315,6 +350,13 @@ function drawCounter(
 
   ctx.save();
   ctx.translate(end.x, end.y);
+  const regalia = getSprite(REGALIA);
+  if (regalia) {
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(regalia, 416, 788, 406, 454, -51, Math.max(-87, -end.y), 102, 113);
+    ctx.restore();
+    return;
+  }
 
   ctx.fillStyle = "#f6e3cf";
   ctx.strokeStyle = "#cba985";
@@ -367,31 +409,32 @@ function drawSlots(
     ctx.save();
     ctx.translate(slot.x, slot.y);
 
-    if (shop) {
+    const icons = shop && getSprite(REGALIA);
+    if (isSelected || isHovered) {
+      ctx.fillStyle = isSelected ? "#43edba" : "#ffed87";
       ctx.beginPath();
-      ctx.arc(0, 3, SLOT_RADIUS + 2, 0, Math.PI * 2);
-      ctx.fillStyle = "#ad6b3f";
+      ctx.arc(0, 0, SLOT_RADIUS + 10, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = shop
-      ? isSelected ? "#ffd4df" : isHovered ? "#fffdf3" : "#fff0c9"
-      : isSelected
-      ? "rgba(255,158,196,0.35)"
-      : isHovered
-        ? "rgba(255,255,255,0.75)"
-        : "rgba(255,255,255,0.5)";
-    ctx.beginPath();
-    ctx.arc(0, 0, SLOT_RADIUS, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = isSelected ? "#ff6f9f" : shop ? "#d99a53" : "#c9b7a6";
-    ctx.lineWidth = 2;
-    ctx.setLineDash(SLOT_DASH);
-    ctx.stroke();
-    ctx.setLineDash(NO_DASH);
+    if (icons) {
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(icons, 6, 895, 401, 310, -37, -26, 74, 57);
+      ctx.translate(0, -6);
+    } else {
+      ctx.fillStyle = "#fff0c9";
+      ctx.beginPath();
+      ctx.arc(0, 0, SLOT_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#d99a53";
+      ctx.lineWidth = 2;
+      ctx.setLineDash(SLOT_DASH);
+      ctx.stroke();
+      ctx.setLineDash(NO_DASH);
+    }
 
     // 空塔位的加號
-    ctx.strokeStyle = isSelected ? "#ff6f9f" : shop ? "#99613b" : "#bda993";
+    ctx.strokeStyle = isSelected ? "#186855" : "#8e491f";
+    ctx.lineCap = "round";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-7, 0);
@@ -511,6 +554,15 @@ function drawEnemies(
     const spec = getEnemy(enemy.kind);
     // 圖片尚未載入或載入失敗時，沿用程式造型。
     const sprite = spec.sprite ? getSprite(spec.sprite) : null;
+    if (nearCounter(enemy)) {
+      ctx.save();
+      ctx.strokeStyle = "#c41632";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(enemy.x, enemy.y + spec.radius * 0.6, spec.radius + 6, spec.radius * 0.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (enemy.boosted) {
       ctx.save();
       ctx.translate(enemy.x, enemy.y);
@@ -849,12 +901,24 @@ function drawRangePreview(
     tower?.mastery,
   );
 
-  ctx.fillStyle = "rgba(255,158,196,0.14)";
+  ctx.fillStyle = "rgba(22,167,139,0.16)";
   ctx.beginPath();
   ctx.arc(slot.x, slot.y, stats.range, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = "rgba(255,111,159,0.75)";
+  if (typeof ctx.clip === "function") {
+    ctx.save();
+    ctx.clip();
+    ctx.lineWidth = PATH_WIDTH - 8;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(51,245,182,0.38)";
+    for (const path of level.paths) {
+      traceRoad(ctx, path.points);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.strokeStyle = "#086a5c";
   ctx.lineWidth = 2;
   ctx.setLineDash(RANGE_DASH);
   ctx.beginPath();

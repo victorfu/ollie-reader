@@ -2,9 +2,9 @@ import { useState } from "react";
 import { BookOpen, CakeSlice, Candy } from "lucide-react";
 import { useLanguage } from "../../../../hooks/useLanguage";
 import { T } from "../../../common/T";
-import { ARCHETYPE_BY_ELEMENT, getEffectiveness } from "../data/elements";
+import { getEffectiveness } from "../data/elements";
 import { ENEMIES } from "../data/enemies";
-import { canHitFlying } from "../engine/targeting";
+import { counters as canCounter } from "./matchup";
 import { ELEMENTS, type EnemyKind, type TowerCharacter } from "../types";
 import { characterName, enemyNameKey } from "./names";
 import { Popup } from "./Popup";
@@ -23,14 +23,7 @@ export function BattleGuide({ initial, squad, onClose }: Props) {
   const [page, setPage] = useState(initial);
   const { t, language } = useLanguage();
   const enemy = page === "basics" ? null : ENEMIES[page];
-  const counters = enemy
-    ? squad.filter(({ elements: [element] }) => {
-        const archetype = ARCHETYPE_BY_ELEMENT[element];
-        if (archetype === "cheer" || (enemy.flying && !canHitFlying(archetype)))
-          return false;
-        return getEffectiveness(element, enemy.element) === 2;
-      })
-    : [];
+  const counters = enemy ? squad.filter((pet) => canCounter(pet, enemy)) : [];
 
   return (
     <Popup
@@ -116,6 +109,10 @@ export function BattleGuide({ initial, squad, onClose }: Props) {
               <T k={`defenders.guide.${lesson}`} />
             </li>
           ))}
+          <li className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 sm:col-span-2">
+            <h3 className="mb-1 font-bold"><T k="defenders.field.shortcuts" /></h3>
+            <T k="defenders.field.keys" />
+          </li>
         </ol>
       )}
     </Popup>

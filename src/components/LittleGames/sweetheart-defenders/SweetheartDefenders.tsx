@@ -237,6 +237,7 @@ function SweetheartSession({
   if (screen.kind === "squad") {
     return (
       <SquadSelect
+        level={level}
         levelName={<T k={levelNameKey(level.id)} />}
         availableCharacters={roster.available}
         // 上次的隊伍過一遍 sanitize：換帳號或收藏變動後，沒擁有的角色要拿掉。

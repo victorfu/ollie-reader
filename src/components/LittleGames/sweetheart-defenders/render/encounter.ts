@@ -1,24 +1,46 @@
+import type { CompiledPath } from "../engine/path";
+import { PATH_WIDTH } from "../constants";
 import { CHAPTERS } from "../data/chapters";
 import { WINDUP_MS, type Encounter } from "../engine/encounter";
 import type { LiveEnemy } from "../types";
 
 export function drawEncounter(
-  ctx: CanvasRenderingContext2D, event: Encounter, enemies: LiveEnemy[], reduced: boolean,
+  ctx: CanvasRenderingContext2D,
+  event: Encounter,
+  enemies: LiveEnemy[],
+  reduced: boolean,
+  paths: CompiledPath[],
 ) {
   const { color, radius } = CHAPTERS[event.chapter];
   ctx.save();
   if (!event.used) {
-    ctx.fillStyle = color + "18";
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
-    ctx.setLineDash([11, 7]);
+    // 只標出能作用的路段。多個機關交疊也只著色一次。
+    ctx.save();
+    ctx.beginPath();
     for (const point of event.centers) {
-      ctx.beginPath();
+      ctx.moveTo(point.x + radius, point.y);
       ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
-      ctx.fill();
+    }
+    ctx.fillStyle = color + "12";
+    ctx.fill();
+    ctx.strokeStyle = color + "a0";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 7]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (typeof ctx.clip === "function") {
+      ctx.clip();
+      ctx.strokeStyle = color + "66";
+      ctx.lineWidth = PATH_WIDTH - 12;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      for (const { points } of paths) {
+        ctx.moveTo(points[0].x, points[0].y);
+        for (const point of points) ctx.lineTo(point.x, point.y);
+      }
       ctx.stroke();
     }
-    ctx.setLineDash([]);
+    ctx.restore();
   }
   if (event.remaining > 0) {
     const boss = enemies.find((e) => e.uid === event.caster);

@@ -361,6 +361,20 @@ describe("BattleScreen main loop", () => {
     const sent = (kind: Command["kind"]) =>
       (script.commands as Command[]).filter((command) => command.kind === kind);
 
+    it("keeps super moves available during construction and closes the panel with Escape", () => {
+      readyBattle();
+      const key = (target: EventTarget, key: string) => act(() => {
+        target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+      key(container.querySelector("canvas")!, "ArrowRight");
+      expect(container.querySelector(".td-panel")).not.toBeNull();
+      key(window, "1");
+      frame();
+      expect(sent("castUltimate")).toHaveLength(1);
+      key(window, "Escape");
+      expect(container.querySelector(".td-panel")).toBeNull();
+    });
+
     it("plays the ultimate sound when a character's ultimate goes off", () => {
       readyBattle();
 
