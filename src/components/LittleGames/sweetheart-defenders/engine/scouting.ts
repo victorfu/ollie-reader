@@ -21,7 +21,8 @@ export function coveredLength(path: CompiledPath, origin: Vec2, range: number) {
     const halfSquared = range * range - across * across;
     if (halfSquared <= 0) continue;
     const half = Math.sqrt(halfSquared);
-    total += Math.max(0, Math.min(length, along + half) - Math.max(0, along - half));
+    const start = Math.max(0, (path.startDistance ?? 0) - path.cumulative[i - 1]);
+    total += Math.max(0, Math.min(length, along + half) - Math.max(start, along - half));
   }
   return total;
 }

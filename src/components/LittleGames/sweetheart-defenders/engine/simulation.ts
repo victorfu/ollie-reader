@@ -36,6 +36,7 @@ import {
   getUpgradeCost,
 } from "./economy";
 import {
+  compileDenPath,
   compileFlightPath,
   compilePath,
   distanceSquared,
@@ -128,12 +129,15 @@ export type CompiledLevel = {
 
 export function compileLevel(spec: LevelSpec): CompiledLevel {
   const slots = planSlots(spec.paths, spec.slotPlan);
+  const paths = spec.paths.map(spec.chapter || spec.id === "shop-path" ? compileDenPath : compilePath);
   const pools = (spec.zones ?? []).filter((zone) => zone.kind === "sugarPool");
 
   return {
     spec,
-    paths: spec.paths.map(compilePath),
-    flightPaths: spec.paths.map(compileFlightPath),
+    paths,
+    flightPaths: paths.map(path => compileFlightPath([
+      pointAtDistance(path, path.startDistance ?? 0), path.points[path.points.length - 1],
+    ])),
     slots,
     slotById: new Map(slots.map((slot) => [slot.id, slot])),
     // 「哪些塔位站在糖霜池裡」是固定的，開場算一次就好，不必每幀重算。
@@ -502,6 +506,7 @@ function createEnemy(
 }
 
 function syncEnemyPosition(enemy: LiveEnemy, path: CompiledPath): void {
+  enemy.distance = Math.max(path.startDistance ?? 0, enemy.distance);
   const point = pointAtDistance(path, enemy.distance);
   enemy.x = point.x;
   enemy.y = point.y;
@@ -556,7 +561,7 @@ function updateEnemies(
   if (escort || slipstream) {
     // 先讀取整隊移動前的位置，避免陣列順序改變協同判定。
     for (const enemy of state.enemies) {
-      const ally = escort && escortTarget(enemy, state.enemies);
+      const ally = escort && escortTarget(enemy, state.enemies, level.paths[enemy.pathIndex]?.startDistance);
       if (ally) {
         enemy.escortSpent = true;
         ally.escortShield = Math.ceil(ally.maxHp * 0.4);

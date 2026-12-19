@@ -55,6 +55,11 @@ function entryRatio(from: Vec2, to: Vec2): number | null {
 /** 路線進入畫布的那一點（往內縮一點），以及當下的行進方向。 */
 export function findPathEntry(path: CompiledPath): PathEntry {
   const { points, cumulative } = path;
+  if (path.startDistance !== undefined) {
+    const mouth = { x: 0, y: 0, angle: 0, distance: path.startDistance };
+    sampleInto(mouth, path, mouth.distance);
+    return mouth;
+  }
   let distance = 0;
 
   if (!inside(points[0])) {

@@ -1,3 +1,4 @@
+import { DEN_MOUTH } from "../engine/path";
 import { canHitFlying } from "../engine/targeting";
 import { nearCounter } from "../engine/waveStatus";
 import { drawEncounter } from "./encounter";
@@ -182,8 +183,8 @@ export function paintStaticLayer(
   ctx.imageSmoothingQuality = "high";
   for (const entry of entries) {
     if (den) {
-      const left = Math.max(0, entry.x - 44);
-      const top = Math.max(0, entry.y - 61);
+      const left = Math.max(0, entry.x - DEN_MOUTH.x);
+      const top = Math.max(0, entry.y - DEN_MOUTH.y);
       ctx.save();
       ctx.shadowColor = "#321c0f55";
       ctx.shadowBlur = 4;
@@ -574,7 +575,9 @@ function drawEnemies(
       ctx.stroke();
       ctx.restore();
     }
-    if (enemy.boosted) {
+    const start = level.paths[enemy.pathIndex]?.startDistance;
+    const fromMouth = start === undefined ? Infinity : enemy.distance - (spec.flying ? 0 : start);
+    if (enemy.boosted && fromMouth > spec.radius + 20) {
       ctx.save();
       ctx.translate(enemy.x, enemy.y);
       const route = level.paths[enemy.pathIndex];
@@ -606,6 +609,7 @@ function drawEnemies(
       sprite,
       sprite?.width ?? 0,
       sprite?.height ?? 0,
+      fromMouth,
     );
   }
 }

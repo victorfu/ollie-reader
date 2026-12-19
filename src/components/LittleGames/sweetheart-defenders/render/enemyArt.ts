@@ -696,6 +696,7 @@ export function drawEnemy(
   sprite: CanvasImageSource | null = null,
   spriteWidth = 0,
   spriteHeight = 0,
+  fromMouth = Infinity,
 ): void {
   const r = spec.radius;
   const stunned = enemy.stunMs > 0;
@@ -710,9 +711,12 @@ export function drawEnemy(
 
   ctx.save();
   ctx.translate(enemy.x, enemy.y);
-  // The logical canvas edge can be in the middle of the meadow. Keep the
-  // sprite and its bars inside the opening as it emerges from the left/top.
-  if (sprite && (enemy.x < r * 1.4 || enemy.y < r * 1.5 + 21)) {
+  // Fit the whole unit (including shadows and bars) through the opening.
+  // Reach full size as it clears the stone lip, even for the large bosses.
+  if (fromMouth < r) {
+    const scale = Math.min(1, (9 + Math.max(0, fromMouth) * 0.85) / r);
+    ctx.scale(scale, scale);
+  } else if (sprite && (enemy.x < r * 1.4 || enemy.y < r * 1.5 + 21)) {
     const emergence = Math.min(enemy.x / (r * 1.4), enemy.y / (r * 1.5 + 21));
     if (emergence <= 0) {
       ctx.restore();

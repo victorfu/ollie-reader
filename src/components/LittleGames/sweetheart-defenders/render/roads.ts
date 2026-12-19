@@ -138,9 +138,7 @@ export function drawPaths(ctx: CanvasRenderingContext2D, level: CompiledLevel, h
   const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const entries = getPathEntries(level);
   const roads = level.paths.map(({ points }, i) => {
-    const { x, y, angle } = entries[i];
-    const start = hasDen ? { x: x + 10 * Math.cos(angle), y: y + 10 * Math.sin(angle) } : { x, y };
-    return profile([start, ...points.slice(1)], hasDen, random);
+    return profile([entries[i], ...points.slice(1)], hasDen, random);
   });
   ctx.save();
   for (const [layer, color] of colors.entries()) {

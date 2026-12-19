@@ -6,6 +6,8 @@ import type { Vec2 } from "../types";
  */
 export type CompiledPath = {
   points: Vec2[];
+  /** 編圖時保留畫面外的引線，怪物和擊退效果以洞口為最小里程。 */
+  startDistance?: number;
   /** cumulative[i] = 從起點走到 points[i] 的距離 */
   cumulative: number[];
   totalLength: number;
@@ -94,4 +96,16 @@ export function distanceSquared(a: Vec2, b: Vec2): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   return dx * dx + dy * dy;
+}
+
+// The open part of the 91px cave sprite is centred 50px right and 60px
+// down from its top left. The authored lanes enter horizontally or vertically.
+export const DEN_MOUTH = { x: 50, y: 60 };
+
+export function compileDenPath(points: Vec2[]): CompiledPath {
+  const path = compilePath(points);
+  const start = points[0];
+  const inset = start.x < 0 ? DEN_MOUTH.x - start.x : start.y < 0 ? DEN_MOUTH.y - start.y : 0;
+  if (inset > 0 && inset < path.cumulative[1]) path.startDistance = inset;
+  return path;
 }

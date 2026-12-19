@@ -9,13 +9,13 @@ export type Slam = { center: Vec2; remaining: number };
 
 // 每位壯漢只能護送一名同伴，同一名小怪也只能領盾一次。
 // 以進度最前的為優先，已經走遠的同伴不回頭，故意拉開隊形可拆散護送。
-export function escortTarget(guard: LiveEnemy, enemies: LiveEnemy[]) {
+export function escortTarget(guard: LiveEnemy, enemies: LiveEnemy[], startDistance = 0) {
   if (guard.kind !== "chocolate" || guard.escortSpent || guard.stunMs > 0) return;
   let first: LiveEnemy | undefined;
   for (const other of enemies) {
     const spec = getEnemy(other.kind);
     if (other.pathIndex !== guard.pathIndex || spec.flying || spec.boss || other.kind === "chocolate" || other.escortShield) continue;
-    if (other.distance < 90 || Math.abs(guard.distance - other.distance) > 115) continue;
+    if (other.distance < startDistance + 90 || Math.abs(guard.distance - other.distance) > 115) continue;
     if (!first || other.distance > first.distance) first = other;
   }
   return first;
