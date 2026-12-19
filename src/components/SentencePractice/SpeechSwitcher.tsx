@@ -8,6 +8,8 @@ import { useLanguage } from "../../hooks/useLanguage";
 interface SpeechSwitcherProps {
   speeches: Speech[];
   currentSpeechId: string | null;
+  defaultSpeechId: string | null;
+  onChangeDefault: (id: string | null) => Promise<void>;
   onSelect: (speechId: string) => void;
   onCreate: (name: string) => Promise<void>;
   onDuplicate: (sourceId: string, name: string) => Promise<void>;
@@ -18,6 +20,8 @@ interface SpeechSwitcherProps {
 export const SpeechSwitcher = ({
   speeches,
   currentSpeechId,
+  defaultSpeechId,
+  onChangeDefault,
   onSelect,
   onCreate,
   onDuplicate,
@@ -26,6 +30,8 @@ export const SpeechSwitcher = ({
 }: SpeechSwitcherProps) => {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [defaultFailed, setDefaultFailed] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -35,6 +41,18 @@ export const SpeechSwitcher = ({
   const close = () => {
     setOpen(false);
     setEditingId(null);
+  };
+
+  const changeDefault = async (id: string | null) => {
+    setDefaultFailed(false);
+    setSavingDefault(true);
+    try {
+      await onChangeDefault(id);
+    } catch {
+      setDefaultFailed(true);
+    } finally {
+      setSavingDefault(false);
+    }
   };
 
   const handleCreate = async () => {
@@ -81,6 +99,7 @@ export const SpeechSwitcher = ({
       <button
         type="button"
         aria-expanded={open}
+        title={current?.name}
         onClick={() => setOpen((v) => !v)}
         className="btn btn-sm btn-ghost max-w-full gap-1 normal-case active:scale-[0.98]"
       >
@@ -98,11 +117,18 @@ export const SpeechSwitcher = ({
             className="fixed inset-0 z-40"
             onClick={close}
           />
-          <div className="absolute top-full left-0 z-50 mt-1 w-72 max-w-full rounded-xl border border-border-hairline bg-base-100 shadow-floating sm:max-w-none">
+          <div className="absolute top-full left-0 z-50 mt-1 w-96 max-w-full rounded-xl border border-border-hairline bg-base-100 shadow-floating sm:max-w-none">
             <div className="p-1">
-              <div className="px-3 py-2 text-xs font-semibold text-muted-foreground">
+              <div className="flex items-center gap-2 px-1 py-2 text-xs font-semibold text-muted-foreground">
+                <span className="w-12 text-center"><T k="practice.speech.default" /></span>
                 <T k="practice.speech.versions" />
+                {savingDefault && <span className="loading loading-spinner loading-xs" />}
               </div>
+              {defaultFailed && (
+                <p role="alert" className="px-3 pb-2 text-sm text-error">
+                  <T k="practice.speech.defaultFailed" />
+                </p>
+              )}
               <ul className="max-h-72 overflow-y-auto">
                 {speeches.map((s) => {
                   const isActive = s.id === currentSpeechId;
@@ -110,7 +136,7 @@ export const SpeechSwitcher = ({
                   return (
                     <li key={s.id}>
                       <div
-                        className={`group flex items-center gap-1 rounded-md px-2 py-1.5 transition-colors ${
+                        className={`group flex items-center gap-1 rounded-md px-1 transition-colors ${
                           isActive
                             ? "bg-accent-tint text-accent"
                             : "hover:bg-accent-tint hover:text-accent"
@@ -127,7 +153,7 @@ export const SpeechSwitcher = ({
                                 if (e.key === "Enter") commitRename();
                                 if (e.key === "Escape") setEditingId(null);
                               }}
-                              className="input input-xs input-bordered flex-1"
+                              className="input input-xs input-bordered min-w-0 flex-1"
                             />
                             <button
                               type="button"
@@ -141,13 +167,26 @@ export const SpeechSwitcher = ({
                           </>
                         ) : (
                           <>
+                            <label className="flex min-h-11 w-12 shrink-0 cursor-pointer items-center justify-center">
+                              <input
+                                type="checkbox"
+                                className="checkbox checkbox-sm checkbox-primary rounded-md"
+                                aria-label={t("practice.speech.defaultFor", { name: s.name })}
+                                checked={s.id === defaultSpeechId}
+                                disabled={savingDefault}
+                                onChange={(event) =>
+                                  void changeDefault(event.target.checked ? s.id : null)
+                                }
+                              />
+                            </label>
                             <button
                               type="button"
+                              aria-current={isActive ? "true" : undefined}
                               onClick={() => {
                                 onSelect(s.id);
                                 close();
                               }}
-                              className="flex-1 text-left text-sm truncate"
+                              className="min-h-11 min-w-0 flex-1 px-1 py-2 text-left text-sm [overflow-wrap:anywhere]"
                             >
                               {s.name}
                             </button>
@@ -166,7 +205,7 @@ export const SpeechSwitcher = ({
                               className="btn btn-xs btn-ghost text-error opacity-0 group-hover:opacity-100"
                               title={t("practice.speech.deleteVersion")}
                               aria-label={t("practice.speech.deleteVersion")}
-                              disabled={speeches.length <= 1}
+                              disabled={savingDefault || speeches.length <= 1}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -177,6 +216,9 @@ export const SpeechSwitcher = ({
                   );
                 })}
               </ul>
+              <p className="px-3 py-2 text-xs text-muted-foreground">
+                <T k="practice.speech.defaultHint" />
+              </p>
               <div className="border-t border-border-hairline my-1" />
               <button
                 type="button"

@@ -1,18 +1,24 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./useAuth";
 import {
   createSpeech,
   deleteSpeech as deleteSpeechService,
   duplicateSpeech as duplicateSpeechService,
   ensureSpeechesAndMigrate,
+  getDefaultSpeechId,
+  saveDefaultSpeechId,
   renameSpeech as renameSpeechService,
 } from "../services/speechService";
 import type { Speech } from "../types/sentencePractice";
+import { logger } from "../utils/logger";
 
 const STORAGE_KEY = "ollie:currentSpeechId";
 
 export const useSpeeches = () => {
   const { user } = useAuth();
+  const userId = user?.uid;
+  const generation = useRef<symbol | null>(null);
+  const [defaultSpeechId, setDefaultSpeechId] = useState<string | null>(null);
   const [speeches, setSpeeches] = useState<Speech[]>([]);
   const [currentSpeechId, setCurrentSpeechIdState] = useState<string | null>(
     null,
@@ -32,36 +38,55 @@ export const useSpeeches = () => {
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!user) return;
+    if (!userId) return;
+    const request = Symbol();
+    generation.current = request;
     setLoading(true);
     setError(null);
     try {
-      const list = await ensureSpeechesAndMigrate(user.uid);
+      const [list, savedId] = await Promise.all([
+        ensureSpeechesAndMigrate(userId),
+        getDefaultSpeechId(userId).catch((err) => {
+          logger.warn("Failed to load the default speech", err);
+          return null;
+        }),
+      ]);
+      if (request !== generation.current) return;
       setSpeeches(list);
+      const defaultId = list.find((s) => s.id === savedId)?.id ?? null;
+      setDefaultSpeechId(defaultId);
 
-      // Pick a current speech: prefer persisted choice, otherwise first.
+      // Only use the last selection if no valid account default exists.
       let preferred: string | null = null;
       try {
         preferred = localStorage.getItem(STORAGE_KEY);
       } catch {
         /* ignore */
       }
-      const next =
-        (preferred && list.find((s) => s.id === preferred)?.id) ||
-        list[0]?.id ||
-        null;
-      setCurrentSpeechId(next);
+      const lastId = list.find((s) => s.id === preferred)?.id;
+      setCurrentSpeechId(defaultId ?? lastId ?? list[0]?.id ?? null);
     } catch (err) {
-      console.error("Failed to load speeches:", err);
+      if (request !== generation.current) return;
+      logger.error("Failed to load speeches:", err);
       setError("載入演講版本失敗");
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
-  }, [user, setCurrentSpeechId]);
+  }, [userId, setCurrentSpeechId]);
 
   useEffect(() => {
-    if (user) refresh();
-  }, [user, refresh]);
+    void refresh();
+    return () => {
+      generation.current = null;
+    };
+  }, [refresh]);
+
+  const changeDefault = useCallback(async (id: string | null) => {
+    if (!userId) return;
+    const request = generation.current;
+    await saveDefaultSpeechId(userId, id);
+    if (request === generation.current) setDefaultSpeechId(id);
+  }, [userId]);
 
   const create = useCallback(
     async (name: string): Promise<Speech | null> => {
@@ -102,19 +127,21 @@ export const useSpeeches = () => {
     async (speechId: string) => {
       if (!user) return;
       await deleteSpeechService(user.uid, speechId);
-      setSpeeches((prev) => {
-        const next = prev.filter((s) => s.id !== speechId);
-        if (currentSpeechId === speechId) {
-          setCurrentSpeechId(next[0]?.id || null);
-        }
-        return next;
-      });
+      setSpeeches((prev) => prev.filter((s) => s.id !== speechId));
+      setDefaultSpeechId((id) => (id === speechId ? null : id));
+      if (currentSpeechId === speechId) {
+        const remaining = speeches.filter((s) => s.id !== speechId);
+        const fallback = remaining.find((s) => s.id === defaultSpeechId) ?? remaining[0];
+        setCurrentSpeechId(fallback?.id ?? null);
+      }
     },
-    [user, currentSpeechId, setCurrentSpeechId],
+    [user, speeches, currentSpeechId, defaultSpeechId, setCurrentSpeechId],
   );
 
   return {
     speeches,
+    defaultSpeechId,
+    changeDefault,
     currentSpeechId,
     setCurrentSpeechId,
     loading,

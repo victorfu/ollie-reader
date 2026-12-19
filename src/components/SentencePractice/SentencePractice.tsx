@@ -93,6 +93,8 @@ const ReorderableSentenceCard = forwardRef<
 export const SentencePractice = () => {
   const {
     speeches,
+    defaultSpeechId,
+    changeDefault,
     currentSpeechId,
     setCurrentSpeechId,
     create: createSpeech,
@@ -353,6 +355,8 @@ export const SentencePractice = () => {
                 </span>
                 <SpeechSwitcher
                   speeches={speeches}
+                  defaultSpeechId={defaultSpeechId}
+                  onChangeDefault={changeDefault}
                   currentSpeechId={currentSpeechId}
                   onSelect={setCurrentSpeechId}
                   onCreate={async (name) => {

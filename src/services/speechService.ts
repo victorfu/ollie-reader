@@ -2,7 +2,8 @@ import {
   collection,
   addDoc,
   updateDoc,
-  deleteDoc,
+  getDoc,
+  runTransaction,
   doc,
   query,
   where,
@@ -18,6 +19,28 @@ import { DEFAULT_SPEECH_NAME } from "../types/sentencePractice";
 
 const SPEECH_COLLECTION = "speeches";
 const SENTENCE_COLLECTION = "sentencePractice";
+
+// One pointer per account keeps the default independent of speech names and order.
+const preferencesRef = (userId: string) =>
+  doc(db, "users", userId, "sentencePractice", "preferences");
+
+export async function getDefaultSpeechId(userId: string): Promise<string | null> {
+  const snapshot = await getDoc(preferencesRef(userId));
+  const id = snapshot.data()?.defaultSpeechId;
+  return typeof id === "string" ? id : null;
+}
+
+export async function saveDefaultSpeechId(userId: string, speechId: string | null) {
+  await runTransaction(db, async (transaction) => {
+    if (speechId !== null) {
+      const speech = await transaction.get(doc(db, SPEECH_COLLECTION, speechId));
+      if (speech.data()?.userId !== userId) {
+        throw new Error("Invalid default speech");
+      }
+    }
+    transaction.set(preferencesRef(userId), { defaultSpeechId: speechId }, { merge: true });
+  });
+}
 
 const toSpeech = (id: string, data: DocumentData): Speech => ({
   id,
@@ -83,14 +106,23 @@ export const deleteSpeech = async (
   );
   const sentenceSnap = await getDocs(sentenceQ);
 
-  const BATCH_SIZE = 500;
-  for (let i = 0; i < sentenceSnap.docs.length; i += BATCH_SIZE) {
+  // Keep the last set of sentences, the speech, and its default setting atomic.
+  const remaining = [...sentenceSnap.docs];
+  while (remaining.length > 498) {
     const batch = writeBatch(db);
-    sentenceSnap.docs.slice(i, i + BATCH_SIZE).forEach((d) => batch.delete(d.ref));
+    remaining.splice(0, 500).forEach((d) => batch.delete(d.ref));
     await batch.commit();
   }
 
-  await deleteDoc(doc(db, SPEECH_COLLECTION, speechId));
+  await runTransaction(db, async (transaction) => {
+    const ref = preferencesRef(userId);
+    const preferences = await transaction.get(ref);
+    remaining.forEach((d) => transaction.delete(d.ref));
+    if (preferences.data()?.defaultSpeechId === speechId) {
+      transaction.update(ref, { defaultSpeechId: null });
+    }
+    transaction.delete(doc(db, SPEECH_COLLECTION, speechId));
+  });
 };
 
 // Duplicate a speech: create a new speech and copy all sentences (preserving order)
