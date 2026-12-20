@@ -1,6 +1,7 @@
 interface TooltipProps {
   content: string;
   position?: "top" | "bottom" | "left" | "right";
+  alignEnd?: boolean;
   children: React.ReactNode;
 }
 
@@ -20,10 +21,15 @@ const POSITION_CLASS = {
 export function Tooltip({
   content,
   position = "top",
+  alignEnd = false,
   children,
 }: TooltipProps) {
+  // Offset only the bubble, leaving the arrow centered on the trigger.
+  const end = alignEnd && (position === "top" || position === "bottom")
+    ? "before:left-auto before:right-0 before:translate-x-1/2"
+    : "";
   return (
-    <div className={`tooltip ${POSITION_CLASS[position]}`} data-tip={content}>
+    <div className={`tooltip ${POSITION_CLASS[position]} ${end}`} data-tip={content}>
       {children}
     </div>
   );

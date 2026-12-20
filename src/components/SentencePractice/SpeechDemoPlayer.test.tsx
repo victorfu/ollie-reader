@@ -84,7 +84,9 @@ it("shares playback, speed and synchronized captions across the car dialog", asy
   audio.currentTime = 7;
   act(() => audio.dispatchEvent(new Event("timeupdate")));
   expect(current()).toBe("Good");
-  const car = [...host.querySelectorAll("button")].find(node => node.textContent === "車用模式")!;
+  const car = button("車用模式");
+  expect(car.textContent).toBe("");
+  expect(car.parentElement?.dataset.tip).toBe("車用模式");
   act(() => car.click());
   expect(dialog.open).toBe(true);
   expect(dialog.querySelector('[aria-current="true"]')?.textContent).toBe("Good");

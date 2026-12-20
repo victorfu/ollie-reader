@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
+import { SpeechActionButton } from "./SpeechActionButton";
 import { useLanguage } from "../../hooks/useLanguage";
 import { getFullSpeechText } from "../../services/sentencePracticeService";
 import { generateTranslationText } from "../../services/translationClient";
@@ -85,15 +86,13 @@ export function SpeechDownload({ speech, disabled, onError }: SpeechDownloadProp
   };
 
   return (
-    <button
-      type="button"
-      className="btn btn-sm btn-outline btn-secondary min-h-11 sm:min-h-8"
-      disabled={disabled || busy}
-      aria-busy={busy}
+    <SpeechActionButton
+      icon={Download}
+      label={t("practice.sentence.download")}
+      className="btn-outline btn-secondary"
+      disabled={disabled}
+      busy={busy}
       onClick={handleDownload}
-    >
-      {busy ? <span className="loading loading-spinner loading-xs" /> : <Download size={16} />}
-      {t("practice.sentence.download")}
-    </button>
+    />
   );
 }

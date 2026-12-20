@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { CarFront, Captions, X, Minus, Pause, Play, Plus, Repeat1, RotateCcw, RotateCw, SkipBack, Volume2, VolumeX } from "lucide-react";
+import { CarFront, Captions, ChevronDown, X, Minus, Pause, Play, Plus, Repeat1, RotateCcw, RotateCw, SkipBack, Volume2, VolumeX } from "lucide-react";
 import { useSpeechDemoCaptions } from "../../hooks/useSpeechDemoCaptions";
+import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
 import { formatPodcastTime as formatTime } from "../../utils/podcastTime";
 
@@ -129,9 +130,12 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script }: Spee
             checked={showCaptions} onChange={event => setShowCaptions(event.target.checked)} />
           {t("listening.captions.title")}
         </label>
-        <button type="button" className="btn btn-ghost min-h-11 px-2 text-primary" onClick={openCarMode}>
-          <CarFront size={18} />{t("practice.demo.car")}
-        </button>
+        <Tooltip content={t("practice.demo.car")} position="left">
+          <button type="button" className="btn btn-square btn-ghost size-11 text-primary"
+            aria-label={t("practice.demo.car")} onClick={openCarMode}>
+            <CarFront size={20} aria-hidden />
+          </button>
+        </Tooltip>
       </div>
       {showCaptions && (
         <div className="rounded-lg bg-base-100 p-3">
@@ -164,7 +168,6 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script }: Spee
             </div>
             <footer className="shrink-0">
               <div className="flex flex-wrap justify-center gap-x-3 text-center text-xs text-slate-300">
-                {showCaptions && <span>{t("practice.demo.passenger")}</span>}
                 {showCaptions && captionStatus && <span>{captionStatus}</span>}
                 {failed && <span role="alert">{t("practice.demo.playFailed")}</span>}
               </div>
@@ -188,12 +191,22 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script }: Spee
                   aria-label={t("practice.demo.forward")} disabled={!duration} onClick={() => seek(audio.current!.currentTime + 5)}>
                   5<RotateCw size={22} />
                 </button>
-                <select aria-label={t("listening.player.speed")} value={speed}
-                  onChange={event => changeSpeed(Number(event.target.value))}
-                  className="min-h-14 rounded-xl bg-slate-800 px-2 text-lg font-semibold sm:px-4">
-                  {Array.from({ length: (MAX - MIN) / STEP + 1 }, (_, i) => MIN + i * STEP)
-                    .map(value => <option key={value} value={value}>{rateLabel(value)}</option>)}
-                </select>
+                <div className="relative shrink-0">
+                  <select
+                    aria-label={t("listening.player.speed")}
+                    value={speed}
+                    onChange={event => changeSpeed(Number(event.target.value))}
+                    className="min-h-14 w-24 cursor-pointer appearance-none rounded-xl bg-slate-800 pl-3 pr-8 text-lg font-semibold tabular-nums sm:w-28 sm:pl-4 sm:pr-10"
+                  >
+                    {Array.from({ length: (MAX - MIN) / STEP + 1 }, (_, i) => MIN + i * STEP)
+                      .map(value => <option key={value} value={value}>{rateLabel(value)}</option>)}
+                  </select>
+                  <ChevronDown
+                    aria-hidden
+                    size={18}
+                    className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 sm:right-3"
+                  />
+                </div>
               </div>
             </footer>
           </div>

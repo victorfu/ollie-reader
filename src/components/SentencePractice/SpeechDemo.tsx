@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, MicVocal, Play, RefreshCw, X } from "lucide-react";
+import { SpeechActionButton } from "./SpeechActionButton";
+import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, type DemoResult } from "../../services/speechDemo";
@@ -80,23 +82,24 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
         <p className="mt-1 text-sm text-muted-foreground">{t("practice.demo.style")}</p>
         <p className="mt-1 text-xs text-muted-foreground">{t("practice.demo.notice")}</p>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2">
-        <button
-          type="button"
-          className="btn btn-primary min-h-11 flex-auto"
+      <div className="flex shrink-0 justify-end gap-2">
+        <SpeechActionButton
+          icon={Play}
+          label={t("practice.demo.start")}
+          position="top"
+          className="btn-primary"
           disabled={disabled || !!state}
           onClick={() => start()}
-        >
-          <Play size={16} /> {t("practice.demo.start")}
-        </button>
-        <button
-          type="button"
-          className="btn btn-outline min-h-11 flex-auto"
+        />
+        <SpeechActionButton
+          icon={RefreshCw}
+          label={t("practice.demo.force")}
+          position="top"
+          alignEnd
+          className="btn-outline"
           disabled={disabled || !!state}
           onClick={() => start(true)}
-        >
-          <RefreshCw size={16} /> {t("practice.demo.force")}
-        </button>
+        />
       </div>
       <dialog
         ref={dialog}
@@ -167,9 +170,12 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
                     {state.retrying ? t("practice.demo.uploading") : t("practice.demo.retryUpload")}
                   </button>
                 )}
-                <a className="btn btn-primary min-h-11" href={state.url} download={`${filename}.mp3`}>
-                  <Download size={16} /> {t("practice.demo.download")}
-                </a>
+                <Tooltip content={t("practice.demo.download")} position="left">
+                  <a className="btn btn-primary btn-square size-11" href={state.url}
+                    download={`${filename}.mp3`} aria-label={t("practice.demo.download")}>
+                    <Download size={20} aria-hidden />
+                  </a>
+                </Tooltip>
               </div>
             </>
           )}

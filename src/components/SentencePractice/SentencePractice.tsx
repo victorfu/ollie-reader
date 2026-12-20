@@ -1,3 +1,4 @@
+import { CirclePlay, CircleStop, Copy, Trash2 } from "lucide-react";
 import {
   useState,
   useEffect,
@@ -15,6 +16,7 @@ import {
 import { useSentencePractice } from "../../hooks/useSentencePractice";
 import { useSpeeches } from "../../hooks/useSpeeches";
 import { useSpeechState } from "../../hooks/useSpeechState";
+import { SpeechActionButton } from "./SpeechActionButton";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
 import { SentenceInput } from "./SentenceInput";
@@ -348,7 +350,7 @@ export const SentencePractice = () => {
 
       {/* A backdrop filter would trap the version menu and its fixed dismiss layer inside this card. */}
       <div className="surface-card rounded-2xl p-4 sm:p-5 md:p-6 mb-6 backdrop-filter-none">
-        <div className="flex flex-col xl:flex-row xl:justify-between xl:items-start gap-4">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
             <div className="flex-1 min-w-0">
               <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight flex items-center gap-2">
                 ✍️ <T k="practice.sentence.title" />
@@ -384,8 +386,10 @@ export const SentencePractice = () => {
             </div>
             {sentences.length > 0 && (
               <div className="flex flex-wrap gap-2 shrink-0">
-                <button
-                  type="button"
+                <SpeechActionButton
+                  icon={Copy}
+                  label={t("practice.sentence.copyAll")}
+                  className="btn-outline btn-secondary"
                   onClick={() => {
                     const allSentences = sentences
                       .map((s) => s.english)
@@ -399,28 +403,7 @@ export const SentencePractice = () => {
                       });
                     });
                   }}
-                  className="btn btn-sm btn-outline btn-secondary active:scale-[0.98]"
-                  title={t("practice.sentence.copyAll")}
-                  aria-label={t("practice.sentence.copyAll")}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
-                    />
-                  </svg>
-                  <span className="hidden sm:inline">
-                    <T k="practice.sentence.copyAll" />
-                  </span>
-                </button>
+                />
                 {currentSpeech && (
                   <SpeechDownload
                     key={currentSpeech.id}
@@ -432,104 +415,21 @@ export const SentencePractice = () => {
                     })}
                   />
                 )}
-                <button
-                  type="button"
+                <SpeechActionButton
+                  icon={isPlayingAll ? CircleStop : CirclePlay}
+                  label={t(isPlayingAll ? "practice.sentence.stopPlaying" : "practice.sentence.playAll")}
+                  className={isPlayingAll ? "btn-warning" : "btn-primary"}
                   onClick={handlePlayAll}
                   disabled={isLoadingAudio}
-                  className={`btn btn-sm active:scale-[0.98] ${
-                    isPlayingAll ? "btn-warning" : "btn-primary"
-                  }`}
-                  title={t(
-                    isPlayingAll
-                      ? "practice.sentence.stopPlaying"
-                      : "practice.sentence.playAll",
-                  )}
-                  aria-label={t(
-                    isPlayingAll
-                      ? "practice.sentence.stopPlaying"
-                      : "practice.sentence.playAll",
-                  )}
-                >
-                  {isPlayingAll ? (
-                    <>
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="h-4 w-4"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                        />
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"
-                        />
-                      </svg>
-                      <span className="hidden sm:inline">
-                        <T k="practice.sentence.stopPlaying" />
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="h-4 w-4"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"
-                        />
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                        />
-                      </svg>
-                      <span className="hidden sm:inline">
-                        <T k="practice.sentence.playAll" />
-                      </span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
+                />
+                <SpeechActionButton
+                  icon={Trash2}
+                  label={t("practice.sentence.clearAll")}
+                  alignEnd
+                  className="btn-outline btn-error"
                   onClick={() => setClearTargetSpeechId(currentSpeechId)}
                   disabled={isProcessing || !currentSpeechId}
-                  className="btn btn-outline btn-error btn-sm active:scale-[0.98]"
-                  title={t("practice.sentence.clearAll")}
-                  aria-label={t("practice.sentence.clearAll")}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                    />
-                  </svg>
-                  <span className="hidden sm:inline">
-                    <T k="practice.sentence.clearAll" />
-                  </span>
-                </button>
+                />
               </div>
             )}
         </div>
