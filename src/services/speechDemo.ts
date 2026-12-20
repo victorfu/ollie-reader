@@ -91,6 +91,7 @@ async function encodeMp3(parts: Blob[], signal: AbortSignal) {
 }
 
 export interface DemoResult {
+  text: string;
   audio: Blob;
   source: "cloud" | "saved" | "unsaved";
   retryUpload?: () => Promise<void>;
@@ -114,7 +115,7 @@ export async function createSpeechDemo(
   if (!force) {
     const audio = await readDemo(path, signal);
     signal.throwIfAborted();
-    if (audio) return { audio, source: "cloud" };
+    if (audio) return { text, audio, source: "cloud" };
   }
   const parts: Blob[] = [];
   progress(0, excerpts.length);
@@ -131,10 +132,10 @@ export async function createSpeechDemo(
   const upload = () => saveDemo(path, audio, force);
   try {
     await upload();
-    return { audio, source: "saved" };
+    return { text, audio, source: "saved" };
   } catch (error) {
     signal.throwIfAborted();
     logger.warn("Could not save speech demo", error);
-    return { audio, source: "unsaved", retryUpload: upload };
+    return { text, audio, source: "unsaved", retryUpload: upload };
   }
 }

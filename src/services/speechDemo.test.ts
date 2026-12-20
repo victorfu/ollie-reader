@@ -89,7 +89,7 @@ it("plays the cloud MP3 before looking up local fragments or paying for synthesi
   const audio = new Blob(["saved"], { type: "audio/mpeg" });
   mocks.readDemo.mockResolvedValue(audio);
   const result = await createSpeechDemo("u", "s", new AbortController().signal, vi.fn());
-  expect(result).toEqual({ audio, source: "cloud" });
+  expect(result).toEqual({ text: first + "\n" + last, audio, source: "cloud" });
   expect(mocks.ttsCache.get).not.toHaveBeenCalled();
   expect(mocks.apiFetch).not.toHaveBeenCalled();
   expect(postMessage).not.toHaveBeenCalled();

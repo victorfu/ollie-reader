@@ -4,6 +4,7 @@ import { useLanguage } from "../../hooks/useLanguage";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, type DemoResult } from "../../services/speechDemo";
 import type { Speech } from "../../types/sentencePractice";
+import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
 import { logger } from "../../utils/logger";
 
 type DemoState =
@@ -16,14 +17,12 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
   const { t } = useLanguage();
   const { stopSpeaking } = useSpeechState();
   const dialog = useRef<HTMLDialogElement>(null);
-  const player = useRef<HTMLAudioElement>(null);
   const request = useRef<AbortController | null>(null);
   const [state, setState] = useState<DemoState | null>(null);
 
   useEffect(() => () => request.current?.abort(), []);
 
   const close = () => {
-    player.current?.pause();
     request.current?.abort();
     dialog.current?.close();
     setState(null);
@@ -31,7 +30,6 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
 
   const start = async (force = false) => {
     if (force && !window.confirm(t("practice.demo.confirm"))) return;
-    player.current?.pause();
     stopSpeaking();
     request.current?.abort();
     const controller = new AbortController();
@@ -61,7 +59,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
     try {
       await state.result.retryUpload();
       if (!signal?.aborted) {
-        setState({ ...state, result: { audio: state.result.audio, source: "saved" } });
+        setState({ ...state, result: { text: state.result.text, audio: state.result.audio, source: "saved" } });
       }
     } catch (error) {
       logger.warn("Speech demo upload failed", error);
@@ -155,7 +153,14 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
                   : state.result.source === "saved" ? t("practice.demo.saved")
                   : t("practice.demo.unsaved")}
               </p>
-              <audio ref={player} controls autoPlay src={state.url} className="w-full" />
+              <SpeechDemoPlayer
+                key={state.url}
+                url={state.url}
+                userId={speech.userId}
+                title={speech.name}
+                script={state.result.text}
+                recording={state.result.audio}
+              />
               <div className="modal-action flex-wrap gap-2">
                 {state.result.retryUpload && (
                   <button type="button" className="btn min-h-11" disabled={state.retrying} onClick={retryUpload}>
