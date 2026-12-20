@@ -7,6 +7,7 @@ import {
   query,
   where,
   getDocs,
+  getDocsFromServer,
   getDoc,
   Timestamp,
   orderBy,
@@ -175,6 +176,20 @@ export const addSentence = async (
   return docRef.id;
 };
 
+const orderedSpeechQuery = (userId: string, speechId: string) =>
+  query(
+    collection(db, COLLECTION_NAME),
+    where("userId", "==", userId),
+    where("speechId", "==", speechId),
+    orderBy("order", "asc"),
+  );
+
+// A cached query may contain only the pages previously viewed.
+export const getFullSpeechText = async (userId: string, speechId: string) => {
+  const snapshot = await getDocsFromServer(orderedSpeechQuery(userId, speechId));
+  return snapshot.docs.map((sentence) => sentence.data().english).join("\n");
+};
+
 // Get all sentences for a speech with pagination
 export const getSpeechSentences = async (
   userId: string,
@@ -290,13 +305,7 @@ export const updateSentenceOrders = async (
   // must retain their relative positions. Reusing the loaded documents'
   // existing order slots avoids colliding with the first unseen page without
   // rewriting that unseen data.
-  const speechQuery = query(
-    collection(db, COLLECTION_NAME),
-    where("userId", "==", userId),
-    where("speechId", "==", speechId),
-    orderBy("order", "asc"),
-  );
-  const snapshot = await getDocs(speechQuery);
+  const snapshot = await getDocs(orderedSpeechQuery(userId, speechId));
   const documentsById = new Map(
     snapshot.docs.map((document) => [document.id, document]),
   );

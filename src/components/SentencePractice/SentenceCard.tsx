@@ -3,6 +3,7 @@ import type { DragControls } from "framer-motion";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
+import { CopySentenceButton } from "./CopySentenceButton";
 import { ClickableWords } from "./ClickableWords";
 import type { PracticeSentence } from "../../types/sentencePractice";
 
@@ -97,7 +98,7 @@ export const SentenceCard = ({
     >
       <div className="p-4">
         {/* English sentence */}
-        <div className="flex items-start gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-start gap-2">
           {/* Drag handle - only this element triggers drag */}
           <div
             className="shrink-0 mt-0.5 cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-foreground touch-none select-none transition-colors"
@@ -202,12 +203,13 @@ export const SentenceCard = ({
 
           {/* Action buttons */}
           {!isEditing && (
-            <div className="flex gap-1 shrink-0">
+            <div className="flex items-center justify-end max-sm:basis-full gap-1 shrink-0">
+              <CopySentenceButton text={sentence.english} />
               <button
                 type="button"
                 onClick={handleEdit}
                 disabled={isProcessing}
-                className="btn btn-circle btn-sm btn-ghost text-base-content/60 hover:text-primary"
+                className="btn btn-circle btn-sm btn-ghost max-sm:size-11 text-base-content/60 hover:text-primary"
                 title={t("practice.sentence.edit")}
                 aria-label={t("practice.sentence.edit")}
               >
@@ -230,7 +232,7 @@ export const SentenceCard = ({
                 type="button"
                 onClick={handleDelete}
                 disabled={isProcessing}
-                className="btn btn-circle btn-sm btn-ghost text-base-content/60 hover:text-error"
+                className="btn btn-circle btn-sm btn-ghost max-sm:size-11 text-base-content/60 hover:text-error"
                 title={t("practice.sentence.delete")}
                 aria-label={t("practice.sentence.delete")}
               >

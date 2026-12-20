@@ -9,6 +9,7 @@ const firestoreMocks = vi.hoisted(() => ({
   query: vi.fn(),
   where: vi.fn(),
   getDocs: vi.fn(),
+  getDocsFromServer: vi.fn(),
   getDoc: vi.fn(),
   orderBy: vi.fn(),
   limit: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("../utils/firebaseUtil", () => ({ db: mockDb }));
 
 import {
   addSentences,
+  getFullSpeechText,
   updateSentenceOrders,
 } from "./sentencePracticeService";
 
@@ -79,6 +81,23 @@ describe("sentence practice ordering", () => {
       };
       batches.push(batch);
       return batch;
+    });
+  });
+
+  it("exports every English sentence in speech order without a page limit", async () => {
+    const lines = Array.from({ length: 51 }, (_, i) => `Line ${i + 1}.`);
+    firestoreMocks.getDocsFromServer.mockResolvedValue({
+      docs: lines.map((english) => ({ data: () => ({ english, chinese: "翻譯" }) })),
+    });
+
+    expect(await getFullSpeechText("user-1", "speech-1")).toBe(lines.join("\n"));
+    expect(firestoreMocks.getDocsFromServer).toHaveBeenCalledWith({
+      parts: [
+        { kind: "collection", name: "sentencePractice" },
+        { where: ["userId", "==", "user-1"] },
+        { where: ["speechId", "==", "speech-1"] },
+        { orderBy: ["order", "asc"] },
+      ],
     });
   });
 

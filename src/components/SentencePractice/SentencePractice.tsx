@@ -19,7 +19,9 @@ import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
 import { SentenceInput } from "./SentenceInput";
 import { SentenceCard } from "./SentenceCard";
+import { CopySentenceButton } from "./CopySentenceButton";
 import { ClickableWords } from "./ClickableWords";
+import { SpeechDownload } from "./SpeechDownload";
 import { SpeechSwitcher } from "./SpeechSwitcher";
 import { Toast } from "../common/Toast";
 import { ConfirmModal } from "../common/ConfirmModal";
@@ -119,6 +121,7 @@ export const SentencePractice = () => {
     reorderSentences,
   } = useSentencePractice(currentSpeechId);
 
+  const currentSpeech = speeches.find((speech) => speech.id === currentSpeechId);
   const { isLoadingAudio, stopSpeaking, speakAsync } = useSpeechState();
   const { t } = useLanguage();
 
@@ -341,7 +344,7 @@ export const SentencePractice = () => {
 
       {/* A backdrop filter would trap the version menu and its fixed dismiss layer inside this card. */}
       <div className="surface-card rounded-2xl p-4 sm:p-5 md:p-6 mb-6 backdrop-filter-none">
-        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
+        <div className="flex flex-col xl:flex-row xl:justify-between xl:items-start gap-4">
             <div className="flex-1 min-w-0">
               <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight flex items-center gap-2">
                 ✍️ <T k="practice.sentence.title" />
@@ -413,6 +416,17 @@ export const SentencePractice = () => {
                     <T k="practice.sentence.copyAll" />
                   </span>
                 </button>
+                {currentSpeech && (
+                  <SpeechDownload
+                    key={currentSpeech.id}
+                    speech={currentSpeech}
+                    disabled={loading || isProcessing || editingSentenceId !== null}
+                    onError={() => setToastMessage({
+                      message: <T k="practice.sentence.downloadFailed" />,
+                      type: "error",
+                    })}
+                  />
+                )}
                 <button
                   type="button"
                   onClick={handlePlayAll}
@@ -669,9 +683,13 @@ export const SentencePractice = () => {
             >
               {/* Header with progress */}
               <div className="flex justify-between items-center p-4 sm:p-6">
-                <div className="text-lg sm:text-xl font-medium text-muted-foreground tabular-nums">
+                <div className="mr-auto text-lg sm:text-xl font-medium text-muted-foreground tabular-nums">
                   {currentPlayingIndex + 1} / {sentences.length}
                 </div>
+                <CopySentenceButton
+                  key={currentPlayingIndex}
+                  text={sentences[currentPlayingIndex].english}
+                />
                 <button
                   type="button"
                   onClick={handlePlayAll}
