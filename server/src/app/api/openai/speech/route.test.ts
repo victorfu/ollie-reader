@@ -10,10 +10,10 @@ vi.mock("../../../../lib/translationAccess", () => ({ verifyTranslationAccess: a
 vi.mock("../../../../lib/openaiSpeech", () => ({ openaiSpeech: speech }));
 
 const url = "http://localhost/api/openai/speech";
-function post(text: string) {
+function post(text: string, style?: string) {
   return POST(new Request(url, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, style }),
   }));
 }
 
@@ -49,4 +49,14 @@ it("allows the authenticated web client to receive a WAV", async () => {
   expect(response.headers.get("Content-Type")).toBe("audio/wav");
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(await response.bytes()).toEqual(new Uint8Array([1, 2]));
+});
+
+it("only permits the fixed competition style for authorized users", async () => {
+  expect((await post("Hello", "custom instructions")).status).toBe(400);
+  access.mockRejectedValueOnce(new ApiError("denied", 403));
+  expect((await post("Hello", "competition")).status).toBe(403);
+  expect(speech).not.toHaveBeenCalled();
+  speech.mockResolvedValueOnce(new Uint8Array([1, 2]));
+  expect((await post("Hello", "competition")).status).toBe(200);
+  expect(speech).toHaveBeenCalledWith("Hello", expect.any(AbortSignal), "competition");
 });

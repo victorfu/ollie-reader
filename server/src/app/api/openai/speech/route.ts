@@ -30,8 +30,12 @@ export async function POST(request: Request): Promise<Response> {
         throw new ApiError("請提供朗讀文字", 400);
       }
       if (body.text.length > 1000) throw new ApiError("請將文字分成每段 1000 字以內", 413);
+      const style = "style" in body ? body.style : undefined;
+      if (style !== undefined && style !== "competition") throw new ApiError("不支援的朗讀風格", 400);
       await verifyTranslationAccess(request, identity, signal);
-      const audio = await openaiSpeech(body.text.trim(), signal);
+      const audio = style === "competition"
+        ? await openaiSpeech(body.text.trim(), signal, style)
+        : await openaiSpeech(body.text.trim(), signal);
       headers.set("Content-Type", "audio/wav");
       return new Response(audio, { headers });
     } catch (error) {

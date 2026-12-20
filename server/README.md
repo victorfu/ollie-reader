@@ -62,6 +62,8 @@ After deploying and configuring the server, set the frontend's `VITE_API_BASE_UR
 
 ## POST /api/openai/speech
 
+For the English speech demo, send `{"text":"Good morning!","style":"competition"}` to use the fixed school speech contest delivery instructions. Omit `style` for ordinary reading. Both paths return mono 24 kHz PCM16 WAV. The browser combines the demo excerpts into a single MP3. Deploy this server change before enabling the demo on the web client.
+
 Send JSON `{"text":"Hello!"}` with the same Firebase ID token, allow-list and App Check setup as the Realtime teacher. Requires server-side `OPENAI_API_KEY` with access to `gpt-realtime-2.1-mini`. Each request uses a separate Realtime WebSocket and requests verbatim reading with the Marin voice. Check pronunciation and fidelity with representative text before rollout.
 
 The endpoint accepts up to 1,000 UTF-16 code units and buffers up to 4,000,000 PCM bytes with a 25-second deadline. Only a completed response returns 24 kHz mono WAV. Client cancellation closes the upstream socket. The browser handles playback speed and caching.

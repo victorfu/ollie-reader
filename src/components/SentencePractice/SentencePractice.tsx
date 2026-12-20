@@ -21,6 +21,7 @@ import { SentenceInput } from "./SentenceInput";
 import { SentenceCard } from "./SentenceCard";
 import { CopySentenceButton } from "./CopySentenceButton";
 import { ClickableWords } from "./ClickableWords";
+import { SpeechDemo } from "./SpeechDemo";
 import { SpeechDownload } from "./SpeechDownload";
 import { SpeechSwitcher } from "./SpeechSwitcher";
 import { Toast } from "../common/Toast";
@@ -532,6 +533,13 @@ export const SentencePractice = () => {
               </div>
             )}
         </div>
+        {currentSpeech && sentences.length > 0 && (
+          <SpeechDemo
+            key={currentSpeech.id}
+            speech={currentSpeech}
+            disabled={loading || isProcessing || isPlayingAll || editingSentenceId !== null}
+          />
+        )}
       </div>
 
       {/* Add Sentence Button */}

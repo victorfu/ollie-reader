@@ -140,6 +140,16 @@ export const practiceZh = {
   "practice.finished.again": "再寫一份",
 
   // English Speech (sentence practice)
+  "practice.demo.title": "AI 演講示範",
+  "practice.demo.style": "小學英語演講比賽風格，放慢節奏，示範重音與停頓。",
+  "practice.demo.notice": "使用 AI 合成語音。未快取的英文稿會傳送至 OpenAI，依用量計費。",
+  "practice.demo.start": "開始示範",
+  "practice.demo.loading": "正在讀取完整演講稿…",
+  "practice.demo.progress": "正在合成第 {current} 段，共 {total} 段…",
+  "practice.demo.encoding": "正在製作 MP3…",
+  "practice.demo.failed": "無法產生演講示範，請確認網路和 OpenAI 語音服務權限。",
+  "practice.demo.retry": "重試",
+  "practice.demo.download": "下載 MP3",
   "practice.sentence.title": "英文演講",
   "practice.sentence.subtitle": "貼上英文段落，一句一句練習閱讀與發音",
   "practice.sentence.version": "版本：",
@@ -374,6 +384,16 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
   "practice.finished.again": "Do Another One",
 
   // English Speech (sentence practice)
+  "practice.demo.title": "AI speech demo",
+  "practice.demo.style": "A school speech contest delivery with clear emphasis, pauses and a measured pace.",
+  "practice.demo.notice": "AI-generated voice. Uncached text is sent to OpenAI and billed by usage.",
+  "practice.demo.start": "Start demo",
+  "practice.demo.loading": "Loading the full speech…",
+  "practice.demo.progress": "Generating part {current} of {total}…",
+  "practice.demo.encoding": "Preparing MP3…",
+  "practice.demo.failed": "Could not create the demo. Check your connection and OpenAI speech access.",
+  "practice.demo.retry": "Retry",
+  "practice.demo.download": "Download MP3",
   "practice.sentence.title": "English Speech",
   "practice.sentence.subtitle": "Paste an English passage and practise reading and saying it one sentence at a time",
   "practice.sentence.version": "Version:",
