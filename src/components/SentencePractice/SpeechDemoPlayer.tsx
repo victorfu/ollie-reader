@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CarFront, Captions, ChevronDown, X, Minus, Pause, Play, Plus, Repeat1, RotateCcw, RotateCw, SkipBack, Volume2, VolumeX } from "lucide-react";
 import { useSpeechDemoCaptions } from "../../hooks/useSpeechDemoCaptions";
 import { Tooltip } from "../common/Tooltip";
@@ -29,9 +29,10 @@ interface SpeechDemoPlayerProps {
   title: string;
   recording: Blob;
   script: string;
+  initialCarMode?: boolean;
 }
 
-export function SpeechDemoPlayer({ url, userId, title, recording, script }: SpeechDemoPlayerProps) {
+export function SpeechDemoPlayer({ url, userId, title, recording, script, initialCarMode = false }: SpeechDemoPlayerProps) {
   const { t } = useLanguage();
   const key = `ollie:speechDemoSpeed:${userId}`;
   const audio = useRef<HTMLAudioElement>(null);
@@ -43,14 +44,14 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script }: Spee
   const [volume, setVolume] = useState(1);
   const [failed, setFailed] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
-  const [carMode, setCarMode] = useState(false);
+  const [carMode, setCarMode] = useState(initialCarMode);
   const carDialog = useRef<HTMLDialogElement>(null);
   const captions = useSpeechDemoCaptions(recording, script, duration, time, showCaptions);
 
-  function openCarMode() {
-    carDialog.current?.showModal();
-    setCarMode(true);
-  }
+  useLayoutEffect(() => {
+    const dialog = carDialog.current;
+    if (carMode && dialog && !dialog.open) dialog.showModal();
+  }, [carMode]);
 
   useEffect(() => {
     const media = audio.current!;
@@ -132,7 +133,7 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script }: Spee
         </label>
         <Tooltip content={t("practice.demo.car")} position="left">
           <button type="button" className="btn btn-square btn-ghost size-11 text-primary"
-            aria-label={t("practice.demo.car")} onClick={openCarMode}>
+            aria-label={t("practice.demo.car")} onClick={() => setCarMode(true)}>
             <CarFront size={20} aria-hidden />
           </button>
         </Tooltip>

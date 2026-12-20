@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, MicVocal, Play, RefreshCw, X } from "lucide-react";
+import { CarFront, Download, MicVocal, Play, RefreshCw, X } from "lucide-react";
 import { SpeechActionButton } from "./SpeechActionButton";
 import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -12,8 +12,8 @@ import { logger } from "../../utils/logger";
 type DemoState =
   | { phase: "preparing"; done: number; total: number }
   | { phase: "uploading" }
-  | { phase: "ready"; url: string; result: DemoResult; retrying?: boolean }
-  | { phase: "failed" };
+  | { phase: "ready"; carMode: boolean; url: string; result: DemoResult; retrying?: boolean }
+  | { phase: "failed"; carMode: boolean };
 
 export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boolean }) {
   const { t } = useLanguage();
@@ -30,7 +30,9 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
     setState(null);
   };
 
-  const start = async (force = false) => {
+  const start = async (mode: "play" | "car" | "force" = "play") => {
+    const force = mode === "force";
+    const carMode = mode === "car";
     if (force && !window.confirm(t("practice.demo.confirm"))) return;
     stopSpeaking();
     request.current?.abort();
@@ -46,11 +48,11 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
       if (signal.aborted) return;
       const url = URL.createObjectURL(result.audio);
       signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-      setState({ phase: "ready", url, result });
+      setState({ phase: "ready", carMode, url, result });
     } catch (error) {
       if (signal.aborted) return;
       logger.error("Speech demo failed", error);
-      setState({ phase: "failed" });
+      setState({ phase: "failed", carMode });
     }
   };
 
@@ -90,13 +92,21 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
           onClick={() => start()}
         />
         <SpeechActionButton
+          icon={CarFront}
+          label={t("practice.demo.car")}
+          position="top"
+          className="btn-outline btn-primary"
+          disabled={disabled || !!state}
+          onClick={() => start("car")}
+        />
+        <SpeechActionButton
           icon={RefreshCw}
           label={t("practice.demo.force")}
           position="top"
           alignEnd
           className="btn-outline"
           disabled={disabled || !!state}
-          onClick={() => start(true)}
+          onClick={() => start("force")}
         />
       </div>
       <dialog
@@ -141,7 +151,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
             <>
               <p role="alert" className="text-error">{t("practice.demo.failed")}</p>
               <div className="modal-action">
-                <button type="button" className="btn btn-primary min-h-11" onClick={() => start()}>
+                <button type="button" className="btn btn-primary min-h-11" onClick={() => start(state.carMode ? "car" : "play")}>
                   {t("practice.demo.retry")}
                 </button>
               </div>
@@ -156,6 +166,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
               </p>
               <SpeechDemoPlayer
                 key={state.url}
+                initialCarMode={state.carMode}
                 url={state.url}
                 userId={speech.userId}
                 title={speech.name}
