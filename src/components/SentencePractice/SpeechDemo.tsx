@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, MicVocal, Play, X } from "lucide-react";
+import { Download, MicVocal, Play, RefreshCw, X } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useSpeechState } from "../../hooks/useSpeechState";
-import { createSpeechDemo } from "../../services/speechDemo";
+import { createSpeechDemo, type DemoResult } from "../../services/speechDemo";
 import type { Speech } from "../../types/sentencePractice";
 import { logger } from "../../utils/logger";
 
 type DemoState =
   | { phase: "preparing"; done: number; total: number }
-  | { phase: "ready"; url: string }
+  | { phase: "uploading" }
+  | { phase: "ready"; url: string; result: DemoResult; retrying?: boolean }
   | { phase: "failed" };
 
 export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boolean }) {
@@ -28,22 +29,24 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
     setState(null);
   };
 
-  const start = async () => {
+  const start = async (force = false) => {
+    if (force && !window.confirm(t("practice.demo.confirm"))) return;
+    player.current?.pause();
     stopSpeaking();
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
     setState({ phase: "preparing", done: 0, total: 0 });
-    dialog.current?.showModal();
+    if (!dialog.current?.open) dialog.current?.showModal();
     try {
-      const mp3 = await createSpeechDemo(speech.userId, speech.id, signal, (done, total) => {
+      const result = await createSpeechDemo(speech.userId, speech.id, signal, (done, total) => {
         setState({ phase: "preparing", done, total });
-      });
+      }, force, () => setState({ phase: "uploading" }));
       if (signal.aborted) return;
-      const url = URL.createObjectURL(mp3);
+      const url = URL.createObjectURL(result.audio);
       signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-      setState({ phase: "ready", url });
+      setState({ phase: "ready", url, result });
     } catch (error) {
       if (signal.aborted) return;
       logger.error("Speech demo failed", error);
@@ -51,11 +54,26 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
     }
   };
 
+  const retryUpload = async () => {
+    if (state?.phase !== "ready" || !state.result.retryUpload) return;
+    const signal = request.current?.signal;
+    setState({ ...state, retrying: true });
+    try {
+      await state.result.retryUpload();
+      if (!signal?.aborted) {
+        setState({ ...state, result: { audio: state.result.audio, source: "saved" } });
+      }
+    } catch (error) {
+      logger.warn("Speech demo upload failed", error);
+      if (!signal?.aborted) setState(state);
+    }
+  };
+
   const preparing = state?.phase === "preparing";
   const filename = speech.name.replace(/[<>:"/\\|?*]/g, " ").trim() || "English Speech";
 
   return (
-    <section className="mt-4 flex flex-col gap-3 border-t border-border-hairline pt-4 sm:flex-row sm:items-center">
+    <section className="mt-4 flex flex-col gap-3 border-t border-border-hairline pt-4 lg:flex-row lg:items-center">
       <div className="min-w-0 flex-1">
         <h2 className="flex items-center gap-2 font-semibold">
           <MicVocal size={18} className="text-primary" />
@@ -64,14 +82,24 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
         <p className="mt-1 text-sm text-muted-foreground">{t("practice.demo.style")}</p>
         <p className="mt-1 text-xs text-muted-foreground">{t("practice.demo.notice")}</p>
       </div>
-      <button
-        type="button"
-        className="btn btn-primary min-h-11 shrink-0"
-        disabled={disabled || !!state}
-        onClick={start}
-      >
-        <Play size={16} /> {t("practice.demo.start")}
-      </button>
+      <div className="flex shrink-0 flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn btn-primary min-h-11 flex-auto"
+          disabled={disabled || !!state}
+          onClick={() => start()}
+        >
+          <Play size={16} /> {t("practice.demo.start")}
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline min-h-11 flex-auto"
+          disabled={disabled || !!state}
+          onClick={() => start(true)}
+        >
+          <RefreshCw size={16} /> {t("practice.demo.force")}
+        </button>
+      </div>
       <dialog
         ref={dialog}
         className="modal modal-bottom sm:modal-middle"
@@ -87,6 +115,12 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
             </button>
           </div>
           <p className="mb-4 break-words text-sm text-muted-foreground">{speech.name}</p>
+          {state?.phase === "uploading" && (
+            <p role="status" className="flex items-center gap-2 text-sm">
+              <span className="loading loading-spinner loading-sm" />
+              {t("practice.demo.uploading")}
+            </p>
+          )}
           {preparing && (
             <>
               <p role="status" className="flex items-center gap-2 text-sm">
@@ -108,7 +142,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
             <>
               <p role="alert" className="text-error">{t("practice.demo.failed")}</p>
               <div className="modal-action">
-                <button type="button" className="btn btn-primary min-h-11" onClick={start}>
+                <button type="button" className="btn btn-primary min-h-11" onClick={() => start()}>
                   {t("practice.demo.retry")}
                 </button>
               </div>
@@ -116,8 +150,18 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
           )}
           {state?.phase === "ready" && (
             <>
+              <p role="status" className="mb-3 text-sm">
+                {state.result.source === "cloud" ? t("practice.demo.cloud")
+                  : state.result.source === "saved" ? t("practice.demo.saved")
+                  : t("practice.demo.unsaved")}
+              </p>
               <audio ref={player} controls autoPlay src={state.url} className="w-full" />
-              <div className="modal-action">
+              <div className="modal-action flex-wrap gap-2">
+                {state.result.retryUpload && (
+                  <button type="button" className="btn min-h-11" disabled={state.retrying} onClick={retryUpload}>
+                    {state.retrying ? t("practice.demo.uploading") : t("practice.demo.retryUpload")}
+                  </button>
+                )}
                 <a className="btn btn-primary min-h-11" href={state.url} download={`${filename}.mp3`}>
                   <Download size={16} /> {t("practice.demo.download")}
                 </a>

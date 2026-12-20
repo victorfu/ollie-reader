@@ -2,11 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSpeechDemo, speechExcerpts } from "./speechDemo";
 
 const mocks = vi.hoisted(() => ({
+  readDemo: vi.fn(), saveDemo: vi.fn(), demoPath: vi.fn(), DEMO_PROFILE: "competition:marin:v1",
   getFullSpeechText: vi.fn(), apiFetch: vi.fn(),
   ttsCache: { get: vi.fn(), set: vi.fn(), getCacheKey: vi.fn() },
 }));
 vi.mock("./sentencePracticeService", () => mocks);
 vi.mock("../utils/apiUtil", () => mocks);
+vi.mock("./speechDemoStorage", () => mocks);
 vi.mock("./ttsCache", () => mocks);
 
 const postMessage = vi.fn();
@@ -15,6 +17,7 @@ const first = "Imagine this. ".repeat(21).trim();
 const last = "Would you try it?";
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.demoPath.mockResolvedValue("demo.mp3");
   mocks.getFullSpeechText.mockResolvedValue(first + "\n" + last);
   vi.stubGlobal("Worker", class {
     onmessage!: (event: { data: Blob }) => void;
@@ -41,12 +44,14 @@ it("combines the entire saved speech in order, independently of sentence playbac
   const progress = vi.fn();
   const parts = [new Blob(["one"]), new Blob(["two"])];
   mocks.ttsCache.get.mockResolvedValueOnce(parts[0]).mockResolvedValueOnce(parts[1]);
-  const audio = await createSpeechDemo("u", "s", new AbortController().signal, progress);
+  const { audio, source } = await createSpeechDemo("u", "s", new AbortController().signal, progress);
   expect(mocks.getFullSpeechText).toHaveBeenCalledWith("u", "s");
   expect(mocks.ttsCache.getCacheKey).toHaveBeenCalledWith(last, 1, "openai", expect.stringContaining("competition"));
   expect(mocks.apiFetch).not.toHaveBeenCalled();
   expect(postMessage).toHaveBeenCalledWith(parts);
   expect(terminate).toHaveBeenCalledOnce();
+  expect(source).toBe("saved");
+  expect(mocks.saveDemo).toHaveBeenCalledWith("demo.mp3", audio, false);
   expect(audio.type).toBe("audio/mpeg");
   expect(progress.mock.calls).toEqual([[0, 2], [1, 2], [2, 2]]);
 });
@@ -78,4 +83,60 @@ it("never caches or encodes invalid WAV data", async () => {
   await expect(createSpeechDemo("u", "s", new AbortController().signal, vi.fn())).rejects.toThrow("Invalid speech audio");
   expect(mocks.ttsCache.set).not.toHaveBeenCalled();
   expect(postMessage).not.toHaveBeenCalled();
+});
+
+it("plays the cloud MP3 before looking up local fragments or paying for synthesis", async () => {
+  const audio = new Blob(["saved"], { type: "audio/mpeg" });
+  mocks.readDemo.mockResolvedValue(audio);
+  const result = await createSpeechDemo("u", "s", new AbortController().signal, vi.fn());
+  expect(result).toEqual({ audio, source: "cloud" });
+  expect(mocks.ttsCache.get).not.toHaveBeenCalled();
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+  expect(postMessage).not.toHaveBeenCalled();
+  expect(mocks.saveDemo).not.toHaveBeenCalled();
+});
+
+it("does not interpret an unavailable storage service as a miss", async () => {
+  mocks.readDemo.mockRejectedValue(new Error("offline"));
+  await expect(createSpeechDemo("u", "s", new AbortController().signal, vi.fn())).rejects.toThrow("offline");
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+});
+
+function wavResponse() {
+  const bytes = new ArrayBuffer(46);
+  const view = new DataView(bytes);
+  view.setUint32(0, 0x52494646);
+  view.setUint32(8, 0x57415645);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 24000, true);
+  view.setUint16(34, 16, true);
+  view.setUint32(40, 2, true);
+  return new Response(bytes, { headers: { "Content-Type": "audio/wav" } });
+}
+
+it("forces every excerpt and only replaces the object after encoding succeeds", async () => {
+  mocks.apiFetch.mockImplementation(wavResponse);
+  const result = await createSpeechDemo("u", "s", new AbortController().signal, vi.fn(), true);
+  expect(mocks.readDemo).not.toHaveBeenCalled();
+  expect(mocks.ttsCache.get).not.toHaveBeenCalled();
+  expect(mocks.apiFetch).toHaveBeenCalledTimes(2);
+  expect(mocks.saveDemo).toHaveBeenCalledWith("demo.mp3", result.audio, true);
+});
+
+it("preserves the previous object when regeneration fails halfway", async () => {
+  mocks.apiFetch.mockImplementationOnce(wavResponse).mockRejectedValueOnce(new Error("timeout"));
+  await expect(createSpeechDemo("u", "s", new AbortController().signal, vi.fn(), true)).rejects.toThrow("timeout");
+  expect(mocks.saveDemo).not.toHaveBeenCalled();
+});
+
+it("retries just the upload with the original MP3", async () => {
+  mocks.ttsCache.get.mockResolvedValue(new Blob(["cached"]));
+  mocks.saveDemo.mockRejectedValueOnce(new Error("offline"));
+  const result = await createSpeechDemo("u", "s", new AbortController().signal, vi.fn());
+  expect(result.source).toBe("unsaved");
+  await result.retryUpload!();
+  expect(postMessage).toHaveBeenCalledOnce();
+  expect(mocks.saveDemo).toHaveBeenCalledTimes(2);
+  expect(mocks.saveDemo).toHaveBeenLastCalledWith("demo.mp3", result.audio, false);
 });

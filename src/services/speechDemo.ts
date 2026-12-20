@@ -1,6 +1,8 @@
 import { API_BASE_URL } from "../constants/api";
 import { apiFetch } from "../utils/apiUtil";
 import { getFullSpeechText } from "./sentencePracticeService";
+import { DEMO_PROFILE, demoPath, readDemo, saveDemo } from "./speechDemoStorage";
+import { logger } from "../utils/logger";
 import { ttsCache } from "./ttsCache";
 
 // Leave headroom for expressive pauses under the server's WAV and time limits.
@@ -40,9 +42,9 @@ export function speechExcerpts(text: string): string[] {
   return excerpts;
 }
 
-async function synthesize(userId: string, text: string, signal: AbortSignal) {
-  const key = ttsCache.getCacheKey(text, 1, "openai", `competition:marin:v1:${userId}`);
-  const cached = await ttsCache.get(key);
+async function synthesize(userId: string, text: string, signal: AbortSignal, force: boolean) {
+  const key = ttsCache.getCacheKey(text, 1, "openai", `${DEMO_PROFILE}:${userId}`);
+  const cached = force ? null : await ttsCache.get(key);
   signal.throwIfAborted();
   if (cached) return cached;
   const response = await apiFetch(`${API_BASE_URL}/api/openai/speech`, {
@@ -88,25 +90,51 @@ async function encodeMp3(parts: Blob[], signal: AbortSignal) {
   }
 }
 
+export interface DemoResult {
+  audio: Blob;
+  source: "cloud" | "saved" | "unsaved";
+  retryUpload?: () => Promise<void>;
+}
+
 export async function createSpeechDemo(
   userId: string,
   speechId: string,
   signal: AbortSignal,
   progress: (done: number, total: number) => void,
-) {
+  force = false,
+  uploading?: () => void,
+): Promise<DemoResult> {
   signal.throwIfAborted();
   const text = await getFullSpeechText(userId, speechId);
   signal.throwIfAborted();
   const excerpts = speechExcerpts(text);
   if (!excerpts.length) throw new Error("Empty speech");
+  const path = await demoPath(userId, speechId, text);
+  signal.throwIfAborted();
+  if (!force) {
+    const audio = await readDemo(path, signal);
+    signal.throwIfAborted();
+    if (audio) return { audio, source: "cloud" };
+  }
   const parts: Blob[] = [];
   progress(0, excerpts.length);
   for (const excerpt of excerpts) {
     signal.throwIfAborted();
-    parts.push(await synthesize(userId, excerpt, signal));
+    parts.push(await synthesize(userId, excerpt, signal, force));
     signal.throwIfAborted();
     progress(parts.length, excerpts.length);
   }
   signal.throwIfAborted();
-  return encodeMp3(parts, signal);
+  const audio = await encodeMp3(parts, signal);
+  signal.throwIfAborted();
+  uploading?.();
+  const upload = () => saveDemo(path, audio, force);
+  try {
+    await upload();
+    return { audio, source: "saved" };
+  } catch (error) {
+    signal.throwIfAborted();
+    logger.warn("Could not save speech demo", error);
+    return { audio, source: "unsaved", retryUpload: upload };
+  }
 }

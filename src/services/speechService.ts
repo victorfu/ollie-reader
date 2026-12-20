@@ -14,6 +14,7 @@ import {
   writeBatch,
   type DocumentData,
 } from "../utils/firestore";
+import { logger } from "../utils/logger";
 import { countEnglishWords } from "../utils/countEnglishWords";
 import { db } from "../utils/firebaseUtil";
 import type { Speech } from "../types/sentencePractice";
@@ -150,6 +151,13 @@ export const deleteSpeech = async (
     }
     transaction.delete(doc(db, SPEECH_COLLECTION, speechId));
   });
+
+  try {
+    const { deleteSpeechDemos } = await import("./speechDemoStorage");
+    await deleteSpeechDemos(userId, speechId);
+  } catch (error) {
+    logger.warn("Could not remove stored speech demos", error);
+  }
 };
 
 // Duplicate a speech: create a new speech and copy all sentences (preserving order)
