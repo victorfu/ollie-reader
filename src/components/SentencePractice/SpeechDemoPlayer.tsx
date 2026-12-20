@@ -268,13 +268,15 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script }: Spee
           aria-label={t("practice.demo.slower")} onClick={() => changeSpeed(speed - STEP)}>
           <Minus size={18} />
         </button>
-        {[70, 85, 100].map(value => (
-          <button key={value} type="button" aria-pressed={speed === value}
-            className={`btn min-h-11 min-w-0 flex-1 px-0 text-sm tabular-nums ${speed === value ? "btn-primary" : "bg-base-100"}`}
-            onClick={() => changeSpeed(value)}>
-            {rateLabel(value)}
-          </button>
-        ))}
+        <div className="grid flex-1 grid-cols-2 gap-1 min-[360px]:grid-cols-4">
+          {[70, 85, 90, 100].map(value => (
+            <button key={value} type="button" aria-pressed={speed === value}
+              className={`btn min-h-11 min-w-0 px-0 text-sm tabular-nums ${speed === value ? "btn-primary" : "bg-base-100"}`}
+              onClick={() => changeSpeed(value)}>
+              {rateLabel(value)}
+            </button>
+          ))}
+        </div>
         <button type="button" className={iconButton} disabled={speed >= MAX}
           aria-label={t("practice.demo.faster")} onClick={() => changeSpeed(speed + STEP)}>
           <Plus size={18} />

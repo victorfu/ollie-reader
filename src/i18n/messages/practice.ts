@@ -141,8 +141,6 @@ export const practiceZh = {
 
   // English Speech (sentence practice)
   "practice.demo.title": "AI 演講示範",
-  "practice.demo.style": "小學英語演講比賽風格，放慢節奏，示範重音與停頓。",
-  "practice.demo.notice": "使用 AI 合成語音。未快取的英文稿會傳送至 OpenAI，依用量計費。",
   "practice.demo.start": "開始示範",
   "practice.demo.force": "強制重新產生",
   "practice.demo.confirm": "將重新呼叫 OpenAI 合成整篇演講並再次計費。成功上傳後會取代這份稿件的舊音檔。確定繼續嗎？",
@@ -404,8 +402,6 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
 
   // English Speech (sentence practice)
   "practice.demo.title": "AI speech demo",
-  "practice.demo.style": "A school speech contest delivery with clear emphasis, pauses and a measured pace.",
-  "practice.demo.notice": "AI-generated voice. Uncached text is sent to OpenAI and billed by usage.",
   "practice.demo.start": "Start demo",
   "practice.demo.force": "Force regenerate",
   "practice.demo.confirm": "Generate the full speech again using OpenAI? This incurs new charges and replaces the saved audio for this script after upload.",

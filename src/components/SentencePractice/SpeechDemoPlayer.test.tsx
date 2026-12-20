@@ -47,6 +47,10 @@ it("slows the demo without changing pitch or position, and remembers speed per a
 
 it("supports presets and bounds fine adjustments", () => {
   const audio = mount();
+  const ninety = [...host.querySelectorAll("button")].find(node => node.textContent === "0.9×")!;
+  act(() => ninety.click());
+  expect(audio.playbackRate).toBe(0.9);
+  expect(ninety.getAttribute("aria-pressed")).toBe("true");
   const preset = [...host.querySelectorAll("button")].find(node => node.textContent === "0.7×")!;
   act(() => preset.click());
   expect(audio.playbackRate).toBe(0.7);

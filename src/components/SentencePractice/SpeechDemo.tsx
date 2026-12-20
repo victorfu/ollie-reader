@@ -79,8 +79,6 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
           <MicVocal size={18} className="text-primary" />
           {t("practice.demo.title")}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t("practice.demo.style")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{t("practice.demo.notice")}</p>
       </div>
       <div className="flex shrink-0 justify-end gap-2">
         <SpeechActionButton
