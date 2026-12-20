@@ -8,17 +8,44 @@ import {
   query,
   where,
   getDocs,
+  onSnapshot,
   Timestamp,
   orderBy,
   writeBatch,
   type DocumentData,
 } from "../utils/firestore";
+import { countEnglishWords } from "../utils/countEnglishWords";
 import { db } from "../utils/firebaseUtil";
 import type { Speech } from "../types/sentencePractice";
 import { DEFAULT_SPEECH_NAME } from "../types/sentencePractice";
 
 const SPEECH_COLLECTION = "speeches";
 const SENTENCE_COLLECTION = "sentencePractice";
+
+const userSentences = (userId: string) =>
+  query(collection(db, SENTENCE_COLLECTION), where("userId", "==", userId));
+
+export function watchSpeechWordCounts(
+  userId: string,
+  onCounts: (counts: Map<string, number> | null) => void,
+) {
+  return onSnapshot(
+    userSentences(userId),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      // A local snapshot may only contain previously loaded pages.
+      if (snapshot.metadata.fromCache) return;
+      const counts = new Map<string, number>();
+      for (const document of snapshot.docs) {
+        const { speechId, english } = document.data();
+        if (!speechId || typeof english !== "string") continue;
+        counts.set(speechId, (counts.get(speechId) ?? 0) + countEnglishWords(english));
+      }
+      onCounts(counts);
+    },
+    () => onCounts(null),
+  );
+}
 
 // One pointer per account keeps the default independent of speech names and order.
 const preferencesRef = (userId: string) =>
@@ -174,11 +201,7 @@ export const ensureSpeechesAndMigrate = async (
   const existing = await listSpeeches(userId);
 
   // Find any sentences without a speechId for this user
-  const legacyQ = query(
-    collection(db, SENTENCE_COLLECTION),
-    where("userId", "==", userId),
-  );
-  const legacySnap = await getDocs(legacyQ);
+  const legacySnap = await getDocs(userSentences(userId));
   const legacyDocs = legacySnap.docs.filter((d) => !d.data().speechId);
 
   if (legacyDocs.length === 0) {

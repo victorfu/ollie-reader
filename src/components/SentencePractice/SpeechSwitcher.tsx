@@ -7,6 +7,7 @@ import { useLanguage } from "../../hooks/useLanguage";
 
 interface SpeechSwitcherProps {
   speeches: Speech[];
+  wordCounts: ReadonlyMap<string, number> | null;
   currentSpeechId: string | null;
   defaultSpeechId: string | null;
   onChangeDefault: (id: string | null) => Promise<void>;
@@ -19,6 +20,7 @@ interface SpeechSwitcherProps {
 
 export const SpeechSwitcher = ({
   speeches,
+  wordCounts,
   currentSpeechId,
   defaultSpeechId,
   onChangeDefault,
@@ -37,6 +39,16 @@ export const SpeechSwitcher = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const current = speeches.find((s) => s.id === currentSpeechId);
+
+  const wordCountLabel = (id: string) => {
+    if (!wordCounts) return null;
+    const count = wordCounts.get(id) ?? 0;
+    return (
+      <span className="shrink-0 whitespace-nowrap text-xs font-normal tabular-nums opacity-75">
+        {t(count === 1 ? "practice.speech.oneWord" : "practice.speech.words", { count })}
+      </span>
+    );
+  };
 
   const close = () => {
     setOpen(false);
@@ -106,7 +118,8 @@ export const SpeechSwitcher = ({
         <span className="font-medium truncate max-w-[12rem]">
           {current?.name || <T k="practice.speech.choose" />}
         </span>
-        <ChevronDown className="h-4 w-4" />
+        {current && wordCountLabel(current.id)}
+        <ChevronDown className="h-4 w-4 shrink-0" />
       </button>
 
       {open && (
@@ -188,7 +201,7 @@ export const SpeechSwitcher = ({
                               }}
                               className="min-h-11 min-w-0 flex-1 px-1 py-2 text-left text-sm [overflow-wrap:anywhere]"
                             >
-                              {s.name}
+                              {s.name} {wordCountLabel(s.id)}
                             </button>
                             <button
                               type="button"

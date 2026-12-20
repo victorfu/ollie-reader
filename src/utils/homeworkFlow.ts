@@ -10,6 +10,8 @@ import type {
   PageSection,
   WordPageProgress,
 } from "../types/wordPractice";
+import { countEnglishWords } from "./countEnglishWords";
+export { countEnglishWords };
 import { isAnswerCorrect } from "./answerMatch";
 import { sentenceUsesWord } from "./wordForms";
 
@@ -110,12 +112,6 @@ export function currentPosition(
     }
   }
   return { phase: "submit" };
-}
-
-const ENGLISH_WORD = /[A-Za-z]+(?:['’][A-Za-z]+)*/g;
-
-export function countEnglishWords(text: string): number {
-  return text.match(ENGLISH_WORD)?.length ?? 0;
 }
 
 export function checkSentence(text: string, word: string): "ok" | "missingWord" | "tooShort" {

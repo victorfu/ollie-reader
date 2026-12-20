@@ -14,6 +14,7 @@ export type GeminiAction =
   | "smart_lookup"
   | "sentence_parse"
   | "word_definition"
+  | "speech_title"
   | "speech_script"
   | "game_words"
   | "sentence_review";

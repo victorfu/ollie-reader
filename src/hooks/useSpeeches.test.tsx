@@ -10,6 +10,7 @@ const service = vi.hoisted(() => ({
   ensureSpeechesAndMigrate: vi.fn(),
   getDefaultSpeechId: vi.fn(),
   saveDefaultSpeechId: vi.fn(),
+  watchSpeechWordCounts: vi.fn(),
   deleteSpeech: vi.fn(),
   renameSpeech: vi.fn(),
   createSpeech: vi.fn(),

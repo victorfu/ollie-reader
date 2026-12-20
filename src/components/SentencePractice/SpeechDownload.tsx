@@ -2,8 +2,35 @@ import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { getFullSpeechText } from "../../services/sentencePracticeService";
-import type { Speech } from "../../types/sentencePractice";
+import { generateTranslationText } from "../../services/translationClient";
+import { DEFAULT_SPEECH_NAME, type Speech } from "../../types/sentencePractice";
 import { logger } from "../../utils/logger";
+
+function isEnglishTitle(value: string) {
+  return /[a-z]/i.test(value) && !/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}&+]/u.test(value);
+}
+
+async function englishTitle(name: string, signal: AbortSignal) {
+  const fallback = "English Speech";
+  const title = name.trim().replace(/\s+/g, " ");
+  if (!title || title === DEFAULT_SPEECH_NAME) return fallback;
+  if (isEnglishTitle(title)) return title;
+  try {
+    const result = await generateTranslationText("speech_title", title, signal);
+    const translated = result.trim().replace(/^["“]|["”]$/g, "");
+    if (translated.length <= 120 && isEnglishTitle(translated)) return translated;
+  } catch (error) {
+    signal.throwIfAborted();
+    logger.warn("Could not translate speech title", error);
+  }
+  return fallback;
+}
+
+function localDate(now: Date) {
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
 
 function downloadPdf(name: string, pdf: Blob) {
   const filename = name.replace(/[<>:"/\\|?*]/g, "_").trim() || "speech";
@@ -33,6 +60,7 @@ export function SpeechDownload({ speech, disabled, onError }: SpeechDownloadProp
   useEffect(() => () => request.current?.abort(), []);
 
   const handleDownload = async () => {
+    const date = localDate(new Date());
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -40,9 +68,13 @@ export function SpeechDownload({ speech, disabled, onError }: SpeechDownloadProp
       const text = await getFullSpeechText(speech.userId, speech.id);
       if (controller.signal.aborted) return;
       if (!text.trim()) return onError();
-      const { createSpeechPdf } = await import("../../utils/speechPdf");
-      const pdf = await createSpeechPdf(speech.name, text);
-      if (!controller.signal.aborted) downloadPdf(speech.name, pdf);
+      const [title, { createSpeechPdf }] = await Promise.all([
+        englishTitle(speech.name, controller.signal),
+        import("../../utils/speechPdf"),
+      ]);
+      if (controller.signal.aborted) return;
+      const pdf = await createSpeechPdf(title, text, date);
+      if (!controller.signal.aborted) downloadPdf(`${title} - ${date}`, pdf);
     } catch (error) {
       if (controller.signal.aborted) return;
       logger.error("Failed to download speech", error);

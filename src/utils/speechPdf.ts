@@ -52,9 +52,9 @@ function systemText(size: number, bold: boolean) {
   };
 }
 
-export async function createSpeechPdf(name: string, text: string) {
+export async function createSpeechPdf(name: string, text: string, date: string) {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(name);
+  pdf.setTitle(`${name} - ${date}`);
   pdf.setCreator("Ollie Reader");
   const label = await pdf.embedFont(StandardFonts.Helvetica);
   const title = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -103,6 +103,10 @@ export async function createSpeechPdf(name: string, text: string) {
   pages.forEach((sheet, index) => {
     sheet.drawText("ENGLISH SPEECH", {
       x: margin, y: height - 44, font: title, size: 9, color: rgb(0.12, 0.35, 0.65),
+    });
+    sheet.drawText(date, {
+      x: width - margin - label.widthOfTextAtSize(date, 10),
+      y: height - 44, font: label, size: 10, color: muted,
     });
     sheet.drawLine({
       start: { x: margin, y: height - 56 }, end: { x: width - margin, y: height - 56 },

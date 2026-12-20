@@ -67,7 +67,9 @@ const ReorderableSentenceCard = forwardRef<
     const dragControls = useDragControls();
 
     return (
-      <div ref={ref}>
+      // Each card's backdrop filter traps the word popover's z-index, so lift
+      // the whole card above its later siblings while a popover is open.
+      <div ref={ref} className="relative has-[[data-word-popover]]:z-20">
         <Reorder.Item
           key={sentence.id}
           value={sentence}
@@ -95,6 +97,7 @@ const ReorderableSentenceCard = forwardRef<
 export const SentencePractice = () => {
   const {
     speeches,
+    wordCounts,
     defaultSpeechId,
     changeDefault,
     currentSpeechId,
@@ -358,6 +361,7 @@ export const SentencePractice = () => {
                 </span>
                 <SpeechSwitcher
                   speeches={speeches}
+                  wordCounts={wordCounts}
                   defaultSpeechId={defaultSpeechId}
                   onChangeDefault={changeDefault}
                   currentSpeechId={currentSpeechId}

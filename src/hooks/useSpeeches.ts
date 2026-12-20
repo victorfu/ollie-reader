@@ -7,6 +7,7 @@ import {
   ensureSpeechesAndMigrate,
   getDefaultSpeechId,
   saveDefaultSpeechId,
+  watchSpeechWordCounts,
   renameSpeech as renameSpeechService,
 } from "../services/speechService";
 import type { Speech } from "../types/sentencePractice";
@@ -25,6 +26,16 @@ export const useSpeeches = () => {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [totals, setTotals] = useState<{
+    userId: string;
+    counts: Map<string, number> | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    return watchSpeechWordCounts(userId, (counts) => setTotals({ userId, counts }));
+  }, [userId]);
 
   const setCurrentSpeechId = useCallback((id: string | null) => {
     setCurrentSpeechIdState(id);
@@ -140,6 +151,7 @@ export const useSpeeches = () => {
 
   return {
     speeches,
+    wordCounts: totals && totals.userId === userId ? totals.counts : null,
     defaultSpeechId,
     changeDefault,
     currentSpeechId,

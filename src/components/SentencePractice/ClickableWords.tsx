@@ -144,8 +144,8 @@ export const ClickableWords = ({
 
             {/* DaisyUI Dropdown for definition */}
             {isActive && (
-              <div className="absolute left-0 top-full z-50 mt-1">
-                <div className="glass rounded-xl shadow-floating min-w-[200px] max-w-[300px]">
+              <div data-word-popover className="absolute left-0 top-full z-50 mt-1">
+                <div className="bg-background border border-border-hairline rounded-xl shadow-floating min-w-[200px] max-w-[300px]">
                   <div className="p-3">
                     <div className="flex justify-between items-start gap-2">
                       <span className="font-semibold text-accent">{clean}</span>
