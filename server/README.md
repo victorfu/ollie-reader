@@ -68,6 +68,20 @@ Send JSON `{"text":"Hello!"}` with the same Firebase ID token, allow-list and Ap
 
 The endpoint accepts up to 1,000 UTF-16 code units and buffers up to 4,000,000 PCM bytes with a 25-second deadline. Only a completed response returns 24 kHz mono WAV. Client cancellation closes the upstream socket. The browser handles playback speed and caching.
 
+## POST /api/openai/shadowing
+
+Coaching advice for one practice sentence, comparing the student's recording with the demo. Send `multipart/form-data` with the same Firebase ID token, allow-list and App Check setup as speech.
+
+| Field | Behaviour |
+| --- | --- |
+| `text` | Required nonblank sentence, at most 300 characters. |
+| `demo` | Required file: 16 kHz mono PCM16 WAV of the demo, 0.5 to 45 seconds. |
+| `recording` | Required file: 16 kHz mono PCM16 WAV of the student, 0.5 to 31 seconds. |
+
+Success returns JSON `{ "status": "ok" | "unclear", "heard", "praise", "tips": [{ "focus", "advice" }], "model" }`. The whole request body is limited to 3,500,000 bytes and the request has a 25-second deadline. Errors return `{ "detail": "..." }`: `400` invalid or too short input, `401`/`403` sign-in or access, `413` size or length limit, `415` wrong Content-Type, `429` OpenAI quota, `502` OpenAI failure, `503` missing key, `504` deadline.
+
+Requires server-side `OPENAI_API_KEY` with access to `gpt-audio-1.5`; set `OPENAI_SHADOWING_MODEL` to use another audio model. Deploy the server before the web client that calls this route.
+
 ## POST /api/etts
 
 Send `Content-Type: application/json`:
