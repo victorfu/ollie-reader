@@ -29,6 +29,7 @@ vi.mock("../utils/firebaseUtil", () => ({ db: mockDb }));
 
 import {
   addSentences,
+  getAllSpeechSentences,
   getFullSpeechText,
   updateSentenceOrders,
 } from "./sentencePracticeService";
@@ -91,6 +92,48 @@ describe("sentence practice ordering", () => {
     });
 
     expect(await getFullSpeechText("user-1", "speech-1")).toBe(lines.join("\n"));
+    expect(firestoreMocks.getDocsFromServer).toHaveBeenCalledWith({
+      parts: [
+        { kind: "collection", name: "sentencePractice" },
+        { where: ["userId", "==", "user-1"] },
+        { where: ["speechId", "==", "speech-1"] },
+        { orderBy: ["order", "asc"] },
+      ],
+    });
+  });
+
+  it("loads every sentence of a speech from the server in page order", async () => {
+    const createdAt = new Date("2026-01-02T03:04:05Z");
+    const updatedAt = new Date("2026-02-03T04:05:06Z");
+    firestoreMocks.getDocsFromServer.mockResolvedValue({
+      docs: Array.from({ length: 51 }, (_, index) => ({
+        id: `sentence-${index}`,
+        data: () => ({
+          english: `Line ${index}.`,
+          chinese: "翻譯",
+          userId: "user-1",
+          speechId: "speech-1",
+          order: index,
+          createdAt: { toDate: () => createdAt },
+          updatedAt: { toDate: () => updatedAt },
+        }),
+      })),
+    });
+
+    const sentences = await getAllSpeechSentences("user-1", "speech-1");
+
+    expect(sentences).toHaveLength(51);
+    expect(sentences[50]).toEqual({
+      id: "sentence-50",
+      english: "Line 50.",
+      chinese: "翻譯",
+      userId: "user-1",
+      speechId: "speech-1",
+      order: 50,
+      createdAt,
+      updatedAt,
+    });
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
     expect(firestoreMocks.getDocsFromServer).toHaveBeenCalledWith({
       parts: [
         { kind: "collection", name: "sentencePractice" },

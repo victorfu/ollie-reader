@@ -4,6 +4,7 @@ import { getFullSpeechText } from "./sentencePracticeService";
 import { DEMO_PROFILE, demoPath, readDemo, saveDemo } from "./speechDemoStorage";
 import { logger } from "../utils/logger";
 import { ttsCache } from "./ttsCache";
+import { SHADOWING_MAX_CHARS } from "../types/shadowing";
 
 // Leave headroom for expressive pauses under the server's WAV and time limits.
 const MAX_CHARS = 300;
@@ -138,4 +139,30 @@ export async function createSpeechDemo(
     logger.warn("Could not save speech demo", error);
     return { text, audio, source: "unsaved", retryUpload: upload };
   }
+}
+
+export async function getSentenceDemo(
+  userId: string,
+  speechId: string,
+  text: string,
+  signal: AbortSignal,
+): Promise<Blob> {
+  signal.throwIfAborted();
+  if (text.length > SHADOWING_MAX_CHARS) throw new Error("Sentence is too long");
+  const path = await demoPath(userId, speechId, text);
+  signal.throwIfAborted();
+  const stored = await readDemo(path, signal);
+  signal.throwIfAborted();
+  if (stored) return stored;
+  const wav = await synthesize(userId, text, signal, false);
+  signal.throwIfAborted();
+  const audio = await encodeMp3([wav], signal);
+  signal.throwIfAborted();
+  try {
+    await saveDemo(path, audio, false);
+  } catch (error) {
+    signal.throwIfAborted();
+    logger.warn("Could not save sentence demo", error);
+  }
+  return audio;
 }

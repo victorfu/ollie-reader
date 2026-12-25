@@ -190,6 +190,14 @@ export const getFullSpeechText = async (userId: string, speechId: string) => {
   return snapshot.docs.map((sentence) => sentence.data().english).join("\n");
 };
 
+export const getAllSpeechSentences = async (
+  userId: string,
+  speechId: string,
+): Promise<PracticeSentence[]> => {
+  const snapshot = await getDocsFromServer(orderedSpeechQuery(userId, speechId));
+  return snapshot.docs.map((d) => convertToPracticeSentence(d.id, d.data()));
+};
+
 // Get all sentences for a speech with pagination
 export const getSpeechSentences = async (
   userId: string,

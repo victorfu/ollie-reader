@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createSpeechDemo, speechExcerpts } from "./speechDemo";
+import { createSpeechDemo, getSentenceDemo, speechExcerpts } from "./speechDemo";
 
 const mocks = vi.hoisted(() => ({
   readDemo: vi.fn(), saveDemo: vi.fn(), demoPath: vi.fn(), DEMO_PROFILE: "competition:marin:v1",
@@ -139,4 +139,60 @@ it("retries just the upload with the original MP3", async () => {
   expect(postMessage).toHaveBeenCalledOnce();
   expect(mocks.saveDemo).toHaveBeenCalledTimes(2);
   expect(mocks.saveDemo).toHaveBeenLastCalledWith("demo.mp3", result.audio, false);
+});
+
+const sentence = "The owl reads at night.";
+const sentenceDemo = (text = sentence, signal = new AbortController().signal) =>
+  getSentenceDemo("u", "s", text, signal);
+
+it("returns a stored sentence demo without calling the speech API", async () => {
+  const audio = new Blob(["saved"], { type: "audio/mpeg" });
+  mocks.readDemo.mockResolvedValue(audio);
+  const { signal } = new AbortController();
+  expect(await sentenceDemo(sentence, signal)).toBe(audio);
+  expect(mocks.demoPath).toHaveBeenCalledWith("u", "s", sentence);
+  expect(mocks.readDemo).toHaveBeenCalledWith("demo.mp3", signal);
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+  expect(mocks.saveDemo).not.toHaveBeenCalled();
+});
+
+it("synthesizes a missing sentence once, then saves and returns the MP3", async () => {
+  mocks.apiFetch.mockImplementation(wavResponse);
+  const audio = await sentenceDemo();
+  expect(mocks.apiFetch).toHaveBeenCalledOnce();
+  expect(mocks.apiFetch).toHaveBeenCalledWith(expect.stringContaining("/api/openai/speech"), expect.objectContaining({
+    body: JSON.stringify({ text: sentence, style: "competition" }),
+  }));
+  expect(postMessage).toHaveBeenCalledOnce();
+  expect(audio.type).toBe("audio/mpeg");
+  expect(mocks.saveDemo).toHaveBeenCalledWith("demo.mp3", audio, false);
+});
+
+it("still returns the sentence MP3 when saving it fails", async () => {
+  mocks.apiFetch.mockImplementation(wavResponse);
+  mocks.saveDemo.mockRejectedValue(new Error("offline"));
+  expect((await sentenceDemo()).type).toBe("audio/mpeg");
+});
+
+it("never pays for a sentence when storage cannot be read", async () => {
+  mocks.readDemo.mockRejectedValue(new Error("offline"));
+  await expect(sentenceDemo()).rejects.toThrow("offline");
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+});
+
+it("rejects a sentence over 300 characters before any network call", async () => {
+  await expect(sentenceDemo("a".repeat(301))).rejects.toThrow("too long");
+  expect(mocks.readDemo).not.toHaveBeenCalled();
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+});
+
+it("propagates abort from a sentence demo without synthesizing", async () => {
+  const controller = new AbortController();
+  mocks.readDemo.mockImplementation(async () => {
+    controller.abort();
+    return null;
+  });
+  await expect(sentenceDemo(sentence, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+  expect(mocks.saveDemo).not.toHaveBeenCalled();
 });
