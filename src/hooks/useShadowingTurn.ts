@@ -32,6 +32,10 @@ interface Clip {
   wav?: Blob;
 }
 
+interface Take extends Clip {
+  recordedMs: number;
+}
+
 interface TurnState {
   sentenceId: string | undefined;
   demoStatus: ShadowingTurn["demo"]["status"];
@@ -54,14 +58,21 @@ async function toWav(audio: Blob, maxSeconds: number) {
 /** Converted copies stay on the clips, so asking again resends the same audio. */
 async function compareTake(
   text: string,
-  take: Clip,
+  take: Take,
   demoClip: Promise<Clip | null>,
   signal: AbortSignal,
 ): Promise<Partial<TurnState>> {
   if (!take.wav) {
-    const { wav, empty } = await toWav(take.audio, SHADOWING_MAX_SECONDS);
-    if (empty) return { phase: "tooShort" };
-    take.wav = wav;
+    if (!take.audio.size) return { phase: "tooShort" };
+    try {
+      const { wav, empty } = await toWav(take.audio, SHADOWING_MAX_SECONDS);
+      if (empty) return { phase: "tooShort" };
+      take.wav = wav;
+    } catch (cause) {
+      // An instant start and stop can leave only a file header, which never decodes.
+      if (take.recordedMs < MIN_TAKE_MS) return { phase: "tooShort" };
+      throw cause;
+    }
   }
   const demo = await demoClip;
   signal.throwIfAborted();
@@ -96,7 +107,8 @@ export function useShadowingTurn(
   const demoRequest = useRef<AbortController | null>(null);
   const demoClip = useRef<Promise<Clip | null>>(Promise.resolve(null)); // null: failed or aborted
   const coachRequest = useRef<AbortController | null>(null);
-  const take = useRef<Clip | null>(null);
+  const take = useRef<Take | null>(null);
+  const recordedMs = useRef(Infinity);
   const awaitingTake = useRef(false);
 
   const loadDemo = useCallback((): Promise<Clip | null> => {
@@ -139,10 +151,17 @@ export function useShadowingTurn(
   }, [text, update]);
 
   useEffect(() => {
+    if (!isRecording) return;
+    const startedAt = performance.now();
+    recordedMs.current = Infinity; // unknown until it stops
+    return () => { recordedMs.current = performance.now() - startedAt; };
+  }, [isRecording]);
+
+  useEffect(() => {
     // A take that lands together with a sentence change belongs to the old sentence.
     if (!audioBlob || !awaitingTake.current) return;
     awaitingTake.current = false;
-    take.current = { audio: audioBlob };
+    take.current = { audio: audioBlob, recordedMs: recordedMs.current };
     askCoach();
   }, [audioBlob, askCoach]);
 

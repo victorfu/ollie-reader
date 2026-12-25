@@ -126,6 +126,14 @@ const record = async () => {
   await click("停止");
   return finishTake();
 };
+/** Records for `ms` of wall-clock time, without waiting for it. */
+const recordFor = async (ms: number, take?: Blob) => {
+  const now = performance.now.bind(performance);
+  await click("錄音");
+  vi.spyOn(performance, "now").mockImplementation(() => now() + ms);
+  await click("停止");
+  return finishTake(take);
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -254,15 +262,34 @@ it("resends the same audio after the coach fails", async () => {
   expect(text()).not.toContain("教練現在沒辦法聽。");
 });
 
-it("keeps a take that cannot be decoded and lets her retry", async () => {
+it("keeps a longer take that cannot be decoded and lets her retry", async () => {
   await mount();
   mocks.decodeTo16k.mockRejectedValueOnce(new Error("EncodingError"));
-  await record();
+  await recordFor(600);
   expect(text()).toContain("教練現在沒辦法聽。");
   expect(button("聽我的").disabled).toBe(false);
   expect(mocks.requestShadowingFeedback).not.toHaveBeenCalled();
   await click("再請教練聽一次");
   expect(text()).toContain("整句很流暢！");
+});
+
+it("asks for another take when one under half a second cannot be decoded", async () => {
+  await mount();
+  mocks.decodeTo16k.mockRejectedValue(new Error("EncodingError"));
+  await recordFor(100);
+  expect(text()).toContain("好像沒有錄到聲音，再錄一次吧！");
+  expect(text()).not.toContain("教練現在沒辦法聽。");
+  expect(buttons("再請教練聽一次")).toHaveLength(0);
+  expect(mocks.requestShadowingFeedback).not.toHaveBeenCalled();
+});
+
+it("asks for another take when the recording is empty, however long it ran", async () => {
+  await mount();
+  mocks.decodeTo16k.mockRejectedValue(new Error("EncodingError"));
+  await recordFor(5000, new Blob([], { type: "audio/webm" }));
+  expect(text()).toContain("好像沒有錄到聲音，再錄一次吧！");
+  expect(buttons("再請教練聽一次")).toHaveLength(0);
+  expect(mocks.requestShadowingFeedback).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -300,6 +327,26 @@ it("disables recording when it is unsupported, and allows another try after a re
   expect(button("錄音").disabled).toBe(false);
   act(() => setRecorder({ error: null, isSupported: false }));
   expect(button("錄音").disabled).toBe(true);
+});
+
+it("recovers when the microphone is refused once and then allowed", async () => {
+  controls.startRecording.mockImplementationOnce(async () => {
+    setRecorder({ isStarting: true, audioUrl: null, audioBlob: null, error: null });
+    await Promise.resolve();
+    setRecorder({ isStarting: false, error: "raw recorder message" });
+    return false;
+  });
+  await mount();
+  await click("錄音");
+  expect(controls.startRecording).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("沒辦法使用麥克風。請到瀏覽器設定允許麥克風後再試。");
+  expect(text()).not.toContain("教練正在聽…");
+  expect(mocks.requestShadowingFeedback).not.toHaveBeenCalled();
+  await record();
+  expect(controls.startRecording).toHaveBeenCalledTimes(2);
+  expect(text()).not.toContain("沒辦法使用麥克風");
+  expect(mocks.requestShadowingFeedback).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("整句很流暢！");
 });
 
 it("drops pending advice when she moves on", async () => {
