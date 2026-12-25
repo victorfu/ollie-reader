@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { CarFront, Download, MicVocal, Play, RefreshCw, X } from "lucide-react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { CarFront, Download, Mic, MicVocal, Play, RefreshCw, X } from "lucide-react";
 import { SpeechActionButton } from "./SpeechActionButton";
 import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -7,7 +7,10 @@ import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, type DemoResult } from "../../services/speechDemo";
 import type { Speech } from "../../types/sentencePractice";
 import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
+import { lazyWithReload } from "../../utils/lazyWithReload";
 import { logger } from "../../utils/logger";
+
+const ShadowingPractice = lazyWithReload(() => import("./ShadowingPractice"));
 
 type DemoState =
   | { phase: "preparing"; done: number; total: number }
@@ -21,6 +24,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
   const [state, setState] = useState<DemoState | null>(null);
+  const [practising, setPractising] = useState(false);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -100,6 +104,17 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
           onClick={() => start("car")}
         />
         <SpeechActionButton
+          icon={Mic}
+          label={t("practice.shadow.open")}
+          position="top"
+          className="btn-outline btn-primary"
+          disabled={disabled || !!state}
+          onClick={() => {
+            stopSpeaking();
+            setPractising(true);
+          }}
+        />
+        <SpeechActionButton
           icon={RefreshCw}
           label={t("practice.demo.force")}
           position="top"
@@ -109,6 +124,15 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
           onClick={() => start("force")}
         />
       </div>
+      {practising && (
+        <Suspense fallback={(
+          <div className="fixed inset-0 z-50 grid place-items-center bg-background">
+            <span className="loading loading-spinner loading-lg" />
+          </div>
+        )}>
+          <ShadowingPractice speech={speech} onClose={() => setPractising(false)} />
+        </Suspense>
+      )}
       <dialog
         ref={dialog}
         className="modal modal-bottom sm:modal-middle"
