@@ -1,3 +1,5 @@
+import { resetVocabularyCache } from "../services/vocabularyCache";
+import { clearTranslationModel } from "../services/translationModelCache";
 import { FirebaseError } from "firebase/app";
 import type { User } from "firebase/auth";
 import {
@@ -116,6 +118,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       const sequence = ++verificationSequenceRef.current;
+      if (!currentUser || currentUserRef.current?.uid !== currentUser.uid) {
+        resetVocabularyCache();
+        clearTranslationModel();
+      }
       currentUserRef.current = currentUser;
       if (!currentUser) {
         needsAccessRecheckRef.current = false;

@@ -204,3 +204,30 @@ it("lowers reasoning effort only for dictionary lookups on models that accept it
   expect(await effort("gpt-5.5-pro", "word_details")).toBeUndefined();
   expect(await effort("gpt-5.5-pro-2026-04-23", "word_details")).toBeUndefined();
 });
+
+it("streams only text deltas and requires a completed response", async () => {
+  const events = [
+    { type: "response.created", secret: "private" },
+    { type: "response.output_text.delta", delta: "中文" },
+    { type: "response.completed", response: { status: "completed" } },
+  ];
+  const body = new TextEncoder().encode(events.map(e => "data: " + JSON.stringify(e) + "\r\n\r\n").join(""));
+  upstream.mockResolvedValue(new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of body) controller.enqueue(Uint8Array.of(byte));
+      controller.close();
+    },
+  }), { headers: { "Content-Type": "text/event-stream" } }));
+  const response = await post({ ...input, action: "word_details", stream: true });
+  expect(JSON.parse(upstream.mock.calls[0][1].body).stream).toBe(true);
+  expect(response.headers.get("content-type")).toContain("application/x-ndjson");
+  expect(await response.text()).toBe('{"delta":"中文"}\n{"done":true}\n');
+});
+
+it("rejects a stream cut off after an apparently complete JSON value", async () => {
+  upstream.mockResolvedValue(new Response('data: {"type":"response.output_text.delta","delta":"{}"}\n\n', {
+    headers: { "Content-Type": "text/event-stream" },
+  }));
+  const response = await post({ ...input, action: "word_details", stream: true });
+  await expect(response.text()).rejects.toThrow();
+});

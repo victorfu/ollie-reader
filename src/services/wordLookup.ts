@@ -1,0 +1,127 @@
+import type { Definition, VocabularyWord } from "../types/vocabulary";
+import { generateWordDetails } from "./aiService";
+import { addVocabularyWord, checkWordExists } from "./vocabularyService";
+import {
+  cachedWord, cacheRevision, lookupSession, notifyAdded, rememberWord, vocabularyKey,
+} from "./vocabularyCache";
+
+type Source = Pick<VocabularyWord, "sourceContext" | "sourcePdfName" | "sourcePage">;
+type Saved = { existingWord: VocabularyWord; isNew: boolean };
+export type SaveWord = () => Promise<Saved>;
+export interface LookupProgress {
+  preview: (definitions: Definition[]) => void;
+  ready: (word: VocabularyWord, save: SaveWord) => void;
+}
+
+interface Job {
+  controller: AbortController;
+  observers: Set<LookupProgress>;
+  preview?: Definition[];
+  draft?: [VocabularyWord, SaveWord];
+  result: Promise<Saved>;
+}
+
+const jobs = new Map<string, Job>();
+
+async function run(job: Job, uid: string, text: string, source: Source, session: AbortSignal): Promise<Saved> {
+  const signal = job.controller.signal;
+  signal.throwIfAborted();
+  const version = cacheRevision();
+  const word = text.toLowerCase();
+  const existing = await checkWordExists(uid, word);
+  signal.throwIfAborted();
+  if (existing) {
+    rememberWord(existing, version);
+    return { existingWord: existing, isNew: false };
+  }
+
+  const details = await generateWordDetails(text, signal, (definitions) => {
+    job.preview = definitions;
+    for (const observer of job.observers) observer.preview(definitions);
+  });
+  signal.throwIfAborted();
+  if (!details?.definitions.length) throw new Error("無法取得 AI 生成的內容");
+
+  const data = {
+    word, userId: uid,
+    ...(details.emoji && { emoji: details.emoji }),
+    definitions: details.definitions,
+    examples: details.examples,
+    synonyms: details.synonyms ?? [],
+    antonyms: details.antonyms ?? [],
+    ...(source.sourceContext && { sourceContext: source.sourceContext.trim() }),
+    ...(source.sourcePdfName && { sourcePdfName: source.sourcePdfName.trim() }),
+    ...(source.sourcePage && { sourcePage: source.sourcePage }),
+    tags: [],
+  };
+  const draft = { ...data, createdAt: new Date(), updatedAt: new Date(), reviewCount: 0 };
+  let saving: Promise<Saved> | undefined;
+  const persist = async () => {
+    session.throwIfAborted();
+    const added = await addVocabularyWord(data);
+    session.throwIfAborted();
+    const existingWord = added.word ?? { ...draft, id: added.id };
+    rememberWord(existingWord, version);
+    if (added.created) notifyAdded(existingWord);
+    return { existingWord, isNew: added.created };
+  };
+  const save = () => {
+    saving ??= persist().catch((error) => {
+      saving = undefined;
+      throw error;
+    });
+    return saving;
+  };
+  // Once validation finishes, dismissing a card must not cancel persistence.
+  job.draft = [draft, save];
+  for (const observer of job.observers) observer.ready(draft, save);
+  return save();
+}
+
+export async function lookupWord(
+  uid: string, text: string, source: Source = {}, signal: AbortSignal, progress?: LookupProgress,
+): Promise<Saved> {
+  signal.throwIfAborted();
+  const key = vocabularyKey(uid, text);
+  const hit = cachedWord(key);
+  if (hit) return { existingWord: hit, isNew: false };
+
+  const session = lookupSession();
+  let job = jobs.get(key);
+  if (!job || job.controller.signal.aborted) {
+    const current: Job = {
+      controller: new AbortController(),
+      observers: new Set(),
+      result: Promise.resolve().then(() => run(current, uid, text, source, session)).finally(() => {
+        session.removeEventListener("abort", cancel);
+        if (jobs.get(key) === current) jobs.delete(key);
+      }),
+    };
+    const cancel = () => current.controller.abort();
+    session.addEventListener("abort", cancel, { once: true });
+    jobs.set(key, current);
+    job = current;
+  }
+  // Each caller owns a subscription, even callers without a preview UI.
+  const observer: LookupProgress = {
+    preview: definitions => progress?.preview(definitions),
+    ready: (draft, save) => progress?.ready(draft, save),
+  };
+  job.observers.add(observer);
+  if (job.draft) observer.ready(...job.draft);
+  else if (job.preview) observer.preview(job.preview);
+  const detach = () => {
+    job.observers.delete(observer);
+    if (!job.observers.size && !job.draft) job.controller.abort();
+  };
+  signal.addEventListener("abort", detach, { once: true });
+  try {
+    const result = await job.result;
+    signal.throwIfAborted();
+    session.throwIfAborted();
+    return result;
+  } finally {
+    signal.removeEventListener("abort", detach);
+    detach();
+  }
+}

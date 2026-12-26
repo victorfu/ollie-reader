@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   generateContent: vi.fn(),
+  stream: vi.fn(),
   run: vi.fn(),
   gateRun: vi.fn(),
   blockProviderUntil: vi.fn(),
@@ -12,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../utils/firebaseUtil", () => ({
   GEMINI_MODEL_NAME: "gemini-test",
   firebaseApp: { options: { projectId: "project-test" } },
-  geminiModel: { generateContent: mocks.generateContent },
+  geminiModel: { generateContent: mocks.generateContent, generateContentStream: mocks.stream },
 }));
 vi.mock("./geminiRequestQueue", () => ({
   geminiRequestQueue: {
@@ -47,6 +48,20 @@ describe("generateGeminiContent", () => {
     });
     mocks.waitForSharedAvailability.mockResolvedValue(undefined);
     mocks.generateContent.mockResolvedValue({ response: {} });
+  });
+
+  it("streams inside the same queue and cross-tab gate", async () => {
+    const onDelta = vi.fn();
+    mocks.stream.mockResolvedValue({
+      stream: [{ text: () => "梨" }, { text: () => "子" }],
+      response: Promise.resolve({ text: () => "梨子", candidates: [{ finishReason: "STOP" }] }),
+    });
+    const result = await generateGeminiContent("pear", { action: "word_details", onDelta });
+    expect(result.response.text()).toBe("梨子");
+    expect(onDelta.mock.calls).toEqual([["梨"], ["子"]]);
+    expect(mocks.run).toHaveBeenCalledOnce();
+    expect(mocks.gateRun).toHaveBeenCalledOnce();
+    expect(mocks.generateContent).not.toHaveBeenCalled();
   });
 
   it("routes provider work through the singleton queue and passes its signal", async () => {

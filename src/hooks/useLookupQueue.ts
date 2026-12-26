@@ -1,3 +1,4 @@
+import type { LookupProgress, SaveWord } from "../services/wordLookup";
 import { useState, useCallback, useRef, useEffect } from "react";
 import type { VocabularyWord } from "../types/vocabulary";
 import { isAbortError } from "../utils/errorUtils";
@@ -20,8 +21,9 @@ export interface LookupItem {
   // For word lookups, the underlying vocabulary entry so the panel can
   // re-render the definitions (e.g. toggle Chinese gloss) without losing data.
   vocabularyWord?: VocabularyWord;
-  /** Short Chinese meaning shown until the full entry arrives. */
-  quickMeaning?: string;
+  preview?: VocabularyWord["definitions"];
+  saveStatus?: "pending" | "failed";
+  retrySave?: () => void;
 }
 
 type LookupOrAddWord = (
@@ -32,6 +34,7 @@ type LookupOrAddWord = (
     sourcePage?: number;
   },
   signal?: AbortSignal,
+  progress?: LookupProgress,
 ) => Promise<{
   success: boolean;
   existingWord?: VocabularyWord;
@@ -74,6 +77,7 @@ function clampLookupItems(items: LookupItem[]): LookupItem[] {
 export function useLookupQueue(
   lookupOrAddWord: LookupOrAddWord,
   formatDefinitionsForDisplay: FormatDefinitions,
+  uid?: string,
 ) {
   const [lookups, setLookups] = useState<LookupItem[]>([]);
   const [requestSignal, setRequestSignal] = useState(0);
@@ -82,6 +86,7 @@ export function useLookupQueue(
 
   useEffect(() => {
     unmountedRef.current = false;
+    setLookups([]);
     const controllers = controllersRef.current;
 
     return () => {
@@ -91,7 +96,7 @@ export function useLookupQueue(
       }
       controllers.clear();
     };
-  }, []);
+  }, [uid]);
 
   const activeCount = lookups.filter((l) => l.status === "loading").length;
 
@@ -184,7 +189,6 @@ export function useLookupQueue(
         sourcePdfName?: string;
         sourcePage?: number;
       },
-      getQuickMeaning?: (word: string, signal: AbortSignal) => Promise<string | null>,
     ): "duplicate" | "max_reached" | undefined => {
       signalRequest();
       const normalizedWord = word.trim().toLowerCase();
@@ -202,36 +206,47 @@ export function useLookupQueue(
 
       enqueueItem(item);
 
-      const signal = controllersRef.current.get(id)?.signal;
-      if (getQuickMeaning && signal) {
-        void getQuickMeaning(item.word, signal).then((quickMeaning) => {
-          if (!quickMeaning || signal.aborted || unmountedRef.current) return;
-          setLookups((prev) =>
-            prev.map((l) =>
-              l.id === id && l.status === "loading" ? { ...l, quickMeaning } : l,
-            ),
-          );
+      const patch = (updates: Partial<LookupItem>) => {
+        if (unmountedRef.current) return;
+        setLookups((prev) => prev.map((l) => l.id === id ? { ...l, ...updates } : l));
+      };
+      const complete = (word: VocabularyWord, isNew: boolean): Partial<LookupItem> => {
+        return {
+          status: "success", isNew, vocabularyWord: word, emoji: word.emoji,
+          result: formatDefinitionsForDisplay(word),
+          preview: undefined, saveStatus: undefined, retrySave: undefined,
+        };
+      };
+      let save: SaveWord | undefined;
+      const retrySave = async () => {
+        if (!save) return;
+        patch({ saveStatus: "pending" });
+        try {
+          const result = await save();
+          patch(complete(result.existingWord, result.isNew));
+        } catch {
+          patch({ saveStatus: "failed" });
+        }
+      };
+      fireAsync(id, async (signal) => {
+        const result = await lookupOrAddWord(item.word, context, signal, {
+          preview: (preview) => {
+            if (!signal.aborted && !save && controllersRef.current.has(id)) patch({ preview });
+          },
+          ready: (word, persist) => {
+            if (signal.aborted) return;
+            save = persist;
+            patch({
+              status: "success", saveStatus: "pending", vocabularyWord: word,
+              emoji: word.emoji, preview: undefined,
+            });
+          },
         });
-      }
-
-      fireAsync(
-        id,
-        (signal) =>
-          lookupOrAddWord(word.trim(), context, signal).then((result) => {
-            if (result.success && result.existingWord) {
-              return {
-                result: formatDefinitionsForDisplay(result.existingWord),
-                isNew: result.isNew,
-                emoji: result.existingWord?.emoji,
-                vocabularyWord: result.existingWord,
-              };
-            }
-            return {
-              status: "error",
-              error: result.message,
-            };
-          }),
-      );
+        if (signal.aborted) return null;
+        if (result.success && result.existingWord) return complete(result.existingWord, result.isNew);
+        if (save) return { saveStatus: "failed", retrySave };
+        return { status: "error", error: result.message };
+      });
 
       return undefined;
     },

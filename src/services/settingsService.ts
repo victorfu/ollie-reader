@@ -1,3 +1,4 @@
+import { modelVersion, rememberModel } from "./translationModelCache";
 import { doc, getDoc, setDoc, serverTimestamp } from "../utils/firestore";
 import { db } from "../utils/firebaseUtil";
 import type { UserSettings } from "../types/settings";
@@ -13,22 +14,26 @@ export const getUserSettings = async (
 ): Promise<UserSettings | null> => {
   try {
     const docRef = doc(db, SETTINGS_COLLECTION, userId);
+    const version = modelVersion();
     const docSnap = await getDoc(docRef);
 
     if (docSnap.exists()) {
       const data = docSnap.data();
+      const translationModel = typeof data.translationModel === "string" ? data.translationModel : null;
+      rememberModel(userId, translationModel, version);
       return {
         userId,
         ttsMode: data.ttsMode === "browser" ? "browser" : "api",
         ttsEngine: data.ttsEngine === "openai" ? "openai" : "edge",
         speechRate: (data.speechRate as number) ?? 1,
         readingMode: (data.readingMode as ReadingMode) || "word",
-        translationModel: typeof data.translationModel === "string" ? data.translationModel : null,
+        translationModel,
         createdAt: data.createdAt?.toDate(),
         updatedAt: data.updatedAt?.toDate(),
       };
     }
 
+    rememberModel(userId, null, version);
     return null;
   } catch (error) {
     console.error("Error getting user settings:", error);

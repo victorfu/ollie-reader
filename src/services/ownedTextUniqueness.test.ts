@@ -284,6 +284,16 @@ describe("user-owned text uniqueness", () => {
     expect(firestore.getDocs.mock.calls[0][0]).toContainEqual({ limit: 1 });
   });
 
+  it("checks a new word in one bounded query after backfill", async () => {
+    await addVocabularyWord(vocabularyEntry("river"));
+    firestore.getDocs.mockClear();
+    firestore.getDoc.mockClear();
+    await expect(checkWordExists("user-1", " PEAR ")).resolves.toBeNull();
+    expect(firestore.getDoc).not.toHaveBeenCalled();
+    expect(firestore.getDocs).toHaveBeenCalledOnce();
+    expect(firestore.getDocs.mock.calls[0][0]).toContainEqual({ where: ["normalizedWord", "==", "pear"] });
+  });
+
   it("finds a backfilled legacy record by its normalized word without a scan", async () => {
     await addVocabularyWord(vocabularyEntry("river"));
     firestore.getDocsFromServer.mockClear();

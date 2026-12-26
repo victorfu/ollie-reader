@@ -51,7 +51,7 @@ export function ShowSubtitlesPage() {
     startTranslation,
     dismissLookup,
     dismissAll,
-  } = useLookupQueue(lookupOrAddWord, formatDefinitionsForDisplay);
+  } = useLookupQueue(lookupOrAddWord, formatDefinitionsForDisplay, user?.uid);
 
   const speakSelection = () => {
     if (selectedText) speak(selectedText);

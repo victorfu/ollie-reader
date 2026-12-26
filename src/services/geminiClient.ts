@@ -23,6 +23,7 @@ export interface GenerateGeminiContentOptions {
   action: GeminiAction;
   signal?: AbortSignal;
   retry?: boolean;
+  onDelta?: (delta: string) => void;
 }
 
 const GEMINI_QUOTA_KEY = `${firebaseApp.options.projectId ?? "unknown-project"}:${GEMINI_MODEL_NAME}`;
@@ -37,6 +38,20 @@ export function generateGeminiContent(
       geminiCrossTabGate.run(
         async (providerSignal) => {
           try {
+            if (options.onDelta && geminiModel.generateContentStream) {
+              const result = await geminiModel.generateContentStream(prompt, { signal: providerSignal });
+              // Consume both branches inside the gate, including failures on either side.
+              const consume = async () => {
+                for await (const chunk of result.stream) {
+                  providerSignal.throwIfAborted();
+                  options.onDelta?.(chunk.text());
+                }
+              };
+              const [response] = await Promise.all([result.response, consume()]);
+              const reason = response.candidates?.[0]?.finishReason;
+              if (reason && reason !== "STOP") throw new Error("Incomplete Gemini translation");
+              return { response };
+            }
             return await geminiModel.generateContent(prompt, {
               signal: providerSignal,
             });

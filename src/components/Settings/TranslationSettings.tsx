@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../constants/api";
 import type { MessageKey } from "../../i18n/translate";
 import { useLanguage } from "../../hooks/useLanguage";
-import { getUserSettings, saveUserSettings } from "../../services/settingsService";
+import { saveTranslationModel } from "../../services/translationPreferences";
+import { getUserSettings } from "../../services/settingsService";
 import { apiFetch } from "../../utils/apiUtil";
 
 interface ModelCatalog {
@@ -51,7 +52,7 @@ export function TranslationSettings({ uid }: { uid?: string }) {
     if (!uid) return;
     setSaving(true);
     try {
-      await saveUserSettings(uid, { translationModel: value || null });
+      await saveTranslationModel(uid, value || null);
       setModel(value || null);
       setSaveFailed(false);
     } catch {

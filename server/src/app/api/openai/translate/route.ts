@@ -12,6 +12,7 @@ export async function POST(request: Request): Promise<Response> {
       deadline.abort(new ApiError("翻譯請求逾時，請稍後再試", 504));
     }, 110_000);
     const signal = AbortSignal.any([request.signal, deadline.signal]);
+    let streaming = false;
     try {
       signal.throwIfAborted();
       const identity = await waitWithSignal(verifyFirebaseToken(request), signal);
@@ -27,9 +28,18 @@ export async function POST(request: Request): Promise<Response> {
       }
       await verifyTranslationAccess(request, identity, signal);
       const text = await translateWithOpenAI(body, signal);
-      return Response.json({ text }, { headers });
+      if (typeof text === "string") return Response.json({ text }, { headers });
+      headers.set("Content-Type", "application/x-ndjson; charset=utf-8");
+      headers.set("X-Accel-Buffering", "no");
+      const bridge = new TransformStream<Uint8Array, Uint8Array>();
+      // Keep the same request deadline until the last chunk or disconnect.
+      streaming = true;
+      void text.pipeTo(bridge.writable, { signal })
+        .catch(() => deadline.abort())
+        .finally(() => clearTimeout(timer));
+      return new Response(bridge.readable, { headers });
     } finally {
-      clearTimeout(timer);
+      if (!streaming) clearTimeout(timer);
     }
   }, "POST");
 }

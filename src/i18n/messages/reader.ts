@@ -74,6 +74,9 @@ export const readerZh = {
   // Lookup results (word panel + subtitles lookup panel)
   "reader.lookup.title": "查詢結果",
   "reader.lookup.saved": "已加入生詞本",
+  "reader.lookup.saving": "正在加入生詞本…",
+  "reader.lookup.saveFailed": "儲存失敗",
+  "reader.lookup.retrySave": "重新儲存",
   "reader.lookup.seenBefore": "之前查過",
   "reader.lookup.loadingDetails": "正在補上完整解釋...",
   "reader.lookup.cancel": "取消查詢",
@@ -249,6 +252,9 @@ export const readerEn: Record<keyof typeof readerZh, string> = {
 
   "reader.lookup.title": "Lookup Results",
   "reader.lookup.saved": "Saved to word book",
+  "reader.lookup.saving": "Saving to word book…",
+  "reader.lookup.saveFailed": "Could not save",
+  "reader.lookup.retrySave": "Retry save",
   "reader.lookup.seenBefore": "Looked up before",
   "reader.lookup.loadingDetails": "Adding the full explanation…",
   "reader.lookup.cancel": "Cancel lookup",

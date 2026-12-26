@@ -1,3 +1,4 @@
+import { invalidateWord } from "./vocabularyCache";
 import {
   collection,
   updateDoc,
@@ -489,6 +490,7 @@ export const updateReviewStats = async (
   };
 
   await updateDoc(docRef, updates);
+  invalidateWord(wordId);
 };
 
 // Get a single vocabulary word
@@ -519,12 +521,14 @@ export const updateVocabularyWord = async (
   });
 
   await updateDoc(docRef, cleanedData);
+  invalidateWord(wordId);
 };
 
 // Delete a vocabulary word
 export const deleteVocabularyWord = async (wordId: string): Promise<void> => {
   const docRef = doc(db, COLLECTION_NAME, wordId);
   await deleteDoc(docRef);
+  invalidateWord(wordId);
 };
 
 // Check if word already exists for user
@@ -535,6 +539,11 @@ export const checkWordExists = async (
   const trimmedWord = word.trim();
   const normalizedWord = normalizeUniqueText(trimmedWord);
   if (!normalizedWord) return null;
+
+  // After backfill this covers both deterministic and legacy document ids.
+  if (isAccountNormalized(userId)) {
+    return findNormalizedVocabularyWord(userId, normalizedWord);
+  }
 
   // New records use a deterministic id, so the common lookup is O(1).
   const deterministicId = await createOwnedTextDocumentId(

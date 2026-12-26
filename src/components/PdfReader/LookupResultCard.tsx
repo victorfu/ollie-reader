@@ -109,8 +109,22 @@ export const LookupResultCard = memo(
           </p>
         )}
 
-        {item.status === "loading" && showChinese && item.quickMeaning && (
-          <p className="mt-2 text-base font-medium leading-snug">{item.quickMeaning}</p>
+        {item.saveStatus === "pending" && (
+          <p role="status" className="text-xs text-base-content/60"><T k="reader.lookup.saving" /></p>
+        )}
+        {item.saveStatus === "failed" && (
+          <div role="alert" className="flex items-center gap-2 text-sm text-error">
+            <T k="reader.lookup.saveFailed" />
+            <button type="button" className="btn btn-ghost min-h-11 text-accent" onClick={item.retrySave}>
+              <T k="reader.lookup.retrySave" />
+            </button>
+          </div>
+        )}
+        {item.preview && (
+          <DefinitionList
+            word={{ definitions: item.preview.filter((d) => showChinese || d.definition), examples: [] }}
+            showChinese={showChinese}
+          />
         )}
 
         {item.status === "loading" && (
@@ -121,7 +135,7 @@ export const LookupResultCard = memo(
                 k={
                   isTranslation
                     ? "reader.lookup.translating"
-                    : showChinese && item.quickMeaning
+                    : item.preview?.length
                       ? "reader.lookup.loadingDetails"
                       : "reader.lookup.searching"
                 }

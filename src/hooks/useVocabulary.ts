@@ -1,3 +1,4 @@
+import { lookupWord, type LookupProgress } from "../services/wordLookup";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useAuth } from "./useAuth";
 import {
@@ -261,6 +262,7 @@ export const useVocabulary = () => {
         sourcePage?: number;
       },
       signal?: AbortSignal,
+      progress?: LookupProgress,
     ): Promise<{
       success: boolean;
       existingWord?: VocabularyWord;
@@ -294,89 +296,11 @@ export const useVocabulary = () => {
       setError(null);
 
       try {
-        // Check if word already exists
-        const existingWord = await checkWordExists(
-          user.uid,
-          trimmedWord.toLowerCase(),
-        );
-        if (existingWord) {
-          // Word exists, return its definition
-          return {
-            success: true,
-            existingWord,
-            isNew: false,
-            message: "Word found in vocabulary",
-          };
-        }
-
-        // Check if aborted
-        if (effectiveSignal.aborted) {
-          return { success: false, isNew: false, message: "Request cancelled" };
-        }
-
-        // Word doesn't exist, fetch details and add it
-        const details = await generateWordDetails(trimmedWord, effectiveSignal);
-
-        // Check if aborted
-        if (effectiveSignal.aborted) {
-          return { success: false, isNew: false, message: "Request cancelled" };
-        }
-
-        if (!hasUsableWordDetails(details)) {
-          return {
-            success: false,
-            isNew: false,
-            message: AI_DETAILS_UNAVAILABLE_MESSAGE,
-          };
-        }
-
-        // Create vocabulary word
-        const newWord: Omit<
-          VocabularyWord,
-          "id" | "createdAt" | "updatedAt" | "reviewCount"
-        > = {
-          word: trimmedWord.toLowerCase(),
-          userId: user.uid,
-          ...(details?.emoji && { emoji: details.emoji }),
-          definitions: details?.definitions || [],
-          examples: details?.examples || [],
-          synonyms: details?.synonyms || [],
-          antonyms: details?.antonyms || [],
-          ...(context?.sourceContext && {
-            sourceContext: context.sourceContext.trim(),
-          }),
-          ...(context?.sourcePdfName && {
-            sourcePdfName: context.sourcePdfName.trim(),
-          }),
-          ...(context?.sourcePage && { sourcePage: context.sourcePage }),
-          tags: [],
-        };
-
-        const added = await addVocabularyWord(newWord);
-
-        if (!added.created && added.word) {
-          return {
-            success: true,
-            existingWord: added.word,
-            isNew: false,
-            message: "Word found in vocabulary",
-          };
-        }
-
-        // Return the newly created word with its details
-        const createdWord: VocabularyWord = {
-          ...newWord,
-          id: added.id,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          reviewCount: 0,
-        };
-
+        const result = await lookupWord(user.uid, trimmedWord, context, effectiveSignal, progress);
         return {
           success: true,
-          existingWord: createdWord,
-          isNew: true,
-          message: "Word added to vocabulary",
+          ...result,
+          message: result.isNew ? "Word added to vocabulary" : "Word found in vocabulary",
         };
       } catch (err) {
         // Ignore abort errors
@@ -384,7 +308,7 @@ export const useVocabulary = () => {
           return { success: false, isNew: false, message: "Request cancelled" };
         }
         const message = getFirestoreErrorMessage(err, "Failed to lookup word");
-        setError(message);
+        if (!progress) setError(message);
         return { success: false, isNew: false, message };
       } finally {
         if (!signal) {

@@ -8,7 +8,8 @@ import type { SentenceKeyWord } from "../types/sentenceTranslation";
 import type { PartOfSpeech } from "../types/game";
 import { normalizePartOfSpeech } from "../utils/partOfSpeech";
 import { generateTranslationText } from "./translationClient";
-import { readTranslationModel } from "./translationPreferences";
+import type { Definition } from "../types/vocabulary";
+import { dictionaryPreview } from "./dictionaryPreview";
 import { generateGeminiContent } from "./geminiClient";
 import { isTranslationServiceError } from "./translationErrors";
 import { isGeminiRateLimitError } from "./geminiErrorPolicy";
@@ -85,24 +86,29 @@ export function parseJsonResponse(text: string): unknown {
 export async function generateWordDetails(
   word: string,
   signal?: AbortSignal,
+  preview?: (definitions: Definition[]) => void,
 ): Promise<WordDetails | null> {
   try {
     if (signal?.aborted) return null;
 
-    const responseText = await generateTranslationText("word_details", word, signal);
+    const responseText = await generateTranslationText(
+      "word_details", word, signal, preview && dictionaryPreview(preview),
+    );
 
     if (signal?.aborted) return null;
 
     const wordData = parseJsonResponse(responseText) as Record<string, unknown>;
 
-    const details: WordDetails = {
-      definitions: (wordData.definitions as WordDetails["definitions"]) || [],
-      examples: normalizeExamples(wordData.examples),
-    };
-
-    if (wordData.emoji) {
-      details.emoji = wordData.emoji as string;
-    }
+    const definitions = wordData.definitions;
+    if (!Array.isArray(definitions) || !definitions.length || !definitions.every((entry) =>
+      entry && ["partOfSpeech", "definition", "definitionChinese"].every((field) =>
+        typeof entry[field] === "string" && entry[field].trim(),
+      ),
+    )) return null;
+    const examples = normalizeExamples(wordData.examples);
+    if (preview && examples.length !== definitions.length) return null;
+    const details: WordDetails = { definitions, examples };
+    if (typeof wordData.emoji === "string" && wordData.emoji) details.emoji = wordData.emoji;
 
     return details;
   } catch (err) {
@@ -278,24 +284,6 @@ export async function getWordDefinition(
     if (isAbortError(err)) return null;
     if (isTranslationServiceError(err)) throw err;
     logger.error("Error getting word definition:", err);
-    return null;
-  }
-}
-
-/**
- * A one-line Chinese meaning to show while the full entry is generated. Only
- * for OpenAI models: Gemini requests run one at a time, so asking twice would
- * delay the full entry. Best effort, so failures are left to that entry.
- */
-export async function getQuickMeaning(
-  word: string,
-  signal?: AbortSignal,
-): Promise<string | null> {
-  try {
-    if (!(await readTranslationModel()) || signal?.aborted) return null;
-    return await getWordDefinition(word, signal);
-  } catch (err) {
-    logger.warn("Quick meaning unavailable:", err);
     return null;
   }
 }

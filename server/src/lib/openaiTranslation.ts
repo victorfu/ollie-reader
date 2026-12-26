@@ -17,13 +17,14 @@ function supportsLowEffort(model: string): boolean {
   return /^gpt-(?:[5-9]|[1-9]\d+)(?:[.-]|$)/.test(model) && !/-(?:pro|chat)(?:-|$)/.test(model);
 }
 
-export async function translateWithOpenAI(body: unknown, signal: AbortSignal): Promise<string> {
+export async function translateWithOpenAI(body: unknown, signal: AbortSignal): Promise<string | ReadableStream<Uint8Array>> {
   if (!body || typeof body !== "object") throw new ApiError("請提供翻譯內容", 400);
   const { action, text, model } = body as Record<string, unknown>;
   if (typeof action !== "string" || !Object.hasOwn(translationPrompts, action)) {
     throw new ApiError("不支援的翻譯操作", 400);
   }
   if (typeof text !== "string" || !text.trim()) throw new ApiError("翻譯文字不可空白", 400);
+  const stream = action === "word_details" && (body as Record<string, unknown>).stream === true;
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) throw new ApiError("伺服器尚未設定 OpenAI API 金鑰", 503);
 
@@ -43,11 +44,15 @@ export async function translateWithOpenAI(body: unknown, signal: AbortSignal): P
         input: translationPrompts[action as TranslationAction](text),
         max_output_tokens: model === "gpt-4o-2024-05-13" ? 4096 : 8192,
         store: false,
+        ...(stream && { stream: true }),
         ...(DICTIONARY_ACTIONS.has(action) && supportsLowEffort(model) && { reasoning: { effort: "low" } }),
       }),
     });
     if (response.status === 429) throw new ApiError("OpenAI 已達使用額度或請求頻率上限，請稍後再試", 429);
     if (!response.ok) throw new ApiError("OpenAI 請求失敗，請確認伺服器金鑰與模型權限", 502);
+    if (stream && response.body && response.headers.get("content-type")?.includes("text/event-stream")) {
+      return dictionaryStream(response.body);
+    }
     const result = await response.json() as { status: string; output?: ResponseMessage[] };
     if (result.status === "completed" && Array.isArray(result.output)) {
       const answer = result.output.filter((item) => item.type === "message")
@@ -62,4 +67,35 @@ export async function translateWithOpenAI(body: unknown, signal: AbortSignal): P
     if (err instanceof ApiError) throw err;
     throw new ApiError("無法取得 OpenAI 回應，請稍後再試", 502);
   }
+}
+
+// Forward only answer text. A closed connection alone is never proof of success.
+function dictionaryStream(body: ReadableStream<Uint8Array>) {
+  let buffer = "";
+  let completed = false;
+  const decoder = new TextDecoder();
+  return body.pipeThrough(new TransformStream<Uint8Array, string>({
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = events.pop()!;
+      for (const event of events) {
+        const data = event.split(/\r?\n/).filter(line => line.startsWith("data:"))
+          .map(line => line.slice(5).trimStart()).join("\n");
+        if (!data || data === "[DONE]" || completed) continue;
+        const message = JSON.parse(data);
+        if (message.type === "response.output_text.delta" && typeof message.delta === "string") {
+          controller.enqueue(JSON.stringify({ delta: message.delta }) + "\n");
+        } else if (message.type === "response.completed" && message.response?.status === "completed") {
+          completed = true;
+          controller.enqueue('{"done":true}\n');
+        } else if (["response.failed", "response.incomplete", "error"].includes(message.type)) {
+          throw new Error("Incomplete translation");
+        }
+      }
+    },
+    flush() {
+      if (!completed) throw new Error("Incomplete translation");
+    },
+  })).pipeThrough(new TextEncoderStream());
 }

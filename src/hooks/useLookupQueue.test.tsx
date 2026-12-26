@@ -27,21 +27,21 @@ afterEach(() => act(() => root.unmount()));
 it("shows a quick meaning until the full entry arrives", async () => {
   let finish!: (value: unknown) => void;
   lookup.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-  await act(async () => { queue.startLookup("replies", undefined, async () => "回覆"); });
-  expect(queue.lookups[0]).toMatchObject({ status: "loading", quickMeaning: "回覆" });
+  await act(async () => { queue.startLookup("replies"); });
+  act(() => lookup.mock.calls[0][3].preview([{ definitionChinese: "回覆" }]));
+  expect(queue.lookups[0]).toMatchObject({ status: "loading", preview: [{ definitionChinese: "回覆" }] });
   await act(async () => finish({ success: true, existingWord: word, isNew: true }));
   expect(queue.lookups[0]).toMatchObject({ status: "success", isNew: true, vocabularyWord: word });
 });
 
 it("ignores a quick meaning that arrives after the full entry", async () => {
-  let quick!: (value: string) => void;
   lookup.mockResolvedValue({ success: true, existingWord: word, isNew: false });
   await act(async () => {
-    queue.startLookup("replies", undefined, () => new Promise((resolve) => { quick = resolve; }));
+    queue.startLookup("replies");
   });
-  await act(async () => quick("回覆"));
+  act(() => lookup.mock.calls[0][3].preview([{ definitionChinese: "回覆" }]));
   expect(queue.lookups[0].status).toBe("success");
-  expect(queue.lookups[0].quickMeaning).toBeUndefined();
+  expect(queue.lookups[0].preview).toBeUndefined();
 });
 
 it("cancels the request when a running lookup is dismissed", async () => {
@@ -51,4 +51,23 @@ it("cancels the request when a running lookup is dismissed", async () => {
   act(() => queue.dismissLookup(queue.lookups[0].id));
   expect(signal.aborted).toBe(true);
   expect(queue.lookups).toHaveLength(0);
+});
+
+it("keeps full definitions on a failed save and retries persistence alone", async () => {
+  let fail!: () => void;
+  const save = vi.fn().mockResolvedValue({ existingWord: { ...word, id: "saved" }, isNew: true });
+  lookup.mockImplementation((_word, _context, _signal, progress) => {
+    progress.ready(word, save);
+    return new Promise(resolve => { fail = () => resolve({ success: false, isNew: false }); });
+  });
+  await act(async () => { queue.startLookup("replies"); });
+  expect(queue.lookups[0]).toMatchObject({ status: "success", saveStatus: "pending", vocabularyWord: word });
+  expect(queue.lookups[0].isNew).toBeUndefined();
+  await act(async () => fail());
+  expect(queue.lookups[0]).toMatchObject({ saveStatus: "failed", vocabularyWord: word });
+  await act(async () => { await queue.lookups[0].retrySave?.(); });
+  expect(queue.lookups[0].vocabularyWord?.id).toBe("saved");
+  expect(queue.lookups[0].isNew).toBe(true);
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledOnce();
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logger } from "../utils/logger";
 import { usePdfState } from "../hooks/usePdfState";
 import { useSpeechState } from "../hooks/useSpeechState";
@@ -7,7 +7,6 @@ import { usePdfWorker } from "../hooks/usePdfWorker";
 import { useVocabulary, formatDefinitionsForDisplay } from "../hooks/useVocabulary";
 import { useLookupQueue, type LookupItem } from "../hooks/useLookupQueue";
 import { useRecentWords } from "../hooks/useRecentWords";
-import { getQuickMeaning } from "../services/aiService";
 import { useAuth } from "../hooks/useAuth";
 import { useSettings } from "../hooks/useSettings";
 import { useVocabularySearch } from "../hooks/useVocabularySearch";
@@ -56,7 +55,6 @@ function PdfReader() {
   const {
     vocabularyPanelMode,
     updateVocabularyPanelMode,
-    showChineseTranslation,
   } = useSettings();
   const isDesktop = useIsDesktop();
   const isDocked = vocabularyPanelMode === "docked" && isDesktop;
@@ -190,29 +188,9 @@ function PdfReader() {
     startTranslation,
     dismissLookup,
     dismissAll,
-  } = useLookupQueue(lookupOrAddWord, formatDefinitionsForDisplay);
+  } = useLookupQueue(lookupOrAddWord, formatDefinitionsForDisplay, user?.uid);
 
-  const recentWords = useRecentWords(
-    wordPanelOpen,
-    lookups.filter((item) => item.isNew).length,
-  );
-  const quickMeaning = showChineseTranslation ? getQuickMeaning : undefined;
-
-  // Handlers for child components
-  const onInputChange: React.ChangeEventHandler<HTMLInputElement> = (e) => {
-    const file = e.target.files?.[0] ?? null;
-    handleFileChange(file);
-  };
-
-  const onDrop: React.DragEventHandler<HTMLDivElement> = (e) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0] ?? null;
-    handleFileChange(file);
-  };
-
-  const onDragOver: React.DragEventHandler<HTMLDivElement> = (e) => {
-    e.preventDefault();
-  };
+  const recentWords = useRecentWords(wordPanelOpen);
 
   const speakSelection = () => {
     if (selectedText) {
@@ -230,7 +208,7 @@ function PdfReader() {
     const result = startLookup(word, {
       sourceContext: trimmedText,
       sourcePdfName: selectedFile?.name,
-    }, quickMeaning);
+    });
 
     if (result === "duplicate") {
       addToast(t("reader.toast.lookupInProgress", { word }), "info");
@@ -249,7 +227,7 @@ function PdfReader() {
 
     const result = startLookup(trimmed, {
       sourcePdfName: selectedFile?.name,
-    }, quickMeaning);
+    });
 
     if (result === "duplicate") {
       addToast(t("reader.toast.lookupInProgress", { word: trimmed }), "info");
@@ -286,28 +264,36 @@ function PdfReader() {
     else translateText(item.word);
   };
 
-  const handleClearCache = async () => {
-    setIsClearingCache(true);
-    try {
-      await clearPdfCache();
-      addToast(t("reader.toast.cacheCleared"), "success");
-    } catch (error) {
-      logger.error("Error clearing cache:", error);
-      addToast(t("reader.toast.clearCacheFailed"), "error");
-    } finally {
-      setIsClearingCache(false);
-    }
-  };
-
-  const uploadAreaProps = {
-    selectedFile,
-    speechSupported,
-    onFileChange: onInputChange,
-    onDrop,
-    onDragOver,
-    onClearCache: pdfUrl ? handleClearCache : undefined,
-    isClearingCache,
-  };
+  // Streaming definition updates must not invalidate PdfViewer's memoized pages.
+  const uploadArea = useMemo(() => {
+    const handleClearCache = async () => {
+      setIsClearingCache(true);
+      try {
+        await clearPdfCache();
+        addToast(t("reader.toast.cacheCleared"), "success");
+      } catch (error) {
+        logger.error("Error clearing cache:", error);
+        addToast(t("reader.toast.clearCacheFailed"), "error");
+      } finally {
+        setIsClearingCache(false);
+      }
+    };
+    return (
+      <UploadArea
+        selectedFile={selectedFile}
+        speechSupported={speechSupported}
+        variant={pdfUrl ? "toolbar" : "card"}
+        onFileChange={event => handleFileChange(event.target.files?.[0] ?? null)}
+        onDrop={event => {
+          event.preventDefault();
+          handleFileChange(event.dataTransfer.files?.[0] ?? null);
+        }}
+        onDragOver={event => event.preventDefault()}
+        onClearCache={pdfUrl ? handleClearCache : undefined}
+        isClearingCache={isClearingCache}
+      />
+    );
+  }, [selectedFile, speechSupported, pdfUrl, handleFileChange, clearPdfCache, isClearingCache, addToast, t]);
 
   // One prop bag, one source of truth: whichever shell is mounted receives the
   // exact same panel state.
@@ -341,7 +327,7 @@ function PdfReader() {
           bar. */}
       {!pdfUrl && (
         <div className="relative shrink-0">
-          <UploadArea {...uploadAreaProps} />
+          {uploadArea}
         </div>
       )}
 
@@ -389,9 +375,7 @@ function PdfReader() {
               speakingText={speakingText}
               initialScrollPosition={initialScrollPosition}
               onScrollPositionChange={saveScrollPosition}
-              headerActions={
-                <UploadArea {...uploadAreaProps} variant="toolbar" />
-              }
+              headerActions={uploadArea}
             />
           </div>
 
