@@ -66,6 +66,10 @@ it("keeps competition delivery separate from the quoted script", async () => {
   const { response } = JSON.parse(socket.send.mock.calls[0][0]);
   expect(response.instructions).toContain("elementary-school");
   expect(response.instructions).toContain("verbatim");
+  // The wording rule leads, so delivery notes cannot outweigh it.
+  expect(response.instructions.indexOf("verbatim")).toBeLessThan(response.instructions.indexOf("elementary-school"));
+  expect(response.instructions).toMatch(/Do not add, drop, replace, reorder or repeat any word/);
+  expect(response.instructions).not.toMatch(/winning|stage/i);
   expect(response.instructions).not.toContain(text);
   expect(response.input[0].content[0].text).toBe(text);
   emit("response.output_audio.delta", { delta: "AQI=" });

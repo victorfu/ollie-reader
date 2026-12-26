@@ -1,6 +1,8 @@
 import { supabase, STORAGE_BUCKET } from "../utils/supabaseClient";
 
-export const DEMO_PROFILE = "competition:marin:v1";
+// Bump the version when the server's delivery instructions change, so demos
+// made with the old ones are not served from the cache or storage.
+export const DEMO_PROFILE = "competition:marin:v2";
 
 function demoFolder(userId: string, speechId: string) {
   if (![userId, speechId].every(id => id && !/[\\/]/.test(id) && id !== "." && id !== "..")) {
