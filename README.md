@@ -1,303 +1,63 @@
-<div align="center">
-
-<img src="public/icon-512x512.png" alt="Ollie Reader" width="120" height="120" />
-
 # Ollie Reader
 
-**An AI-assisted English-learning workspace for reading, listening, speaking, practice, and games.**
+Ollie Reader 是給英語學習者使用的 Web 應用程式。閱讀 PDF 時可以選字查義、聽發音、保留原句，再到生詞本搜尋，或到單字練習完成作業。也支援 Podcast、字幕、口說課程、演講跟讀、試題與遊戲。
 
-Read PDFs and show transcripts, listen to podcasts, build a vocabulary and sentence book, practise saved words with generated spelling homework, rehearse speeches, practise school papers, and reinforce vocabulary through browser games. A standalone Next.js API and an optional macOS companion provide Edge TTS, URL fetching, podcast resolution, and other backend features; PDF text is extracted in the browser.
+## 本機開發
 
-[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white&style=flat-square)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white&style=flat-square)](https://www.typescriptlang.org)
-[![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white&style=flat-square)](https://vite.dev)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?logo=tailwindcss&logoColor=white&style=flat-square)](https://tailwindcss.com)
-[![Firebase](https://img.shields.io/badge/Firebase-12-FFCA28?logo=firebase&logoColor=black&style=flat-square)](https://firebase.google.com)
-[![Supabase](https://img.shields.io/badge/Supabase-2-3FCF8E?logo=supabase&logoColor=white&style=flat-square)](https://supabase.com)
-[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white&style=flat-square)](https://nextjs.org)
-[![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&logoColor=white&style=flat-square)](https://web.dev/progressive-web-apps/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
+使用 Node.js 24 和 npm，在專案根目錄執行。Web 與 API 各有自己的 lockfile。
 
-</div>
-
----
-
-## Overview
-
-Ollie Reader is a responsive web app for Chinese-speaking English learners. Its main workspace requires Google sign-in and an allow-listed account. It combines a PDF learning workspace with bilingual Gemini assistance, a vocabulary and sentence book, word-practice homework, speech and sentence practice, exam practice, show transcripts, podcasts, audio uploads, and games.
-
-The UI follows macOS Human Interface Guidelines adapted for the web: a collapsible desktop source list, mobile drawer navigation, hairline borders, restrained translucent surfaces, light/dark themes, and touch-friendly controls. The app can be installed as a PWA. Built assets are precached, while exam images, Google Fonts, and bundled transcripts use targeted runtime caches; cloud-backed features still require their services.
-
-## Features
-
-| Feature | What it does |
-|---|---|
-| **PDF Reader** (閱讀器) | Opens local or remote PDFs with `react-pdf`; supports word or range selection, bilingual lookup, translation, TTS, and saving words or translated sentences. Page text comes from the PDF.js text layer in the browser. OIKID booking records can load lesson PDFs through the standalone server when it has OIKID credentials. |
-| **Smart Vocabulary Book** (生詞本) | One newest-first feed of saved words and translated sentences, filterable by all/words/sentences, with search across both. Words store bilingual AI definitions and examples, tags, flashcards, and pronunciation practice through the Web Speech API. Smart review prioritises unseen, older, remembered, and forgotten items; it is not an SM-2-style spaced-repetition scheduler. Words on the bundled CEFR list show their level (A1–C2) as a badge; other words show an estimate (≈B1) if one was stored earlier. |
-| **Word Practice** (單字練習) | An English homework book. One button starts today's homework from the vocabulary book: 5 new words by default (3–10 in the parent settings), chosen missed-first, then by level A1→C2, then oldest saved first, plus due review words (up to 10 by default, 0–20 in the parent settings). Each new word gets its own page: look and listen, copy it three times, write it from memory, fill it into its example sentence with the word blanked out (skipped when no saved example uses the word), and write a sentence (only checked locally for the word and a minimum length), then a dictation of the new and review words, where the word, a sentence, and the word are read aloud and typed. Wrong words are corrected by copying them three times, and a word spelled right moves up a spaced-review ladder (1, 3, 7, 14, 30 days) while a missed one comes back sooner. When the homework is handed in, all its sentences go to Gemini in a single request for a short Traditional Chinese comment and, when needed, a corrected sentence; parents read the sentences and comments on the finished screen and in the history. A failed review leaves the homework complete and can be retried. Nothing else in Word Practice calls Gemini. Handing in a homework pays gacha coins into the wallet shared with Word Adventure, kept a bit below the adventure's rate: 20 for handing in, 3 per correct dictation word, 10 for a perfect dictation, plus 10 for the day's first homework and a streak bonus of 5 per extra day in a row (up to 20). The coins are paid in the same transaction that completes the homework, so they are never paid twice, and the finished screen shows where they came from. The amounts, the starting CEFR level, and abandoning a homework live in a collapsed parent-settings section. Progress saves to Firestore after every step, so Ollie can rest and continue from the same place. |
-| **English Speech** (英文演講) | Splits and translates pasted text with Gemini, organises reusable speech collections, supports drag-to-reorder sentences, per-word lookup, and sentence/all-speech playback. |
-| **Speech Practice** (演講練習) | Generates topic scripts, records timed practice with pause/resume controls, and keeps history with playback. Metadata and scripts live in Firestore; private recording files live in Supabase Storage. |
-| **Audio Library** (音訊庫) | Uploads and organises MP3, WAV, M4A, WebM, OGG, AAC, and MP4 learning audio. Firestore stores metadata and private Supabase Storage serves short-lived signed playback URLs. |
-| **Podcast Listening** (Podcast 聽力) | Accepts Apple Podcasts show links with episode selection, or resolves an episode link to its exact RSS enclosure and plays it in the app, with seek, ±10 seconds, and 0.75–1.5× speed. |
-| **Show Subtitles** (影集字幕) | Reads the bundled *Gabby's Dollhouse* transcripts across seasons 1–10 and 12 with the same lookup, translate, speak, and save workflow used by the reader. |
-| **Basic Academic Competency Test** (基本學力測驗) | Chinese, mathematics, and English papers with section/full-paper sessions, immediate feedback, wrong-answer retry, local best-score tracking, and random mixed-subject papers. |
-| **Word Adventure & Gacha** | Runs vocabulary quiz stages and boss battles from the learner's word pool, with achievements and cloud-synced tokens used by the Popular Character Gacha collection. |
-| **Little Games** (小遊戲) | The game hub opens each game in its own browser tab: Word Adventure, Popular Character Gacha, Cinnamoroll 3D Companion (大耳狗 3D 夥伴; pet his head and he reacts, in development, no save data), Sweetheart Defenders (tower defence, in development, cloud save), Mushroom Adventure, Meteor Glider, and Bunny Jumper. |
-| **Settings** (設定) | Theme, speech mode (Edge TTS, system voices, or OpenAI), speech rate, the gacha empty-capsule rate, a device-only "show all gacha entries" view, and game progress reset. |
-| **Desktop Companion** | Adds a loopback FastAPI service and PySide6 menu-bar app. Piper and Kokoro run offline. Edge TTS, OIKID, and remote URL fetching still need network access. |
-
-## Tech stack
-
-- **React 19**, **React Router 7**, and strict **TypeScript 5.9**
-- **Vite 7** with **vite-plugin-pwa** and lazy route-level code splitting
-- **Tailwind CSS 4**, **DaisyUI 5**, OKLCH design tokens, **Framer Motion**, and **lucide-react** icons
-- **Firebase 12** for Google Auth, the `allowedUsers/{email}` access check, Firestore, App Check, and Firebase AI Logic
-- **Gemini 3.5 Flash-Lite** through `firebase/ai` and `GoogleAIBackend` for text features; the frontend does not read a standalone Gemini API key
-- **Supabase 2** for private audio/recording object storage, authenticated with Firebase ID tokens and protected by Storage RLS
-- **react-pdf** for browser PDF rendering and text extraction (the only PDF text source)
-- **Web Speech API**, **MediaRecorder**, IndexedDB, and local storage for browser-native speech, recording, and device-local caches/preferences
-- **Vitest** for Web (jsdom) and server (Node) tests; **Playwright** for the podcast browser smoke test
-- **Server:** Next.js 16 on Node.js 24 (deployed to Vercel), vendored `msedge-tts`, and `firebase-admin`
-- **Desktop:** Python, PySide6, FastAPI, Piper, Kokoro ONNX, Edge TTS, and PyInstaller
-
-## Getting started
-
-### Prerequisites
-
-- **Node.js `^20.19.0` or `>=22.12.0`** and npm for the Web app (the requirement imposed by the current Vite version); **Node.js 24** for `server/`
-- A Firebase project configured for Google Auth, Firestore, App Check with reCAPTCHA v3, and Firebase AI Logic
-- An `allowedUsers/{email}` Firestore document for each authorised account, backed by matching Firestore Security Rules
-- A Supabase project with a private `ollie-reader` Storage bucket, Firebase Third-Party Auth, and RLS policies matching the Firebase user ID
-- For backend TTS/URL/OIKID/Podcast features, the standalone [`server/`](server/README.md) API
-
-Firestore security rules live in [`firestore.rules`](firestore.rules) and indexes in [`firestore.indexes.json`](firestore.indexes.json): each allow-listed user can reach only their own data, so every query on a shared collection must filter by `userId`. Supabase policies/schema are deployment infrastructure kept outside the repository. The standalone Next.js API in [`server/`](server/README.md) provides Edge TTS, URL fetching, OIKID bookings, version checks, and Podcast resolution.
-
-### Install and run
-
-```bash
-npm install
-cp .env.development.example .env.development
-npm run dev
-```
-
-`npm run dev` starts the Vite development server at `http://localhost:5173` and the API server in `server/` at `http://localhost:3000` together (run `npm run setup:server` once first). Use `npm run dev:web` or `npm run dev:server` to start only one of them. Most backend features need the API server; see [Compute and speech modes](#compute-and-speech-modes).
-
-Frontend environment files are separated by Vite mode:
-
-| Command | Environment file | Template |
-|---|---|---|
-| `npm run dev` | `.env.development` | `.env.development.example` |
-| `npm run build` | `.env.production` | `.env.production.example` |
-| `npm run preview` | Uses the already-built `dist/` bundle | Rebuild to change its environment |
-
-For a local production build, copy `.env.production.example` to `.env.production`
-and fill in the production Firebase, Supabase and deployed API values before
-running `npm run build`. Both Firebase Hosting workflows generate `.env.production`
-from GitHub Actions repository variables. Their PR previews also use production mode.
-
-Actual environment files are ignored by Git; only the examples are committed.
-Keep environment-specific settings out of shared `.env` and `.env.local` files,
-which Vite loads in both modes. Mode-specific files override those shared values;
-optional `.env.development.local` / `.env.production.local` files override the
-corresponding mode files, and exported shell/CI variables take highest priority.
-Keep `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` empty in production. These are frontend
-build-time settings: restart Vite or rebuild after editing them. The independent
-Next.js service continues to use `server/.env.local`.
-
-### Environment variables
-
-| Variable | Purpose |
-|---|---|
-| `VITE_FIREBASE_API_KEY` | Firebase web app API key |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Firebase Auth domain |
-| `VITE_FIREBASE_PROJECT_ID` | Firebase project ID |
-| `VITE_FIREBASE_STORAGE_BUCKET` | Firebase app configuration value |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Firebase sender ID |
-| `VITE_FIREBASE_APP_ID` | Firebase web app ID |
-| `VITE_RECAPTCHA_SITE_KEY` | Public reCAPTCHA v3 key used by Firebase App Check |
-| `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` | Optional development-only App Check debug token |
-| `VITE_GEMINI_CLIENT_RPM_BUDGET` | Effective client-side Gemini RPM budget; defaults to `4` |
-| `VITE_API_BASE_URL` | Own server API; defaults to `http://localhost:3000` in development and `https://server-one-xi-16.vercel.app` in production |
-| `VITE_PODCAST_API_BASE_URL` | Optional Podcast API override; defaults to `http://localhost:3000` in development and `VITE_API_BASE_URL` in production |
-| `VITE_ETTS_API_BASE_URL` | Edge TTS cloud API base URL; falls back to `VITE_API_BASE_URL` when unset. Use `http://localhost:3000` for local server development. |
-| `VITE_SUPABASE_URL` | Supabase project URL |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Public/publishable Supabase key; never use a service-role or secret key in the frontend |
-
-There is no `VITE_GEMINI_API_KEY`: Gemini is initialised through the configured Firebase app and protected by App Check.
-
-Gemini requests are serialized through one global
-client queue. Set `VITE_GEMINI_CLIENT_RPM_BUDGET` from the active model's AI Studio
-RPM limit after reserving capacity for other active clients. An unset or invalid
-value uses a conservative 4 RPM fallback (15 seconds between request starts). This
-is a Vite build-time variable, so restart the development server or rebuild the
-deployment after changing it.
-Same-origin tabs coordinate through Web Locks and shared browser state. Structured
-minute/capacity 429 responses receive bounded retries; daily exhaustion opens a
-circuit breaker until the next US Pacific midnight instead of being resent.
-
-### npm scripts
-
-```bash
-npm run dev               # Vite (HMR) + server/ API together
-npm run dev:web           # Vite development server only
-npm run dev:server        # server/ API only
-npm run setup:server      # Install server/ dependencies (npm ci)
-npm run build             # Type-check with tsc, then build for production
-npm run preview           # Preview the production build
-npm run lint              # Run ESLint
-npm run test              # Run the Vitest suite once
-npm run fetch-transcripts # Refresh bundled show transcripts
-npm run build-cefr        # Rebuild src/data/cefr/cefrLevels.json (needs network access)
-```
-
-The `dev*` and `setup:server` scripts run on Windows, macOS, and Linux without `make`. The root `Makefile` exposes equivalent Web targets (`make install`, `make dev`, `make web-dev`, `make build`, `make lint`, `make web-test`, and `make preview`), server targets (`make server-setup`, `server-dev`, `server-build`, `server-start`, `server-lint`, and `server-test`), aggregate setup/test targets, the exam-image crop utility, and all desktop workflows. Run `make help` for the complete list.
-
-## Speech modes
-
-PDF text always comes from the browser: `react-pdf` renders each page with its PDF.js text layer, which also supplies the text for page actions.
-
-The Web app sends Edge TTS, URL fetching and OIKID requests directly to the configured API. It does not probe the desktop companion.
-
-New accounts default to Edge TTS. Existing system speech preferences are preserved. Edge requires network access and uses the standalone Next.js API. Edge cloud requests use `VITE_ETTS_API_BASE_URL`; other cloud features continue using `VITE_API_BASE_URL`. Legacy engines are treated as Edge TTS. The Web app no longer calls the Piper or Kokoro endpoints, which remain available in the desktop sidecar.
-
-OpenAI is an opt-in, metered AI voice in Settings. On a cache miss it sends text through the authenticated server to OpenAI. Audio is cached in memory and IndexedDB for up to seven days on the device. Changing speed reuses the same OpenAI recording. See [speech limits](server/README.md#post-apiopenaispeech).
-
-For local server development, run `npm run setup:server` once; `npm run dev` then starts the server alongside Vite. The development template sets `VITE_API_BASE_URL`, `VITE_ETTS_API_BASE_URL`, and `VITE_PODCAST_API_BASE_URL` to `http://localhost:3000`. Use the deployed HTTPS API base in `.env.production`. `fetch-url` streams downloads up to 50 MiB. See the [server guide](server/README.md) for API contracts, server-only OIKID/Firebase configuration, validation, and Vercel deployment settings.
-
-If an older local environment still points `VITE_API_BASE_URL` at Cloud Run, update `.env.development` to `http://localhost:3000` and `.env.production` to the current Vercel backend (`https://server-one-xi-16.vercel.app`). Restart Vite after changing environment files; production values require a rebuild. A generic endpoint `404 Not Found` means the backend route is missing, not that the requested resource (for example a Podcast) is missing.
-
-## Podcasts
-
-Open **Podcast 聽力** (`/podcasts`) after signing in. Paste an Apple Podcasts show or episode sharing link and click **載入 Podcast**. A show link lists the playable public RSS episodes: choose one explicitly, then click **播放**. An episode link containing `?i=` loads only that exact episode. Playback does not start automatically. The page provides pause, a seek slider, ±10-second buttons, and 0.75× / 1× / 1.25× / 1.5× speed. Leaving the page releases the audio element and aborts pending resolution. No audio or listening history is persisted.
-
-Deploy the `server/` podcast route before using this feature in the hosted frontend. See the [resolver contract and limits](server/README.md#post-apipodcastsresolve).
-
-Start the services in separate terminals (Node.js 24 for the server):
-
-```bash
-npm ci --prefix server
-npm run dev --prefix server
-```
-
-```bash
+```sh
 npm ci
-npm run dev
+npm run setup:server
+cp -n .env.development.example .env.development
+cp -n server/.env.example server/.env.local
 ```
 
-Existing Firebase frontend configuration is still required for app sign-in. Podcasts use `VITE_PODCAST_API_BASE_URL` when set; otherwise development defaults to `http://localhost:3000` and production uses `VITE_API_BASE_URL`. This prevents a legacy cloud URL in local settings from intercepting the Podcast routes.
+填妥下列設定後執行 `npm run dev`，一起啟動 [Web](http://localhost:5173) 與 [API](http://localhost:3000/api/version)。只跑其中一端用 `npm run dev:web` 或 `npm run dev:server`。已有設定檔時對照範本補欄位即可。
 
-Primary live test link: [Storytime: Sweeter than Honey](https://podcasts.apple.com/tw/podcast/storytime-sweeter-than-honey/id1567336024?i=1000539350317).
+| 設定 | 用途 |
+| --- | --- |
+| [Web 範本](.env.development.example) | 填入 Firebase Web 設定與 reCAPTCHA v3 site key。啟用 Google 登入、Firestore、App Check 及 Firebase AI Logic。登入帳號須有 `allowedUsers/{email}` 文件。 |
+| [Supabase 用戶端](src/utils/supabaseClient.ts) | 設定 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_PUBLISHABLE_KEY`。私人音訊使用 `ollie-reader` bucket、Firebase 第三方驗證與依 UID 隔離的 Storage RLS。 |
+| [API 範本](server/.env.example) | `FIREBASE_PROJECT_ID` 需與 Web 一致。OpenAI、OIKID 和 Podcast 字幕代理的設定見 [API 說明](server/README.md)。 |
 
-A repeatable live browser smoke test for playback is also available:
+`VITE_*` 會進入瀏覽器。OpenAI 金鑰、OIKID 帳密和 Supabase 特權金鑰不得放在 Web 環境檔。修改前端設定後重啟 Vite 或重新建置。
 
-```bash
-npx playwright install chromium  # if no matching browser is installed
-node scripts/podcast-browser-smoke.mjs
-```
+若本機登入後讀不到資料，先核對白名單信箱和兩端的 Firebase 專案。開發模式下，App Check debug token 留空時會自動產生，需在 Firebase Console 登記。字串 `true` 會被當成 token 本身，詳見[解析邏輯](src/utils/appCheckDebug.ts)。
 
-The script mounts the actual Podcast page in a Playwright-only HTML harness, calls the real API, and tests the real remote audio. It checks playback, pause, skip, slider seeking, speed, cleanup, 375/768/1440px layouts, 44px touch targets, and light/dark screenshots in `/tmp/ollie-podcast-smoke`. It does not log into Firebase; app routing/authentication have separate component tests. `PODCAST_WEB_URL`, `PODCAST_CHROMIUM_PATH`, and `PODCAST_SCREENSHOTS` optionally override the frontend origin, browser executable, and screenshot directory. For a nonstandard Vite port, add its exact origin to the server's `OLLIE_CORS_ORIGINS`.
+## 從哪裡開始
 
-## Desktop companion
+- **閱讀器與生詞本**　[路由](src/App.tsx) → [PDF 閱讀器](src/components/PdfReader.tsx) 或 [生詞本](src/components/Vocabulary/VocabularyBook.tsx)。PDF.js 在瀏覽器解析文字。選字預覽使用離線字典與已收藏的釋義，按查詢才會為新字要求 AI 詳解。
+- **翻譯**　[模型設定](src/services/translationPreferences.ts) 存在 Firestore。Gemini 由 Firebase AI Logic 提供，透過[共用佇列](src/services/geminiClient.ts)控管請求，預設每分鐘 4 次。OpenAI 經後端呼叫。兩者共用[提示詞](server/src/shared/translationPrompts.ts)。
+- **語音與網路**　[API 路由設定](src/constants/api.ts) 決定一般 API、Edge TTS 和 Podcast 的位址。Web 不會自動探測桌面服務。[macOS 伴隨程式](desktop/README.md) 可獨立提供 Piper、Kokoro 和 Edge TTS。
+- **練習與遊戲**　[單字作業](src/components/WordPractice/WordPracticePage.tsx)、[遊戲入口](src/components/LittleGames/GameHub.tsx)、[夥伴驗收](docs/companion-preview.md)、[塔防驗收](docs/sweetheart-defenders-gameplay.md)。
 
-[`desktop/`](desktop/) is a separate Python project managed by [uv](https://docs.astral.sh/uv/). It provides a macOS menu-bar shell plus a loopback FastAPI sidecar for remote URL proxying, OIKID booking records, and three TTS endpoints:
+## 測試與部署
 
-- Piper and Kokoro: offline WAV synthesis using bundled/downloaded models
-- Edge TTS: network-only MP3 synthesis without a user API key
+| 工作 | 從根目錄執行 |
+| --- | --- |
+| Web 測試、檢查、建置 | `npm test`、`npm run lint`、`npm run build` |
+| 單一測試 | `npm test -- src/services/wordLookup.test.ts` |
+| Firestore 規則 | `npm run test:rules`，需 Java，使用 `demo-ollie-reader` 模擬器 |
+| API | `make server-test`、`make server-lint`、`make server-build` |
+| Desktop | `make desktop-setup`、`make desktop-test` |
 
-From the repository root:
+`make help` 列出全部目標。`make setup` 安裝 Web 和 Desktop，`make test` 測試這兩端。API 和 Firestore 規則須另外執行。
 
-```bash
-make desktop-setup       # Create desktop/.venv and install default dependencies
-make desktop-models      # Download and verify Piper/Kokoro models
-make desktop-serve       # Run only the sidecar at http://127.0.0.1:8765
-make desktop-run         # Run the PySide6 menu-bar app
-make desktop-test        # Run the desktop pytest suite
-make desktop-package     # Build desktop/dist/ollie-reader.app with PyInstaller
-make desktop-verify      # Scan the app bundle for secrets
-make desktop-dmg         # Build, sign, notarise, staple, and checksum a DMG
-make desktop-release     # Rebuild and publish a desktop-v<version> GitHub Release
-```
+本機正式建置使用 [.env.production.example](.env.production.example) 建立 `.env.production`，App Check debug token 留空。`npm run preview` 只預覽已建置的 `dist/`。
 
-The official release workflow currently targets macOS 12+ on Apple Silicon. See [desktop/README.md](desktop/README.md) for the API contract, model lifecycle, configuration, packaging, signing, notarisation, and current limitations.
+[同庫 PR](.github/workflows/firebase-hosting-pull-request.yml) 建立 Hosting 預覽。[master 推送](.github/workflows/firebase-hosting-merge.yml) 部署正式站，僅變更 Markdown、`docs/` 或 `desktop/` 時略過。兩者使用 GitHub Actions 變數建置 Web。API、[Firestore 規則](firestore.rules)和[索引](firestore.indexes.json)分開部署。新 API 應先於依賴它的前端上線。
 
-## Project structure
+## 更新教材與字典
 
-```text
-ollie-reader/
-├── .github/workflows/            # Firebase Hosting preview and live deploys
-├── docs/superpowers/             # Design specs and implementation plans
-├── public/
-│   ├── exams/                    # Question PDFs and runtime-cached figures
-│   └── transcripts/              # Bundled show transcript JSON
-├── scripts/                      # Transcript, exam-image, game-asset, and podcast smoke-test utilities
-├── src/
-│   ├── assets/                   # Game artwork/audio
-│   ├── components/
-│   │   ├── AudioUploads/         # Audio library
-│   │   ├── Auth/                 # Google sign-in UI
-│   │   ├── ExamPractice/         # Subject papers, quizzes, and results
-│   │   ├── Game/                 # Word Adventure
-│   │   ├── LittleGames/          # Game hub, Gacha, 3D Cinnamoroll companion, and browser games
-│   │   ├── PdfReader/            # PDF viewer, selection, lookup panels, and OIKID bookings
-│   │   ├── Podcasts/             # Podcast player
-│   │   ├── SentencePractice/     # English speech collections
-│   │   ├── SentenceTranslation/  # Translated-sentence rows and details in the vocabulary book
-│   │   ├── Settings/             # Theme, speech, compute, and game settings
-│   │   ├── ShowSubtitles/        # Season/episode transcript reader
-│   │   ├── SpeechPractice/       # Script generation and recordings
-│   │   ├── Vocabulary/           # Vocabulary book and review
-│   │   ├── WordPractice/         # Homework book: today's card, word pages, dictation, parent settings, and history
-│   │   ├── common/               # Shared UI primitives
-│   │   └── icons/                # Custom icon components
-│   ├── constants/                # API paths and static constants
-│   ├── contexts/                 # Auth, PDF, Settings, Speech, and Theme state
-│   ├── data/                     # Exam data and CEFR levels (cefr/cefrLevels.json)
-│   ├── hooks/                    # Feature and state hooks
-│   ├── services/                 # Firebase, Gemini, Supabase, backend, and domain services
-│   ├── types/                    # Shared TypeScript models
-│   ├── utils/                    # Firebase/Supabase clients and utilities
-│   ├── App.tsx                   # Auth boundary, responsive shell, and routes
-│   ├── main.tsx                  # Application entry point
-│   └── index.css                 # Tailwind, DaisyUI themes, and design tokens
-├── server/                       # Standalone Next.js API (Edge TTS, URL fetch, OIKID, Podcasts)
-├── desktop/                      # Optional PySide6 + FastAPI macOS companion
-├── tests/                        # Additional data/utility tests
-├── firestore.rules               # Firestore security rules (per-user access)
-├── firestore.indexes.json        # Firestore composite indexes
-├── Makefile                      # Unified Web, server, and desktop task runner
-├── vite.config.ts                # Vite, Vitest, and PWA configuration
-└── firebase.json                 # Firebase Hosting, Firestore, and emulator configuration
-```
+- `npm run fetch-transcripts` 更新字幕，`make exam-images` 從試卷 PDF 裁出題圖。執行前先確認要更新的來源，完成後檢查產物差異。
+- `npm run build-cefr` 重建 CEFR 詞表。英漢短釋另用 `python3 scripts/build-reader-dictionary.py /path/to/ecdict.csv /path/to/wordnet.zip` 重建，需安裝 `opencc-python-reimplemented==0.1.7`。手動校正放在建置腳本中，避免重建時遺失。
 
-## Testing and deployment
+## 資料與授權
 
-Run the Web quality checks before submitting changes:
+專案程式碼採 [MIT](LICENSE)。隨附資料與資產保留各自的授權。
 
-```bash
-npm run lint
-npm run test
-npm run build
-```
+- [CEFR 詞表](src/data/cefr/README.md) 的 A1–B2 來自 The CEFR-J Wordlist Version 1.5，編者 Yukio Tono，Tokyo University of Foreign Studies。C1–C2 來自 Octanove Vocabulary Profile。合併資料採 CC BY-SA 4.0。
+- [離線字典建置腳本](scripts/build-reader-dictionary.py) 使用 [ECDICT](public/licenses/ECDICT.txt) 與 [WordNet](public/licenses/WordNet.txt)。[3D 模型授權](src/assets/games/cinnamoroll-companion/cinnamoroll.LICENSE.txt)另列。
 
-After changing `firestore.rules`, run `npm run test:rules`; it starts the Firestore emulator (Java 11+, via `npx firebase-tools@13`) under a demo project and never touches the real one. Deploy indexes before rules (`npx firebase-tools deploy --only firestore:indexes`, wait until they finish building, then `--only firestore:rules`).
-
-For server changes, also run `npm run lint --prefix server`, `npm test --prefix server`, and `npm run build --prefix server` (or `make server-lint`, `make server-test`, and `make server-build`). For desktop changes, run `make desktop-test`. `make test` runs both Web and desktop suites (not the server suite).
-
-The production build is served from `dist/`. `firebase.json` configures an SPA rewrite to `index.html`, immutable caching for hashed assets, and no-cache headers for the service worker and HTML entry point. GitHub Actions builds Firebase Hosting preview channels for pull requests and deploys the `master` branch to the live channel. The `server/` API is deployed separately as its own Vercel project (Root Directory `server`, Node.js 24); see the [server guide](server/README.md#frontend-and-vercel).
-
-## Contributing
-
-Contributions are welcome. Use focused [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `refactor:`, `chore:`), do not commit secrets, and follow the design and code conventions in [AGENTS.md](AGENTS.md).
-
-## Acknowledgements
-
-The CEFR levels shown in the vocabulary book and used by Word Practice come from two open word lists, compiled into [`src/data/cefr/cefrLevels.json`](src/data/cefr/cefrLevels.json) by `npm run build-cefr`:
-
-- A1–B2: The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of Foreign Studies.
-- C1/C2: Octanove Vocabulary Profile (CC BY-SA 4.0)
-
-The CEFR-J Wordlist may be used for research and commercial purposes provided the source is credited as above. Because `cefrLevels.json` contains data derived from the Octanove Vocabulary Profile, that file is released under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) rather than the MIT license below. See [`src/data/cefr/README.md`](src/data/cefr/README.md) for sources, versions, and how the file is built.
-
-## License
-
-[MIT](LICENSE) © Victor Fu. The bundled CEFR word list (`src/data/cefr/cefrLevels.json`) is the exception noted under [Acknowledgements](#acknowledgements).
+開發慣例見 [AGENTS.md](AGENTS.md)。過去的設計、試玩紀錄與實作計畫見[歷史索引](docs/history.md)。
