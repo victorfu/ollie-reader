@@ -1,3 +1,5 @@
+import type { QueryDocumentSnapshot } from "../utils/firestore";
+
 /** A difficult word extracted from a translated sentence, with a short gloss. */
 export interface SentenceKeyWord {
   word: string;
@@ -20,6 +22,7 @@ export interface SentenceTranslationFilters {
   sortBy?: "createdAt" | "english";
   sortOrder?: "asc" | "desc";
   limit?: number;
+  cursorSnapshot?: QueryDocumentSnapshot;
   cursor?: string;
 }
 
@@ -27,6 +30,7 @@ export interface SentenceTranslationResult {
   sentences: SentenceTranslation[];
   hasMore: boolean;
   lastDocId?: string;
+  lastSnapshot?: QueryDocumentSnapshot;
 }
 
 export const DEFAULT_PAGE_SIZE = 50;

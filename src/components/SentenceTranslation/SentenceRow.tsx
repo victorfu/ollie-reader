@@ -1,4 +1,3 @@
-import { motion } from "framer-motion";
 import { Languages } from "lucide-react";
 import type { SentenceTranslation } from "../../types/sentenceTranslation";
 import { TrashIcon } from "../icons";
@@ -26,14 +25,11 @@ export const SentenceRow = ({
 }: SentenceRowProps) => {
   const { t } = useLanguage();
   return (
-    <motion.div
-      layout
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-      className={`group flex items-stretch gap-1 rounded-lg pr-1 transition-colors ${
-        isActive ? "bg-accent-tint" : "hover:bg-base-content/5"
+    <div
+      className={`group flex h-16 items-center gap-1 rounded-xl border pr-1 transition-colors motion-reduce:transition-none ${
+        isActive
+          ? "border-accent/25 bg-accent-tint"
+          : "border-transparent hover:bg-base-content/5"
       }`}
     >
       {/* Primary selector — the row's main click + keyboard target */}
@@ -41,12 +37,12 @@ export const SentenceRow = ({
         type="button"
         onClick={onSelect}
         aria-current={isActive ? "true" : undefined}
-        className={`flex min-w-0 flex-1 items-start gap-2 rounded-lg px-3 py-1.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`flex h-full min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
           isActive ? "text-accent" : ""
         }`}
       >
         <Languages
-          className="mt-1.5 size-4 shrink-0 text-accent/70"
+          className="size-4 shrink-0 text-accent/80"
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -74,6 +70,6 @@ export const SentenceRow = ({
           <TrashIcon className={ROW_DELETE_ICON_CLASS} />
         </button>
       </span>
-    </motion.div>
+    </div>
   );
 };

@@ -101,11 +101,12 @@ vi.mock("firebase/firestore", () => ({
   })),
 }));
 
-import { addSentenceTranslation } from "./sentenceTranslationService";
+import { addSentenceTranslation, getUserSentenceTranslations } from "./sentenceTranslationService";
 import {
   addVocabularyWord,
   checkWordExists,
   getVocabularyWord,
+  getUserVocabulary,
   getVocabularyForReview,
   searchUserVocabulary,
 } from "./vocabularyService";
@@ -147,6 +148,22 @@ describe("user-owned text uniqueness", () => {
   beforeEach(() => {
     firestore.reset();
     window.localStorage.clear();
+  });
+
+  it("paginates both collections from existing snapshots with no extra cursor reads", async () => {
+    const documents = ["a", "b"].map(id => ({
+      ...savedVocabularyDocument(id, { word: id, english: id, chinese: id }),
+      exists: () => true,
+    }));
+    firestore.getDocs.mockResolvedValue({ docs: documents });
+    for (const fetchPage of [getUserVocabulary, getUserSentenceTranslations]) {
+      const first = await fetchPage("user-1", { limit: 1 });
+      expect(first.lastDocId).toBe("a");
+      expect(first.lastSnapshot).toBe(documents[0]);
+      await fetchPage("user-1", { limit: 1, cursor: first.lastDocId, cursorSnapshot: first.lastSnapshot });
+    }
+    expect(firestore.getDoc).not.toHaveBeenCalled();
+    expect(firestore.getDocs).toHaveBeenCalledTimes(4);
   });
 
   it("uses saved recall history to prioritize forgotten words", async () => {

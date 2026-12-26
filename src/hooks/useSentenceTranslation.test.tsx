@@ -167,6 +167,16 @@ describe("useSentenceTranslation", () => {
       return result;
     };
 
+    it("searches a fully loaded book without a second download", async () => {
+      mocks.getUserSentenceTranslations.mockResolvedValueOnce({
+        sentences: [makeSentence("a", "A sunny morning.")], hasMore: false,
+      });
+      hook = renderHook();
+      await act(async () => { await hook?.current.loadSentences(); });
+      expect((await search("sunny")).map(item => item.id)).toEqual(["a"]);
+      expect(mocks.listUserSentenceTranslations).not.toHaveBeenCalled();
+    });
+
     it("downloads the sentences once and filters later searches locally", async () => {
       mocks.listUserSentenceTranslations.mockResolvedValue([
         makeSentence("a", "I like fruit."),

@@ -3,8 +3,11 @@ import { useSettings } from "../../hooks/useSettings";
 import { LookupResultCard } from "../PdfReader/LookupResultCard";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { AnimatePresence } from "framer-motion";
+import { BookRows } from "./BookRows";
+import { EntryNavigation } from "./EntryNavigation";
+import { BookHint } from "./BookHint";
 import {
+  BookOpen, TextSearch, Library, Plus, ArrowUpRight,
   CircleAlert,
   CircleCheck,
   CornerDownLeft,
@@ -26,9 +29,7 @@ import { T } from "../common/T";
 import { useLanguage } from "../../hooks/useLanguage";
 import type { MessageKey, MessageParams } from "../../i18n/translate";
 
-import { VocabularyRow } from "./VocabularyRow";
 import { WordDetailPanel } from "./WordDetailPanel";
-import { SentenceRow } from "../SentenceTranslation/SentenceRow";
 import { SentenceDetail } from "../SentenceTranslation/SentenceDetail";
 import { SentenceDetailPanel } from "../SentenceTranslation/SentenceDetailPanel";
 import { useIsDesktop } from "../../hooks/useMediaQuery";
@@ -143,10 +144,12 @@ function settleQueryFocus(
 }
 
 export const VocabularyBook = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const LOOKUP_FAILED_MESSAGE = t("reader.vocab.lookupFailedRetry");
   const {
     words,
+    fullyLoaded: allWordsLoaded,
+    pageError: wordsError,
     loading,
     isLoadingMore,
     hasMore,
@@ -165,6 +168,8 @@ export const VocabularyBook = () => {
   } = useVocabulary();
   const {
     sentences,
+    fullyLoaded: allSentencesLoaded,
+    pageError: sentenceError,
     isLoading: sentencesLoading,
     hasMore: sentencesHasMore,
     loadSentences,
@@ -188,8 +193,9 @@ export const VocabularyBook = () => {
   // Why the last submit failed; cleared as soon as the text changes.
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<FeedTypeFilter>("all");
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [selected, setSelected] = useState<FeedItem | null>(null);
-  const debouncedQuery = useDebounce(query, 300);
+  const debouncedQuery = useDebounce(query, 180);
   const isSearchActive = query.trim().length > 0;
   const queryKey = toSearchKey(query);
   // Clearing the field (or adding, which clears it) restores the full list
@@ -199,9 +205,15 @@ export const VocabularyBook = () => {
     key: string;
     items: FeedItem[];
     pending: number;
+    failed: boolean;
   } | null>(null);
-  const isSearching =
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const searchRemoteWords = typeFilter !== "sentences" && !allWordsLoaded && !CJK_PATTERN.test(queryKey);
+  const searchRemoteSentences = typeFilter !== "words" && !allSentencesLoaded;
+  const isSearching = (searchRemoteWords || searchRemoteSentences) &&
     isSearchActive && queryKey !== "" && (remoteResults?.key !== queryKey || remoteResults.pending > 0);
+  const searchFailed = (searchRemoteWords || searchRemoteSentences) &&
+    remoteResults?.key === queryKey && remoteResults.failed;
   const isEnglishQuery = !CJK_PATTERN.test(query);
   const canAdd = queryKey !== "" && isEnglishQuery;
 
@@ -245,10 +257,19 @@ export const VocabularyBook = () => {
   }, []);
 
   const changeQuery = useCallback((value: string) => {
+    if (listRef.current) listRef.current.scrollTop = 0;
     setQuery(value);
     setSubmitError(null);
     if (!value.trim()) setRemoteResults(null);
   }, []);
+
+  const failedWords = typeFilter !== "sentences" && wordsError;
+  const failedSentences = typeFilter !== "words" && sentenceError;
+  const pageFailed = Boolean(failedWords || failedSentences);
+  const retryPages = () => {
+    if (failedWords) void (failedWords === "more" ? loadMore() : loadVocabulary(FEED_FILTERS));
+    if (failedSentences) void (failedSentences === "more" ? loadMoreSentences() : loadSentences());
+  };
 
   const mergedFeed = useMemo(
     () =>
@@ -274,11 +295,11 @@ export const VocabularyBook = () => {
     () =>
       isSearchActive
         ? searchFeedItems(
-            mergeFeedItems(loadedItems, remoteResults?.items ?? []),
+            mergeFeedItems(loadedItems, remoteResults?.key === queryKey ? remoteResults.items : [], selected ? [selected] : []),
             query,
           )
         : null,
-    [isSearchActive, loadedItems, remoteResults, query],
+    [isSearchActive, loadedItems, remoteResults, queryKey, query, selected],
   );
 
   const exactMatch = useMemo(
@@ -295,35 +316,38 @@ export const VocabularyBook = () => {
   );
 
   const feedGroups = useMemo(
-    () => groupFeedItemsByDate(displayItems),
-    [displayItems],
+    () => isSearchActive ? [] : groupFeedItemsByDate(displayItems, language),
+    [displayItems, isSearchActive, language],
   );
 
   // Publish each stream independently; word matches should never have to
   // wait for the initial sentence index download.
   useEffect(() => {
-    if (!remoteSearchKey || remoteSearchKey !== queryKey) return;
+    if (!remoteSearchKey || remoteSearchKey !== queryKey || (!searchRemoteWords && !searchRemoteSentences)) return;
     let cancelled = false;
     const requests: Promise<FeedItem[]>[] = [];
-    if (typeFilter !== "sentences") {
+    if (searchRemoteWords) {
       requests.push(searchWords(remoteSearchKey, {
         mode: "prefix", limit: REMOTE_WORD_SEARCH_LIMIT,
       }).then(words => words.map(wordItem)));
     }
-    if (typeFilter !== "words") {
+    if (searchRemoteSentences) {
       requests.push(searchSentences(remoteSearchKey).then(sentences => sentences.map(sentenceItem)));
     }
-    setRemoteResults({ key: remoteSearchKey, items: [], pending: requests.length });
+    setRemoteResults({ key: remoteSearchKey, items: [], pending: requests.length, failed: false });
     for (const request of requests) {
-      void request.catch(() => []).then(items => {
+      void request.catch(() => null).then(items => {
         if (cancelled) return;
         setRemoteResults(previous => previous?.key === remoteSearchKey ? {
-          key: remoteSearchKey, items: [...previous.items, ...items], pending: previous.pending - 1,
+          key: remoteSearchKey,
+          items: items ? [...previous.items, ...items] : previous.items,
+          pending: previous.pending - 1,
+          failed: previous.failed || !items,
         } : previous);
       });
     }
     return () => { cancelled = true; };
-  }, [remoteSearchKey, queryKey, typeFilter, searchWords, searchSentences]);
+  }, [remoteSearchKey, queryKey, searchWords, searchSentences, searchRemoteWords, searchRemoteSentences, searchAttempt]);
 
   // A single word looks up the dictionary directly; multi-word input is
   // classified by AI as a phrase (saved as a word) or a sentence (translated
@@ -402,7 +426,10 @@ export const VocabularyBook = () => {
   };
 
   const showExisting = (item: FeedItem) => {
+    if ((item.kind === "word" && typeFilter === "sentences") ||
+        (item.kind === "sentence" && typeFilter === "words")) setTypeFilter("all");
     setSelected(item);
+    setSheetOpen(!isDesktop);
     setToastMessage({
       message:
         item.kind === "word"
@@ -426,7 +453,7 @@ export const VocabularyBook = () => {
 
     const trigger = document.activeElement;
     const known = findExactFeedItem(
-      mergeFeedItems(loadedItems, remoteResults?.items ?? []),
+      mergeFeedItems(loadedItems, remoteResults?.key === queryKey ? remoteResults.items : [], selected ? [selected] : []),
       trimmed,
     );
     if (known) {
@@ -526,9 +553,9 @@ export const VocabularyBook = () => {
     pendingFocusRef.current = null;
     settleQueryFocus(input, request, {
       isDesktop,
-      sheetOpen: selected !== null,
+      sheetOpen: sheetOpen && selected !== null,
     });
-  }, [isQuerying, isDesktop, selected]);
+  }, [isQuerying, isDesktop, selected, sheetOpen]);
 
   // Add a key word from a sentence's chips to the vocabulary book
   const handleAddKeyWord = useCallback(
@@ -617,18 +644,18 @@ export const VocabularyBook = () => {
   };
 
   const handleLoadMore = useCallback(async () => {
-    if (isLoadingMore || sentencesLoading || !mergedFeed.hasMore) return;
+    if (pageFailed || loading || isLoadingMore || sentencesLoading || !mergedFeed.hasMore) return;
     await Promise.all(
       mergedFeed.advance.map((stream) =>
         stream === "words" ? loadMore() : loadMoreSentences(),
       ),
     );
-  }, [isLoadingMore, sentencesLoading, mergedFeed, loadMore, loadMoreSentences]);
+  }, [pageFailed, loading, isLoadingMore, sentencesLoading, mergedFeed, loadMore, loadMoreSentences]);
 
   // Infinite scroll using IntersectionObserver (more efficient than scroll events)
   useEffect(() => {
     const element = loadMoreRef.current;
-    if (!element) return;
+    if (!element || pageFailed || isSearchActive || !mergedFeed.hasMore) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -651,22 +678,61 @@ export const VocabularyBook = () => {
 
     observer.observe(element);
     return () => observer.disconnect();
-  }, [mergedFeed.hasMore, isLoadingMore, sentencesLoading, loading, handleLoadMore]);
+  }, [mergedFeed.hasMore, isLoadingMore, sentencesLoading, loading, handleLoadMore, isSearchActive, pageFailed]);
 
-  // Desktop master-detail: keep an item selected so the detail pane isn't empty.
-  // Wait for both streams' initial load so the true newest item wins.
+  // The desktop pane follows the visible results. On touch, opening a sheet
+  // remains an explicit action, even after a desktop-to-mobile resize.
+  const detailRef = useRef<HTMLDivElement>(null);
+  const selectedKey = selected && feedItemKey(selected);
+  const selectedIndex = useMemo(() => selectedKey
+    ? displayItems.findIndex(item => feedItemKey(item) === selectedKey) : -1,
+  [displayItems, selectedKey]);
+  const currentIndex = selectedIndex >= 0 ? selectedIndex : isDesktop && displayItems.length ? 0 : -1;
+  const current = displayItems[currentIndex] ?? (isDesktop ? null : selected);
+  const currentKey = current ? feedItemKey(current) : undefined;
+  const selectEntry = useCallback((item: FeedItem) => {
+    setSelected(item);
+    setSheetOpen(!isDesktop);
+  }, [isDesktop]);
+  const deleteEntry = useCallback((item: FeedItem) => {
+    const id = feedItemId(item);
+    if (id) setPendingDelete({ id, kind: item.kind });
+  }, []);
+  const moved = useRef(false);
   useEffect(() => {
-    if (!isDesktop) return;
-    if (selected) return;
-    if (loading || sentencesLoading) return;
-    if (!isSearchActive && mergedFeed.items.length > 0) {
-      setSelected(mergedFeed.items[0]);
+    if (detailRef.current) detailRef.current.scrollTop = 0;
+    if (moved.current) {
+      listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+      moved.current = false;
     }
-  }, [isDesktop, selected, loading, sentencesLoading, isSearchActive, mergedFeed.items]);
+  }, [currentKey]);
+  const moveEntry = (step: number) => {
+    const next = displayItems[currentIndex + step];
+    if (!next) return;
+    moved.current = true;
+    selectEntry(next);
+    if (!isSearchActive && currentIndex + step >= displayItems.length - 3) void handleLoadMore();
+  };
+  const navigation = currentIndex >= 0 ? (
+    <EntryNavigation index={currentIndex} total={displayItems.length}
+      more={!isSearchActive && mergedFeed.hasMore} onMove={moveEntry} />
+  ) : null;
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || pendingDelete || (!isDesktop && sheetOpen)) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        smartQueryInputRef.current?.focus();
+        smartQueryInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [isDesktop, pendingDelete, sheetOpen]);
 
   const showingSearch = searchItems !== null;
   const isInitialLoading =
-    !showingSearch &&
+    !showingSearch && displayItems.length === 0 &&
     ((typeFilter !== "sentences" && loading && words.length === 0) ||
       (typeFilter !== "words" && sentencesLoading && sentences.length === 0));
 
@@ -748,43 +814,32 @@ export const VocabularyBook = () => {
     );
   };
 
-  const renderFeedItem = (item: FeedItem) => {
-    if (item.kind === "word") {
-      const { word } = item;
-      return (
-        <VocabularyRow
-          key={feedItemKey(item)}
-          word={word}
-          cefr={levelOf(word.word)}
-          isActive={selected?.kind === "word" && selected.word.id === word.id}
-          onSelect={() => setSelected({ kind: "word", word })}
-          onDelete={(e) => {
-            e.stopPropagation();
-            setPendingDelete({ kind: "word", id: word.id! });
-          }}
-        />
-      );
-    }
-
-    const { sentence } = item;
-    return (
-      <SentenceRow
-        key={feedItemKey(item)}
-        sentence={sentence}
-        isActive={
-          selected?.kind === "sentence" && selected.sentence.id === sentence.id
-        }
-        onSelect={() => setSelected({ kind: "sentence", sentence })}
-        onDelete={(e) => {
-          e.stopPropagation();
-          setPendingDelete({ kind: "sentence", id: sentence.id! });
-        }}
-      />
-    );
+  const hintInDetail = isDesktop && !current && canAdd && !exactMatch && !book.cards.length;
+  const rowProps = {
+    root: listRef, selectedKey: currentKey, levelOf,
+    onSelect: selectEntry, onDelete: deleteEntry,
+  };
+  const closeSheet = () => {
+    setSelected(null);
+    setSheetOpen(false);
   };
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem-2rem)] flex-col md:h-[calc(100dvh-3.5rem-3rem)]">
+    <div className="mx-auto flex h-[calc(100dvh-3.5rem-2rem)] max-w-[1520px] flex-col md:h-[calc(100dvh-3.5rem-3rem)]"
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === "Escape" && event.target === smartQueryInputRef.current) {
+          event.preventDefault();
+          changeQuery("");
+          return;
+        }
+        if (!isDesktop || pendingDelete || (event.target !== smartQueryInputRef.current &&
+          (event.target as HTMLElement).closest("input, textarea, select, [contenteditable]"))) return;
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          moveEntry(event.key === "ArrowUp" ? -1 : 1);
+        }
+      }}>
       {toastMessage && (
         <Toast
           message={toastMessage.message}
@@ -793,9 +848,9 @@ export const VocabularyBook = () => {
         />
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:gap-6">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:gap-4">
         {/* List pane */}
-        <aside className="flex min-h-0 flex-1 flex-col lg:w-72 lg:flex-none lg:shrink-0 xl:w-80 2xl:w-96">
+        <aside className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[36%] lg:min-w-72 lg:max-w-[26rem] lg:flex-none">
           {/* Compact toolbar */}
           <div className="shrink-0 space-y-2">
             <div>
@@ -844,39 +899,47 @@ export const VocabularyBook = () => {
                 </div>
                 <button
                   type="submit"
-                  className={toolbarPrimaryButtonClass}
+                  className={toolbarPrimaryButtonClass + " gap-1 px-3"}
                   disabled={isQuerying || !canAdd}
-                  aria-label={t("reader.vocab.addLabel")}
-                  title={t("reader.vocab.addTitle")}
+                  aria-label={t(exactMatch ? "reader.vocab.open" : "reader.vocab.addLabel")}
+                  title={t(exactMatch ? "reader.vocab.open" : "reader.vocab.addTitle")}
                 >
                   {isQuerying ? (
                     <span className="loading loading-spinner loading-xs" />
                   ) : (
-                    <T k="reader.vocab.add" />
+                    <>
+                      {exactMatch ? <ArrowUpRight className="size-4" /> : <Plus className="size-4" />}
+                      <T k={exactMatch ? "reader.vocab.open" : "reader.vocab.add"} />
+                    </>
                   )}
                 </button>
               </form>
               <p
+                aria-live="polite"
                 id={smartQueryStatusId}
                 className="mt-1 flex h-5 min-w-0 items-center gap-1.5 px-1 text-xs text-muted-foreground"
               >
                 {renderQueryStatus()}
+                {!query && <kbd className="ml-auto hidden shrink-0 rounded border border-border-hairline px-1 text-[10px] lg:block"
+                  title={t("reader.vocab.searchShortcut")}>{navigator.platform?.includes("Mac") ? "⌘ K" : "Ctrl K"}</kbd>}
               </p>
             </div>
 
-            <div className="flex h-11 gap-1 rounded-lg border border-border-hairline bg-background/75 p-0.5 shadow-soft">
+            <div className="flex gap-1 rounded-xl border border-border-hairline bg-base-200/70 p-1">
               {TYPE_FILTERS.map(({ value, label }) => (
                 <button
                   key={value}
                   type="button"
-                  className={`inline-flex flex-1 items-center justify-center rounded-md px-2 text-xs font-medium transition-all active:scale-[0.98] ${
+                  className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-1 text-sm font-medium transition-colors lg:min-h-8 ${
                     typeFilter === value
-                      ? "bg-accent text-white shadow-soft"
+                      ? "bg-base-100 text-accent shadow-sm"
                       : "text-muted-foreground hover:bg-accent-tint hover:text-accent"
                   }`}
-                  onClick={() => setTypeFilter(value)}
+                  onClick={() => { setTypeFilter(value); if (listRef.current) listRef.current.scrollTop = 0; }}
                   aria-pressed={typeFilter === value}
                 >
+                  {value === "all" ? <Library className="size-4" /> : value === "words" ?
+                    <BookOpen className="size-4" /> : <TextSearch className="size-4" />}
                   <T k={label} />
                 </button>
               ))}
@@ -884,7 +947,16 @@ export const VocabularyBook = () => {
           </div>
 
           {/* Scrollable list */}
-          <div ref={listRef} className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-hide">
+          {pageFailed && (
+            <div role="alert" className="mt-2 flex items-center justify-between rounded-lg border border-error/20 bg-error/5 px-3 text-sm">
+              <T k="reader.vocab.loadError" />
+              <button type="button" className="btn btn-ghost min-h-11 text-accent" onClick={retryPages}>
+                <T k="reader.lookup.retry" />
+              </button>
+            </div>
+          )}
+          <div ref={listRef} className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 [scroll-padding-top:2.25rem] [overflow-anchor:none]">
+            {!hintInDetail && canAdd && !exactMatch && !book.cards.length && <BookHint text={typedText} key={typedText} />}
             {book.cards.map(card => (
               <LookupResultCard key={card.id} item={card} showChinese={showChineseTranslation}
                 onDismiss={id => {
@@ -902,11 +974,9 @@ export const VocabularyBook = () => {
             )}
 
             {/* Empty: nothing saved for this filter */}
-            {!book.cards.length && !isInitialLoading && !showingSearch && displayItems.length === 0 && (
+            {!pageFailed && !book.cards.length && !isInitialLoading && !showingSearch && displayItems.length === 0 && (
               <div className="rounded-xl surface-card p-6 text-center">
-                <div className="mb-2 text-4xl">
-                  {typeFilter === "sentences" ? "📝" : "📖"}
-                </div>
+                <BookOpen className="mx-auto mb-3 size-7 text-accent" aria-hidden="true" />
                 <p className="text-sm text-muted-foreground">
                   <T k={emptyCopyKey} />
                 </p>
@@ -934,16 +1004,24 @@ export const VocabularyBook = () => {
                     )}
                   </span>
                 </h2>
+                {searchFailed && (
+                  <div role="alert" className="flex items-center justify-between gap-2 rounded-lg bg-error/5 px-3 text-sm">
+                    <T k="reader.vocab.searchError" />
+                    <button type="button" className="btn btn-ghost min-h-11 text-accent"
+                      onClick={() => setSearchAttempt(value => value + 1)}>
+                      <T k="reader.lookup.retry" />
+                    </button>
+                  </div>
+                )}
                 {displayItems.length > 0 ? (
-                  <AnimatePresence mode="popLayout">
-                    {displayItems.map(renderFeedItem)}
-                  </AnimatePresence>
-                ) : isSearching || isQuerying ? null : (
-                  <div className="rounded-xl surface-card p-6 text-center">
-                    <div className="mb-2 text-3xl">🔍</div>
-                    <p className="text-sm text-muted-foreground">
-                      <T k="reader.vocab.noMatch" params={{ query: query.trim() }} />
-                    </p>
+                  <BookRows {...rowProps} first items={displayItems} />
+                ) : isSearching || isQuerying || searchFailed ? null : (
+                  <div className="px-2 py-4 text-center">
+                    {!isDesktop && (
+                      <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                        <T k="reader.vocab.noMatch" params={{ query: query.trim() }} />
+                      </p>
+                    )}
                     {canAdd && (
                       <button
                         type="button"
@@ -971,20 +1049,16 @@ export const VocabularyBook = () => {
             {/* Date groups as rows */}
             {!isInitialLoading && !showingSearch && displayItems.length > 0 && (
               <div className="space-y-4">
-                {feedGroups.map((group) => (
+                {feedGroups.map((group, index) => (
                   <div key={group.date}>
-                    <h2 className="sticky top-0 z-10 mb-1 flex items-center gap-2 rounded-lg toolbar px-2 py-1.5 text-xs font-semibold text-muted-foreground">
+                    <h2 className="sticky top-0 z-10 mb-1 flex h-8 items-center gap-2 bg-background px-2 text-xs font-semibold text-muted-foreground">
                       <span className="size-1.5 rounded-full bg-accent/60" />
                       {group.date}
                       <span className="rounded-full bg-base-200 px-1.5 py-0.5 text-[10px] font-normal">
                         {group.items.length}
                       </span>
                     </h2>
-                    <div className="space-y-0.5">
-                      <AnimatePresence mode="popLayout">
-                        {group.items.map(renderFeedItem)}
-                      </AnimatePresence>
-                    </div>
+                    <BookRows {...rowProps} items={group.items} first={index === 0} />
                   </div>
                 ))}
                 <div ref={loadMoreRef} className="py-4 text-center">
@@ -998,50 +1072,71 @@ export const VocabularyBook = () => {
         </aside>
 
         {/* Detail pane (desktop only) */}
-        <section className="hidden min-h-0 flex-1 overflow-y-auto rounded-2xl surface-card p-6 lg:block">
-          {selected?.kind === "word" ? (
-            <WordDetailPanel
-              key={selected.word.id}
-              word={selected.word}
-              onUpdateWord={updateWord}
-              onRegenerateWordDetails={regenerateWordDetails}
-              availableTags={availableTags}
-              onTagEditorOpen={loadAllTags}
-              cefr={levelOf(selected.word.word)}
-            />
-          ) : selected?.kind === "sentence" ? (
-            <SentenceDetailPanel
-              key={selected.sentence.id}
-              sentence={selected.sentence}
-              onAddKeyWord={handleAddKeyWord}
-            />
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
-              <div className="mb-3 text-5xl">📖</div>
-              <p className="text-sm">
-                <T k="reader.vocab.selectItem" />
-              </p>
+        <section className="hidden min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-hairline bg-base-100 shadow-soft lg:flex">
+          <div className="flex min-h-12 items-center justify-between border-b border-border-hairline px-5 text-sm font-medium text-muted-foreground">
+            <span className="flex items-center gap-2"><BookOpen className="size-4 text-accent" /><T k="reader.vocab.title" /></span>
+            {navigation}
+          </div>
+          <div ref={detailRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="mx-auto max-w-3xl p-5 xl:p-8">
+              {isDesktop && (current?.kind === "word" ? (
+                <WordDetailPanel
+                  key={current.word.id}
+                  word={current.word}
+                  onUpdateWord={updateWord}
+                  onRegenerateWordDetails={regenerateWordDetails}
+                  availableTags={availableTags}
+                  onTagEditorOpen={loadAllTags}
+                  cefr={levelOf(current.word.word)}
+                />
+              ) : current?.kind === "sentence" ? (
+                <SentenceDetailPanel
+                  key={current.sentence.id}
+                  sentence={current.sentence}
+                  onAddKeyWord={handleAddKeyWord}
+                />
+              ) : (
+                <>
+                  {hintInDetail && <BookHint text={typedText} key={typedText} large />}
+                  <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+                    {isInitialLoading || isSearching || isQuerying ? (
+                      <span className="loading loading-spinner text-accent" />
+                    ) : isSearchActive ? (
+                      <p className="[overflow-wrap:anywhere]">
+                        <T k={searchFailed ? "reader.vocab.searchError" : "reader.vocab.noMatch"} params={{ query: query.trim() }} />
+                      </p>
+                    ) : (
+                      <>
+                        <BookOpen className="size-8 text-accent/60" />
+                        <T k={pageFailed ? "reader.vocab.loadError" : emptyCopyKey} />
+                      </>
+                    )}
+                  </div>
+                </>
+              ))}
             </div>
-          )}
+          </div>
         </section>
       </div>
 
       {/* Mobile / tablet: detail as a modal sheet */}
-      {!isDesktop && selected?.kind === "word" && (
+      {!isDesktop && sheetOpen && current?.kind === "word" && (
         <WordDetail
-          word={selected.word}
-          onClose={() => setSelected(null)}
+          word={current.word}
+          onClose={closeSheet}
+          navigation={navigation}
           onUpdateWord={updateWord}
           onRegenerateWordDetails={regenerateWordDetails}
           availableTags={availableTags}
           onTagEditorOpen={loadAllTags}
-          cefr={levelOf(selected.word.word)}
+          cefr={levelOf(current.word.word)}
         />
       )}
-      {!isDesktop && selected?.kind === "sentence" && (
+      {!isDesktop && sheetOpen && current?.kind === "sentence" && (
         <SentenceDetail
-          sentence={selected.sentence}
-          onClose={() => setSelected(null)}
+          sentence={current.sentence}
+          onClose={closeSheet}
+          navigation={navigation}
           onAddKeyWord={handleAddKeyWord}
         />
       )}

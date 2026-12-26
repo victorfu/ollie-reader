@@ -313,7 +313,10 @@ export const getUserSentenceTranslations = async (
 
     // Apply cursor for pagination
     if (filters?.cursor && !hasClientSearch) {
-      const cursorDoc = await getDoc(doc(db, COLLECTION_NAME, filters.cursor));
+      // Reuse the previous page boundary even if the document has since been deleted.
+      const cursorDoc = filters.cursorSnapshot?.id === filters.cursor
+        ? filters.cursorSnapshot
+        : await getDoc(doc(db, COLLECTION_NAME, filters.cursor));
       if (cursorDoc.exists()) {
         q = query(
           collection(db, COLLECTION_NAME),
@@ -355,6 +358,7 @@ export const getUserSentenceTranslations = async (
       sentences,
       hasMore,
       lastDocId,
+      ...(hasMore && { lastSnapshot: docs.at(-1) }),
     };
   } catch (error) {
     console.error("Error getting sentence translations:", error);

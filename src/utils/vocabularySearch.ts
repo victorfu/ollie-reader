@@ -1,3 +1,4 @@
+import { baseCandidatesOf } from "./wordForms";
 import { normalizeUniqueText } from "./firestoreIdentity";
 import { feedItemKey, type FeedItem } from "./unifiedFeed";
 
@@ -24,14 +25,34 @@ const EXACT = 0;
 const PREFIX = 1;
 const CONTAINS = 2;
 
-const rankMatch = (item: FeedItem, key: string): number | null => {
-  const itemKey = toSearchKey(feedItemText(item));
+// Entries are immutable. Discard their index automatically when the book
+// replaces them (for example after editing a tag or regenerating a meaning).
+const index = new WeakMap<object, { key: string; notes: string }>();
+
+function indexed(item: FeedItem) {
+  const record = item.kind === "word" ? item.word : item.sentence;
+  const cached = index.get(record);
+  if (cached) return cached;
+  const key = toSearchKey(feedItemText(item));
+  const notes = item.kind === "word"
+    ? [
+        item.word.sourcePdfName, item.word.sourceContext, ...(item.word.tags ?? []),
+        ...(item.word.definitions ?? []).map(def => def.definitionChinese),
+        ...(item.word.examples ?? []).flatMap(example => [example.sentence, example.translation]),
+      ].filter(Boolean).join("\n").toLowerCase()
+    : "";
+  const entry = { key, notes };
+  index.set(record, entry);
+  return entry;
+}
+
+const rankMatch = (item: FeedItem, key: string, bases: Set<string>): number | null => {
+  const { key: itemKey, notes } = indexed(item);
   if (itemKey === key) return EXACT;
   if (itemKey.startsWith(key)) return PREFIX;
-  if (itemKey.includes(key)) return CONTAINS;
-  if (item.kind === "sentence" && item.sentence.chinese.includes(key)) {
-    return CONTAINS;
-  }
+  if (itemKey.includes(key) || (item.kind === "word" && bases.has(itemKey))) return CONTAINS;
+  if (item.kind === "sentence" && item.sentence.chinese.includes(key)) return CONTAINS;
+  if (key.length >= 2 && notes.includes(key)) return CONTAINS + 1;
   return null;
 };
 
@@ -55,8 +76,9 @@ export function searchFeedItems(items: FeedItem[], query: string): FeedItem[] {
   const key = toSearchKey(query);
   if (!key) return [];
 
+  const bases = new Set(baseCandidatesOf(key));
   return items
-    .map((item) => ({ item, rank: rankMatch(item, key) }))
+    .map((item) => ({ item, rank: rankMatch(item, key, bases) }))
     .filter((entry): entry is { item: FeedItem; rank: number } =>
       entry.rank !== null,
     )
@@ -80,7 +102,7 @@ export function findExactFeedItem(
   const matches = items.filter(
     (item) =>
       (item.kind === "word" || !isSingleWord) &&
-      toSearchKey(feedItemText(item)) === key,
+      indexed(item).key === key,
   );
   return matches.find((item) => item.kind === "word") ?? matches[0] ?? null;
 }

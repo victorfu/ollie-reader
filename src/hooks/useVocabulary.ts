@@ -1,3 +1,4 @@
+import type { QueryDocumentSnapshot } from "../utils/firestore";
 import { lookupWord, type LookupProgress } from "../services/wordLookup";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useAuth } from "./useAuth";
@@ -119,6 +120,9 @@ export const useVocabulary = () => {
   const abortControllerRef = useRef<AbortController | null>(null);
   const currentFiltersRef = useRef<VocabularyFilters | undefined>(undefined);
   const loadRequestIdRef = useRef(0);
+  const pageBoundary = useRef<QueryDocumentSnapshot | undefined>(undefined);
+  const [fullyLoaded, setFullyLoaded] = useState(false);
+  const [pageError, setPageError] = useState<"first" | "more" | null>(null);
   // A background save can finish before the first page arrives.
   const addedDuringLoad = useRef<Set<string> | null>(null);
   const bookTagsRequestRef = useRef<{
@@ -130,6 +134,9 @@ export const useVocabulary = () => {
   useEffect(() => {
     activeUidRef.current = user?.uid;
     loadRequestIdRef.current += 1;
+    pageBoundary.current = undefined;
+    setPageError(null);
+    setFullyLoaded(false);
     addedDuringLoad.current = null;
     abortControllerRef.current?.abort();
     bookTagsRequestRef.current = null;
@@ -437,6 +444,8 @@ export const useVocabulary = () => {
 
       // 使用請求 ID 來追蹤最新的請求，避免競爭條件
       const requestId = ++loadRequestIdRef.current;
+      setFullyLoaded(false);
+      setPageError(null);
       const additions = new Set<string>();
       addedDuringLoad.current = additions;
 
@@ -463,6 +472,8 @@ export const useVocabulary = () => {
         });
         setHasMore(result.hasMore);
         setLastDocId(result.lastDocId);
+        pageBoundary.current = result.lastSnapshot;
+        setFullyLoaded(!result.hasMore && !filters?.searchQuery && !filters?.tags?.length && !filters?.difficulty && !filters?.cursor);
       } catch (err) {
         // Ignore abort errors or outdated requests
         if (
@@ -472,6 +483,7 @@ export const useVocabulary = () => {
         ) {
           return;
         }
+        setPageError("first");
         const message =
           err instanceof Error ? err.message : "Failed to load vocabulary";
         setError(message);
@@ -499,6 +511,7 @@ export const useVocabulary = () => {
     const requestId = loadRequestIdRef.current;
     const cursor = lastDocId;
 
+    setPageError(null);
     setIsLoadingMore(true);
     setError(null);
 
@@ -506,6 +519,7 @@ export const useVocabulary = () => {
       const filters = {
         ...currentFiltersRef.current,
         cursor,
+        cursorSnapshot: pageBoundary.current,
       };
       const result = await getUserVocabulary(uid, filters);
       if (
@@ -522,6 +536,9 @@ export const useVocabulary = () => {
       });
       setHasMore(result.hasMore);
       setLastDocId(result.lastDocId);
+      pageBoundary.current = result.lastSnapshot;
+      const initial = currentFiltersRef.current;
+      setFullyLoaded(!result.hasMore && !initial?.searchQuery && !initial?.tags?.length && !initial?.difficulty && !initial?.cursor);
     } catch (err) {
       // Ignore abort errors
       if (
@@ -531,6 +548,7 @@ export const useVocabulary = () => {
       ) {
         return;
       }
+      setPageError("more");
       const message =
         err instanceof Error ? err.message : "Failed to load more vocabulary";
       setError(message);
@@ -770,17 +788,14 @@ export const useVocabulary = () => {
     ): Promise<VocabularyWord[]> => {
       if (!user) return [];
 
-      try {
-        return await searchUserVocabulary(user.uid, searchQuery, options);
-      } catch (err) {
-        console.error("Failed to search words:", err);
-        return [];
-      }
+      return searchUserVocabulary(user.uid, searchQuery, options);
     },
     [user],
   );
 
   return {
+    fullyLoaded,
+    pageError,
     words,
     loading,
     isLoadingMore,

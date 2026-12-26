@@ -1,3 +1,4 @@
+import type { QueryDocumentSnapshot } from "../utils/firestore";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useAuth } from "./useAuth";
 import {
@@ -24,6 +25,9 @@ export const useSentenceTranslation = () => {
   const [lastDocId, setLastDocId] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const loadRequestIdRef = useRef(0);
+  const pageBoundary = useRef<QueryDocumentSnapshot | undefined>(undefined);
+  const [fullyLoaded, setFullyLoaded] = useState(false);
+  const [pageError, setPageError] = useState<"first" | "more" | null>(null);
   // A background save can finish before the first page arrives.
   const addedDuringLoad = useRef<Set<string> | null>(null);
   const activeUidRef = useRef(user?.uid);
@@ -49,6 +53,9 @@ export const useSentenceTranslation = () => {
   useEffect(() => {
     activeUidRef.current = user?.uid;
     loadRequestIdRef.current += 1;
+    pageBoundary.current = undefined;
+    setPageError(null);
+    setFullyLoaded(false);
     addedDuringLoad.current = null;
     searchCacheRef.current = null;
     setSentences([]);
@@ -65,6 +72,8 @@ export const useSentenceTranslation = () => {
 
       const uid = user.uid;
       const requestId = ++loadRequestIdRef.current;
+      setFullyLoaded(false);
+      setPageError(null);
       const additions = new Set<string>();
       addedDuringLoad.current = additions;
 
@@ -86,6 +95,8 @@ export const useSentenceTranslation = () => {
         });
         setHasMore(result.hasMore);
         setLastDocId(result.lastDocId);
+        pageBoundary.current = result.lastSnapshot;
+        setFullyLoaded(!result.hasMore && !filters?.searchQuery && !filters?.cursor);
       } catch (err) {
         if (
           requestId !== loadRequestIdRef.current ||
@@ -94,6 +105,7 @@ export const useSentenceTranslation = () => {
           return;
         }
         logger.error("Failed to load sentence translations:", err);
+        setPageError("first");
         setError("載入失敗");
       } finally {
         if (
@@ -116,6 +128,7 @@ export const useSentenceTranslation = () => {
       const uid = user.uid;
       const requestId = loadRequestIdRef.current;
       const cursor = lastDocId;
+      setPageError(null);
 
       setIsLoading(true);
 
@@ -123,6 +136,7 @@ export const useSentenceTranslation = () => {
         const result = await getUserSentenceTranslations(uid, {
           ...filters,
           cursor,
+          cursorSnapshot: pageBoundary.current,
         });
 
         if (
@@ -143,6 +157,8 @@ export const useSentenceTranslation = () => {
         });
         setHasMore(result.hasMore);
         setLastDocId(result.lastDocId);
+        pageBoundary.current = result.lastSnapshot;
+        setFullyLoaded(!result.hasMore && !filters?.searchQuery);
       } catch (err) {
         if (
           requestId !== loadRequestIdRef.current ||
@@ -151,6 +167,7 @@ export const useSentenceTranslation = () => {
           return;
         }
         logger.error("Failed to load more sentences:", err);
+        setPageError("more");
         setError("載入更多失敗");
       } finally {
         if (
@@ -270,6 +287,7 @@ export const useSentenceTranslation = () => {
       if (!user) return [];
       const uid = user.uid;
       if (!searchText.trim()) return [];
+      if (fullyLoaded) return filterSentenceTranslations(sentences, searchText);
       let cache = searchCacheRef.current;
       if (!cache || cache.uid !== uid) {
         cache = { uid, sentences: listUserSentenceTranslations(uid) };
@@ -283,13 +301,15 @@ export const useSentenceTranslation = () => {
         // Forget the failed download so the next search can retry.
         if (searchCacheRef.current === cache) searchCacheRef.current = null;
         logger.error("Failed to search sentence translations:", err);
-        return [];
+        throw err;
       }
     },
-    [user],
+    [user, fullyLoaded, sentences],
   );
 
   return {
+    fullyLoaded,
+    pageError,
     sentences,
     isLoading,
     hasMore,

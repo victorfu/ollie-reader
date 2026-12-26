@@ -1,6 +1,7 @@
 import { Link, useInRouterContext } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useSettings } from "../../hooks/useSettings";
+import { InContext, WordMeanings } from "./WordMeanings";
+import { FileText, Tags, ArrowUpRight } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
 import { Toast } from "../common/Toast";
@@ -9,9 +10,6 @@ import { SpeakButton } from "../common/SpeakButton";
 import { CefrBadge } from "../common/CefrBadge";
 import type { VocabularyWord } from "../../types/vocabulary";
 import type { CefrInfo } from "../../types/wordPractice";
-
-/** Common words have dozens of meanings; the usual ones come first. */
-const FIRST_MEANINGS = 5;
 
 export interface WordDetailPanelProps {
   word: VocabularyWord;
@@ -46,8 +44,7 @@ export const WordDetailPanel = ({
   cefr,
   headerAction,
 }: WordDetailPanelProps) => {
-  const { showChineseTranslation, updateShowChineseTranslation } = useSettings();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const inRouter = useInRouterContext();
   const [word, setWord] = useState<VocabularyWord>(initialWord);
   const [isEditing, setIsEditing] = useState(false);
@@ -61,7 +58,7 @@ export const WordDetailPanel = ({
     word.difficulty || "",
   );
   const [newTag, setNewTag] = useState("");
-  const [showAllMeanings, setShowAllMeanings] = useState(false);
+  const [revision, setRevision] = useState(0);
   const regenerateControllerRef = useRef<AbortController | null>(null);
 
   useEffect(
@@ -131,6 +128,7 @@ export const WordDetailPanel = ({
       if (controller.signal.aborted) return;
       if (result.success && result.updatedWord) {
         setWord((prev) => ({ ...prev, ...result.updatedWord }));
+        setRevision(value => value + 1);
         setToast({
           message: <T k="reader.vocab.regenerated" />,
           type: "success",
@@ -158,44 +156,29 @@ export const WordDetailPanel = ({
     }
   };
 
-  const hiddenMeanings =
-    Math.max(word.definitions.length, word.examples.length) - FIRST_MEANINGS;
-  const meaningLimit = showAllMeanings ? undefined : FIRST_MEANINGS;
-
   return (
     <div className="h-full">
       {/* Header */}
-      <div className="flex items-start gap-3 mb-6">
+      <div className="mb-3 flex items-start gap-3">
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-2">
-            <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight truncate">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight [overflow-wrap:anywhere]">
               {word.word}
             </h2>
             {cefr && <CefrBadge info={cefr} />}
             <SpeakButton text={word.word} label={t("reader.vocab.pronounce")} size="md" replayOnClick />
-            <button
-              type="button"
-              onClick={handleRegenerate}
-              disabled={isRegenerating}
-              className="btn btn-circle btn-sm btn-ghost shrink-0"
-              title={t("reader.vocab.regenerate")}
-              aria-label={t("reader.vocab.regenerate")}
-            >
-              {isRegenerating ? (
-                <span className="loading loading-spinner loading-xs" />
-              ) : (
-                <RefreshIcon />
-              )}
-            </button>
           </div>
         </div>
         {headerAction}
       </div>
 
+      <WordMeanings key={revision} word={word} />
+
       {word.sourcePdfName && (
-        <section className="mb-5 rounded-xl border border-border-hairline bg-base-200/60 px-4 py-3 text-sm">
+        <section className="mb-5 rounded-xl border border-border-hairline bg-base-200/40 px-4 py-3 text-sm">
+          <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold text-muted-foreground"><FileText className="size-4" />{t("reader.vocab.source")}</h3>
           {word.sourceContext && word.sourceContext !== word.word && (
-            <blockquote lang="en" className="mb-1 text-base leading-relaxed">{word.sourceContext}</blockquote>
+            <blockquote lang="en" className="mb-1 text-base leading-relaxed"><InContext text={word.sourceContext} word={word.word} /></blockquote>
           )}
           <div className="flex flex-wrap items-center justify-between gap-x-2">
             <span className="break-all text-muted-foreground">
@@ -207,7 +190,7 @@ export const WordDetailPanel = ({
                   filename: word.sourcePdfName, page: word.sourcePage,
                   sentence: word.sourceContext ?? "", uid: word.userId,
                 } }}>
-                <T k="reader.source.return" />
+                <T k="reader.source.return" /><ArrowUpRight className="ml-1 size-4" />
               </Link>
             )}
           </div>
@@ -243,7 +226,7 @@ export const WordDetailPanel = ({
               <div className="flex gap-2">
                 <input
                   type="text"
-                  className="input input-bordered input-sm flex-1"
+                  className="input input-bordered min-h-11 min-w-0 flex-1 text-base"
                   value={newTag}
                   onChange={(e) => setNewTag(e.target.value)}
                   placeholder={t("reader.vocab.tagPlaceholder")}
@@ -276,7 +259,7 @@ export const WordDetailPanel = ({
                         key={tag}
                         type="button"
                         onClick={() => handleAddTag(tag)}
-                        className="badge badge-outline badge-sm cursor-pointer hover:badge-primary transition-colors"
+                        className="inline-flex min-h-11 items-center rounded-lg bg-accent-tint px-3 text-sm text-accent cursor-pointer hover:badge-primary transition-colors"
                       >
                         + {tag}
                       </button>
@@ -303,7 +286,7 @@ export const WordDetailPanel = ({
               </select>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={handleSave} className="btn btn-primary btn-sm">
+              <button type="button" onClick={handleSave} className="btn btn-primary min-h-11">
                 <T k="reader.vocab.save" />
               </button>
               <button
@@ -313,7 +296,7 @@ export const WordDetailPanel = ({
                   setEditedTags([...word.tags]);
                   setEditedDifficulty(word.difficulty || "");
                 }}
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost min-h-11"
               >
                 <T k="common.cancel" />
               </button>
@@ -343,7 +326,7 @@ export const WordDetailPanel = ({
               </span>
             )}
             {word.tags.map((tag) => (
-              <span key={tag} className="badge badge-outline">
+              <span key={tag} className="rounded-md bg-base-200 px-2 py-1 text-xs font-medium text-base-content/75 [overflow-wrap:anywhere]">
                 {tag}
               </span>
             ))}
@@ -353,111 +336,32 @@ export const WordDetailPanel = ({
                 setIsEditing(true);
                 onTagEditorOpen?.();
               }}
-              className="btn btn-ghost btn-xs"
+              className="btn btn-ghost min-h-11 gap-1 text-sm text-muted-foreground"
             >
-              <T k="reader.vocab.editTags" />
+              <Tags className="size-4" /><T k="reader.vocab.editTags" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRegenerate}
+              disabled={isRegenerating}
+              className="btn btn-circle btn-ghost ml-auto size-11 shrink-0 text-muted-foreground lg:size-9"
+              title={t("reader.vocab.regenerate")}
+              aria-label={t("reader.vocab.regenerate")}
+            >
+              {isRegenerating ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <RefreshIcon />
+              )}
             </button>
           </div>
         )}
       </div>
 
-      {/* Definitions */}
-      {word.definitions.length > 0 && (
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-semibold text-lg">
-              📖 <T k="reader.vocab.definitions" />
-            </h3>
-            <label className="flex items-center gap-2 cursor-pointer text-sm select-none">
-              <span className="text-muted-foreground">
-                <T k="reader.vocab.showChinese" />
-              </span>
-              <input
-                type="checkbox"
-                className="toggle toggle-sm toggle-accent"
-                checked={showChineseTranslation}
-                onChange={(e) => updateShowChineseTranslation(e.target.checked)}
-              />
-            </label>
-          </div>
-          <div className="space-y-3">
-            {word.definitions.slice(0, meaningLimit).map((def, index) => (
-              <div key={index} className="pl-4 border-l-4 border-accent">
-                <div className="flex justify-between items-start gap-2">
-                  <p className="font-medium text-accent capitalize mb-1">
-                    {def.partOfSpeech}
-                  </p>
-                  <SpeakButton text={def.definition} label={t("reader.vocab.speakDefinition")} replayOnClick />
-                </div>
-                <p className="text-base-content">
-                  {def.definition || def.definitionChinese}
-                </p>
-                {showChineseTranslation && def.definitionChinese && def.definition && (
-                  <p className="text-muted-foreground text-sm mt-1">
-                    {def.definitionChinese}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Examples */}
-      {word.examples.length > 0 && (
-        <div className="mb-6">
-          <h3 className="font-semibold text-lg mb-3">
-            💡 <T k="reader.vocab.examples" />
-          </h3>
-          <div className="space-y-3">
-            {word.examples.slice(0, meaningLimit).map((example, index) => (
-              <div
-                key={index}
-                className="bg-base-200/60 border border-border-hairline p-3 rounded-lg"
-              >
-                <div className="flex justify-between items-start gap-2 mb-1">
-                  <p className="italic flex-1">{example.sentence}</p>
-                  <SpeakButton text={example.sentence} label={t("reader.speakExample")} replayOnClick />
-                </div>
-                {example.translation && (
-                  <p className="text-sm text-muted-foreground">{example.translation}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {hiddenMeanings > 0 && (
-        <button
-          type="button"
-          aria-expanded={showAllMeanings}
-          onClick={() => setShowAllMeanings(!showAllMeanings)}
-          className="btn btn-ghost mb-6 min-h-11 w-full text-accent"
-        >
-          {showAllMeanings
-            ? t("reader.meanings.less")
-            : t("reader.meanings.more", { count: hiddenMeanings })}
-        </button>
-      )}
-
-      {/* Stats */}
-      <div className="stats surface-card rounded-xl w-full">
-        <div className="stat">
-          <div className="stat-title">
-            <T k="reader.addedAt" />
-          </div>
-          <div className="stat-value text-lg">
-            {new Date(word.createdAt).toLocaleString("zh-TW", {
-              year: "numeric",
-              month: "long",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </div>
-        </div>
-      </div>
+      <p className="flex flex-wrap items-center gap-2 border-t border-border-hairline pt-4 text-xs text-muted-foreground">
+        <T k="reader.addedAt" />
+        <time>{new Date(word.createdAt).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" })}</time>
+      </p>
 
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />

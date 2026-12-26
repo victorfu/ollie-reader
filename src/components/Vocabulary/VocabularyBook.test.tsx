@@ -33,6 +33,8 @@ const mocks = vi.hoisted(() => {
     vocabulary: {
       words: [] as VocabularyWord[],
       loading: false,
+      fullyLoaded: false,
+      pageError: null as null | "first" | "more",
       isLoadingMore: false,
       hasMore: false,
       loadVocabulary: resolved(undefined),
@@ -55,6 +57,7 @@ const mocks = vi.hoisted(() => {
     sentences: {
       sentences: [] as SentenceTranslation[],
       isLoading: false,
+      fullyLoaded: false,
       hasMore: false,
       loadSentences: resolved(undefined),
       loadMore: resolved(undefined),
@@ -191,6 +194,10 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  mocks.vocabulary.fullyLoaded = false;
+  mocks.vocabulary.pageError = null;
+  mocks.sentences.fullyLoaded = false;
+  mocks.sentences.isLoading = false;
   mocks.vocabulary.words = [makeWord("w-1", "apple"), makeWord("w-2", "banana")];
   mocks.sentences.sentences = [SENTENCE];
   mocks.vocabulary.lookupOrAddWord.mockReset();
@@ -217,6 +224,63 @@ afterEach(() => {
 });
 
 describe("VocabularyBook search-or-add field", () => {
+  it("mounts only nearby rows in a large date group", async () => {
+    mocks.vocabulary.words = Array.from({ length: 500 }, (_, i) => makeWord(String(i), "item" + i));
+    mocks.sentences.sentences = [];
+    const container = await renderBook();
+    expect(listedWords(container).length).toBeLessThan(30);
+    await typeInto(getField(container), "item496");
+    expect(listedWords(container)).toEqual(["item496"]);
+  });
+
+  it("shows the available stream immediately and retries only the failed one", async () => {
+    mocks.sentences.isLoading = true;
+    const container = await renderBook();
+    expect(listedWords(container)).toContain("apple");
+    mocks.sentences.isLoading = false;
+    mocks.vocabulary.pageError = "first";
+    await act(async () => root?.render(<VocabularyBook />));
+    mocks.sentences.loadSentences.mockClear();
+    await click(findButton(container, "再試一次"));
+    expect(mocks.vocabulary.loadVocabulary).toHaveBeenCalledTimes(2);
+    expect(mocks.sentences.loadSentences).not.toHaveBeenCalled();
+  });
+
+  it("skips remote reads when both collections are complete", async () => {
+    mocks.vocabulary.fullyLoaded = mocks.sentences.fullyLoaded = true;
+    const container = await renderBook();
+    await typeInto(getField(container), "app");
+    await waitForSearch();
+    expect(listedWords(container)).toEqual(["apple"]);
+    expect(mocks.vocabulary.searchWords).not.toHaveBeenCalled();
+    expect(mocks.sentences.searchSentences).not.toHaveBeenCalled();
+  });
+
+  it("allows retry on search failure without losing loaded matches", async () => {
+    mocks.vocabulary.searchWords.mockRejectedValueOnce(new Error("offline"));
+    const container = await renderBook();
+    await typeInto(getField(container), "app");
+    await waitForSearch();
+    expect(listedWords(container)).toContain("apple");
+    expect(container.textContent).toContain("部分搜尋結果無法載入");
+    await click(findButton(container, "再試一次"));
+    expect(container.textContent).not.toContain("部分搜尋結果無法載入");
+  });
+
+  it("navigates the visible results with the keyboard and clears on Escape", async () => {
+    stubDesktop();
+    const container = await renderBook();
+    const field = getField(container);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true })); });
+    expect(document.activeElement).toBe(field);
+    await typeInto(field, "a");
+    expect(container.querySelector("section h2")?.textContent).toBe("apple");
+    act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(container.querySelector("section h2")?.textContent).toBe("banana");
+    act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(field.value).toBe("");
+  });
+
   it("filters the list as the user types", async () => {
     const container = await renderBook();
     const field = getField(container);

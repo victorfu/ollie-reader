@@ -126,17 +126,18 @@ export interface FeedDateGroup {
   items: FeedItem[];
 }
 
-/** Group feed items by zh-TW calendar date, preserving input order. */
-export const groupFeedItemsByDate = (items: FeedItem[]): FeedDateGroup[] => {
+const dateFormats = {
+  "zh-TW": new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "long", day: "numeric" }),
+  en: new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" }),
+};
+
+/** Group by local calendar day, reusing the formatter across rows and pages. */
+export const groupFeedItemsByDate = (items: FeedItem[], language: keyof typeof dateFormats = "zh-TW"): FeedDateGroup[] => {
   const groups: FeedDateGroup[] = [];
   const indexByDate = new Map<string, number>();
 
   items.forEach((item) => {
-    const date = feedItemDate(item).toLocaleDateString("zh-TW", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
+    const date = dateFormats[language].format(feedItemDate(item));
 
     const groupIndex = indexByDate.get(date);
     if (groupIndex === undefined) {

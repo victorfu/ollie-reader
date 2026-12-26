@@ -315,7 +315,10 @@ export const getUserVocabulary = async (
 
       // Apply cursor for pagination
       if (filters?.cursor) {
-        const cursorDoc = await getDoc(doc(db, COLLECTION_NAME, filters.cursor));
+        // Reuse the previous page boundary even if the document has since been deleted.
+        const cursorDoc = filters.cursorSnapshot?.id === filters.cursor
+          ? filters.cursorSnapshot
+          : await getDoc(doc(db, COLLECTION_NAME, filters.cursor));
         if (cursorDoc.exists()) {
           q = query(
             collection(db, COLLECTION_NAME),
@@ -371,6 +374,7 @@ export const getUserVocabulary = async (
       words,
       hasMore,
       lastDocId,
+      ...(hasMore && { lastSnapshot: querySnapshot.docs[pageSize - 1] }),
     };
   } catch (error) {
     console.error("Error getting user vocabulary:", error);

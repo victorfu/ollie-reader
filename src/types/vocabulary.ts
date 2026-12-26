@@ -1,3 +1,5 @@
+import type { QueryDocumentSnapshot } from "../utils/firestore";
+
 export interface VocabularyWord {
   id?: string;
   word: string;
@@ -51,6 +53,7 @@ export interface VocabularyFilters {
   sortBy?: "createdAt" | "word" | "reviewCount";
   sortOrder?: "asc" | "desc";
   limit?: number;
+  cursorSnapshot?: QueryDocumentSnapshot;
   cursor?: string; // Last document ID for pagination
 }
 
@@ -58,6 +61,7 @@ export interface VocabularyResult {
   words: VocabularyWord[];
   hasMore: boolean;
   lastDocId?: string;
+  lastSnapshot?: QueryDocumentSnapshot;
 }
 
 export interface VocabularySearchOptions {

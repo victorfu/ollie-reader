@@ -139,3 +139,24 @@ describe("WordDetail CEFR badge", () => {
     expect(view.querySelector('[aria-label="CEFR 估計 B2"]')?.textContent).toBe("≈B2");
   });
 });
+
+it("pairs each meaning with its own example and only reveals the chosen hint", async () => {
+  const word = { ...WORD,
+    definitions: [
+      { partOfSpeech: "noun", definition: "a book", definitionChinese: "書籍" },
+      { partOfSpeech: "verb", definition: "to reserve", definitionChinese: "預約" },
+    ],
+    examples: [
+      { sentence: "Read a book.", translation: "讀一本書。" },
+      { sentence: "Book a flight.", translation: "預約航班。" },
+    ],
+  };
+  const view = await render(<WordDetailPanel word={word} {...handlers} />);
+  const rows = view.querySelectorAll("li");
+  expect(rows[0].textContent).toContain("Read a book.");
+  expect(rows[1].textContent).toContain("Book a flight.");
+  expect(view.textContent).not.toContain("預約航班");
+  act(() => rows[1].querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+  expect(rows[1].textContent).toContain("預約航班");
+  expect(rows[0].textContent).not.toContain("書籍");
+});

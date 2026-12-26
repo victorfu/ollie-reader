@@ -1,4 +1,3 @@
-import { motion } from "framer-motion";
 import type { VocabularyWord } from "../../types/vocabulary";
 import type { CefrInfo } from "../../types/wordPractice";
 import { TrashIcon } from "../icons";
@@ -44,14 +43,11 @@ export const VocabularyRow = ({
     : "";
 
   return (
-    <motion.div
-      layout
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-      className={`group flex items-stretch gap-1 rounded-lg pr-1 transition-colors ${
-        isActive ? "bg-accent-tint" : "hover:bg-base-content/5"
+    <div
+      className={`group flex ${word.sourcePdfName ? "h-20" : "h-16"} items-center gap-1 rounded-xl border pr-1 transition-colors motion-reduce:transition-none ${
+        isActive
+          ? "border-accent/25 bg-accent-tint"
+          : "border-transparent hover:bg-base-content/5"
       }`}
     >
       {/* Primary selector — the row's main click + keyboard target */}
@@ -59,7 +55,7 @@ export const VocabularyRow = ({
         type="button"
         onClick={onSelect}
         aria-current={isActive ? "true" : undefined}
-        className={`flex min-w-0 flex-1 items-start gap-2 rounded-lg px-3 py-1.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`flex h-full min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
           isActive ? "text-accent" : ""
         }`}
       >
@@ -94,7 +90,7 @@ export const VocabularyRow = ({
             </span>
           )}
           {word.sourcePdfName && (
-            <span className="block truncate text-xs text-muted-foreground/80">
+            <span className="block truncate text-xs text-muted-foreground/80 mt-0.5">
               {word.sourcePdfName}{word.sourcePage && ` · p. ${word.sourcePage}`}
             </span>
           )}
@@ -115,6 +111,6 @@ export const VocabularyRow = ({
           <TrashIcon className={ROW_DELETE_ICON_CLASS} />
         </button>
       </span>
-    </motion.div>
+    </div>
   );
 };

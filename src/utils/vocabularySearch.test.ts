@@ -83,6 +83,20 @@ describe("searchFeedItems", () => {
     ]);
   });
 
+  it("finds saved words by inflection, tag, source, example and Chinese gloss", () => {
+    const entry = word("river", "river");
+    if (entry.kind !== "word") throw new Error();
+    Object.assign(entry.word, {
+      tags: ["geography"], sourcePdfName: "Nature.pdf",
+      definitions: [{ definitionChinese: "河流" }], examples: [{ sentence: "A boat sails." }],
+    });
+    for (const query of ["rivers", "geography", "nature", "boat", "河流"]) {
+      expect(texts(searchFeedItems([entry], query))).toEqual(["river"]);
+      expect(findExactFeedItem([entry], query)).toBeNull();
+    }
+    expect(texts(searchFeedItems([word("go", "go")], "went"))).toEqual(["go"]);
+  });
+
   it("ignores edge punctuation and case in the query", () => {
     const items = [word("1", "curious"), word("2", "apple")];
     expect(texts(searchFeedItems(items, "  CUR! "))).toEqual(["curious"]);
