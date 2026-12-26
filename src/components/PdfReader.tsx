@@ -1,3 +1,5 @@
+import { prefetchWord } from "../services/wordLookup";
+import { isSingleWord } from "../utils/vocabularySearch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logger } from "../utils/logger";
 import { usePdfState } from "../hooks/usePdfState";
@@ -92,6 +94,20 @@ function PdfReader() {
   useEffect(() => {
     clearSelection();
   }, [pdfUrl, clearSelection]);
+
+  // Let brief selection changes settle before spending a Firestore read.
+  const uid = user?.uid;
+  useEffect(() => {
+    if (!uid || !pdfUrl || !isSingleWord(selectedText)) return;
+    let release: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      release = prefetchWord(uid, selectedText.trim());
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+      release?.();
+    };
+  }, [uid, pdfUrl, selectedText]);
 
   const {
     bookingRecords,
@@ -364,7 +380,7 @@ function PdfReader() {
 
       {/* PDF is published as soon as its blob is available. */}
       {pdfUrl && (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:items-stretch">
           <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border-hairline bg-base-100 shadow-elevated">
             <PdfViewer
               url={pdfUrl}

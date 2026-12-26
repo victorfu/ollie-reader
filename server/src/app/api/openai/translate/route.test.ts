@@ -190,7 +190,10 @@ it("lets a translation time out while another request finishes the shared catalo
 });
 
 it("lowers reasoning effort only for dictionary lookups on models that accept it", async () => {
-  vi.stubEnv("OPENAI_MODELS", "gpt-6-luna,gpt-4.1-mini,gpt-5.5-pro,gpt-5.5-pro-2026-04-23");
+  vi.stubEnv("OPENAI_MODELS", [
+    "gpt-6-luna", "gpt-4.1-mini", "gpt-5.5-pro", "gpt-5.5-pro-2026-04-23",
+    "gpt-5-mini", "gpt-5.4-nano", "gpt-5.5-2026-04-23", "gpt-6-astra", "gpt-5-chat-latest",
+  ].join(","));
   upstream.mockImplementation(async () => Response.json({ status: "completed", output: [
     { type: "message", content: [{ type: "output_text", text: "{}" }] },
   ] }));
@@ -198,7 +201,13 @@ it("lowers reasoning effort only for dictionary lookups on models that accept it
     expect((await post({ model, action, text: "run" })).status).toBe(200);
     return JSON.parse(upstream.mock.lastCall![1].body).reasoning?.effort;
   };
-  expect(await effort("gpt-6-luna", "word_details")).toBe("low");
+  expect(await effort("gpt-6-luna", "word_details")).toBe("none");
+  expect(await effort("gpt-6-luna", "smart_lookup")).toBe("low");
+  expect(await effort("gpt-5-mini", "word_details")).toBe("minimal");
+  expect(await effort("gpt-5.4-nano", "word_details")).toBe("none");
+  expect(await effort("gpt-5.5-2026-04-23", "word_details")).toBe("none");
+  expect(await effort("gpt-6-astra", "word_details")).toBe("low");
+  expect(await effort("gpt-5-chat-latest", "word_details")).toBeUndefined();
   expect(await effort("gpt-6-luna", "translation")).toBeUndefined();
   expect(await effort("gpt-4.1-mini", "word_details")).toBeUndefined();
   expect(await effort("gpt-5.5-pro", "word_details")).toBeUndefined();

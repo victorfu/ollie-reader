@@ -765,7 +765,15 @@ function AppContent() {
 
         {/* Scrollable content (document scroll preserved) */}
         <main className="flex-1">
-          <div className="px-3 py-4 sm:px-4 md:px-6 md:py-6">
+          {/* The reader keeps a thin margin so the page gets the screen; its
+              height in index.css (--reader-chrome-h) counts on this padding. */}
+          <div
+            className={
+              location.pathname === "/reader"
+                ? "p-2"
+                : "px-3 py-4 sm:px-4 md:px-6 md:py-6"
+            }
+          >
             <SettingsProvider>
               <SpeechProvider>
                 <PdfProvider>

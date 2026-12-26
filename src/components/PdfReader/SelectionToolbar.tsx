@@ -1,3 +1,4 @@
+import { isSingleWord } from "../../utils/vocabularySearch";
 import { memo } from "react";
 import type { SelectionToolbarPosition } from "../../hooks/useTextSelection";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -10,12 +11,6 @@ interface SelectionToolbarProps {
   onAddToVocabulary?: () => void;
   position?: SelectionToolbarPosition | null;
 }
-
-// Check if selected text is a single word (for vocabulary lookup)
-const isSingleWord = (text: string): boolean => {
-  const trimmed = text.trim();
-  return /^[\p{L}\p{M}]+(?:['’\-‐-―][\p{L}\p{M}]+)*$/u.test(trimmed);
-};
 
 export const SelectionToolbar = memo(
   ({

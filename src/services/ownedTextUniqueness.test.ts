@@ -365,6 +365,15 @@ describe("user-owned text uniqueness", () => {
     expect(firestore.set).not.toHaveBeenCalled();
   });
 
+  it("reads legacy matches without writing during a selection prefetch", async () => {
+    const legacy = savedVocabularyDocument("legacy-apple", { word: "apple" });
+    firestore.getDocs.mockResolvedValueOnce({ docs: [], empty: true })
+      .mockResolvedValueOnce({ docs: [legacy], empty: false });
+    const options = { readOnly: true, signal: new AbortController().signal } as const;
+    expect((await checkWordExists("user-1", "apple", options))?.id).toBe("legacy-apple");
+    expect(firestore.updateDoc).not.toHaveBeenCalled();
+  });
+
   it("keeps the exact legacy lookup path and backfills its normalized word", async () => {
     const timestamp = { toDate: () => new Date("2026-01-01T00:00:00Z") };
     const legacy = {

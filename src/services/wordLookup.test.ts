@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { lookupWord, type SaveWord } from "./wordLookup";
+import { lookupWord, prefetchWord, type SaveWord } from "./wordLookup";
 import { invalidateWord, resetVocabularyCache } from "./vocabularyCache";
 import { addVocabularyWord, checkWordExists } from "./vocabularyService";
 import { generateWordDetails } from "./aiService";
@@ -95,3 +95,55 @@ it("keeps saving and shares the pending draft after the first reader closes", as
   expect((await second).existingWord.id).toBe("p");
   expect(addVocabularyWord).toHaveBeenCalledOnce();
 });
+
+it("claims an in-flight read before the PDF clears selection, without early AI or writes", async () => {
+  let finish!: () => void;
+  vi.mocked(checkWordExists).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve(null);
+  }));
+  const release = prefetchWord("a", "Pear");
+  expect(checkWordExists).toHaveBeenCalledOnce();
+  expect(generateWordDetails).not.toHaveBeenCalled();
+  expect(addVocabularyWord).not.toHaveBeenCalled();
+  const result = find();
+  release?.();
+  expect(vi.mocked(checkWordExists).mock.calls[0][2]?.signal.aborted).toBe(false);
+  finish();
+  await result;
+  expect(checkWordExists).toHaveBeenCalledOnce();
+  expect(generateWordDetails).toHaveBeenCalledOnce();
+  expect(prefetchWord("a", "pear")).toBeUndefined();
+  expect(checkWordExists).toHaveBeenCalledOnce();
+});
+
+it("reuses a finished book hit without generating or saving anything", async () => {
+  const saved = { ...details, word: "pear", id: "p", userId: "a", tags: [], synonyms: [],
+    antonyms: [], reviewCount: 0, createdAt: new Date(), updatedAt: new Date() };
+  vi.mocked(checkWordExists).mockResolvedValueOnce(saved);
+  prefetchWord("a", "pear");
+  await vi.mocked(checkWordExists).mock.results[0].value;
+  expect((await find()).existingWord).toBe(saved);
+  expect(checkWordExists).toHaveBeenCalledOnce();
+  expect(generateWordDetails).not.toHaveBeenCalled();
+  expect(addVocabularyWord).not.toHaveBeenCalled();
+});
+
+it.each(["cancel", "edit", "logout", "expired", "error", "other account"])(
+  "falls back to a fresh lookup after %s", async reason => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(100);
+    try {
+      if (reason === "error") vi.mocked(checkWordExists).mockRejectedValueOnce(new Error("offline"));
+      const release = prefetchWord("a", "pear");
+      if (reason === "cancel") release?.();
+      if (reason === "edit") invalidateWord("p");
+      if (reason === "logout") resetVocabularyCache();
+      if (reason === "expired") now.mockReturnValue(5101);
+      await find("pear", reason === "other account" ? "b" : "a");
+      release?.();
+      expect(checkWordExists).toHaveBeenCalledTimes(2);
+      expect(generateWordDetails).toHaveBeenCalledOnce();
+    } finally {
+      now.mockRestore();
+    }
+  },
+);

@@ -23,12 +23,62 @@ interface Job {
 
 const jobs = new Map<string, Job>();
 
-async function run(job: Job, uid: string, text: string, source: Source, session: AbortSignal): Promise<Saved> {
+interface Prefetch {
+  key: string;
+  version: number;
+  expires: number;
+  result: Promise<VocabularyWord | null | undefined>;
+}
+
+// Only the current PDF selection is speculative. A miss is useful briefly,
+// but must never become a long-lived negative entry in the vocabulary cache.
+let selection: Prefetch | undefined;
+
+export function prefetchWord(uid: string, text: string) {
+  const key = vocabularyKey(uid, text);
+  if (cachedWord(key) || jobs.has(key)) return;
+  const controller = new AbortController();
+  const session = lookupSession();
+  const cancel = () => controller.abort();
+  session.addEventListener("abort", cancel, { once: true });
+  const pending: Prefetch = {
+    key,
+    version: cacheRevision(),
+    expires: Date.now() + 5000,
+    result: checkWordExists(uid, text.trim().toLowerCase(), {
+      readOnly: true,
+      signal: controller.signal,
+    }).catch(() => undefined).finally(() => session.removeEventListener("abort", cancel)),
+  };
+  selection = pending;
+  return () => {
+    // A click claims the read synchronously, before clearing the selection.
+    if (selection === pending) {
+      selection = undefined;
+      cancel();
+    }
+  };
+}
+
+function takePrefetch(key: string) {
+  if (selection?.key !== key) return;
+  const pending = selection;
+  selection = undefined;
+  if (pending.version === cacheRevision() && pending.expires > Date.now()) return pending;
+}
+
+async function run(
+  job: Job, uid: string, text: string, source: Source, session: AbortSignal, prefetch?: Prefetch,
+): Promise<Saved> {
   const signal = job.controller.signal;
   signal.throwIfAborted();
   const version = cacheRevision();
   const word = text.toLowerCase();
-  const existing = await checkWordExists(uid, word);
+  let existing = prefetch && await prefetch.result;
+  signal.throwIfAborted();
+  if (existing === undefined || prefetch?.version !== cacheRevision()) {
+    existing = await checkWordExists(uid, word);
+  }
   signal.throwIfAborted();
   if (existing) {
     rememberWord(existing, version);
@@ -89,10 +139,11 @@ export async function lookupWord(
   const session = lookupSession();
   let job = jobs.get(key);
   if (!job || job.controller.signal.aborted) {
+    const prefetch = takePrefetch(key);
     const current: Job = {
       controller: new AbortController(),
       observers: new Set(),
-      result: Promise.resolve().then(() => run(current, uid, text, source, session)).finally(() => {
+      result: Promise.resolve().then(() => run(current, uid, text, source, session, prefetch)).finally(() => {
         session.removeEventListener("abort", cancel);
         if (jobs.get(key) === current) jobs.delete(key);
       }),

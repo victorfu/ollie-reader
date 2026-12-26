@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   usePdfState: vi.fn(),
+  prefetchWord: vi.fn(),
+  selection: "orbit",
+  uid: "",
   clearSelection: vi.fn(),
   fetchBookingRecords: vi.fn(),
   useIsDesktop: vi.fn(),
@@ -29,7 +32,7 @@ vi.mock("../hooks/useSpeechState", () => ({
 }));
 vi.mock("../hooks/useTextSelection", () => ({
   useTextSelection: () => ({
-    selectedText: "orbit",
+    selectedText: mocks.selection,
     handleTextSelection: vi.fn(),
     clearSelection: mocks.clearSelection,
     toolbarPosition: null,
@@ -49,7 +52,10 @@ vi.mock("../hooks/useLookupQueue", () => ({
   }),
 }));
 vi.mock("../hooks/useRecentWords", () => ({ useRecentWords: () => [] }));
-vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: null }) }));
+vi.mock("../services/wordLookup", () => ({ prefetchWord: mocks.prefetchWord }));
+vi.mock("../hooks/useAuth", () => ({
+  useAuth: () => ({ user: mocks.uid ? { uid: mocks.uid } : null }),
+}));
 vi.mock("../hooks/useMediaQuery", () => ({
   useIsDesktop: mocks.useIsDesktop,
   useMediaQuery: vi.fn(),
@@ -167,6 +173,8 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
     .IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
+  mocks.selection = "orbit";
+  mocks.uid = "";
   mocks.useIsDesktop.mockReturnValue(true);
   mocks.vocabularyPanelMode.current = "docked";
   mocks.usePdfState.mockReturnValue({
@@ -190,6 +198,31 @@ afterEach(() => {
 });
 
 describe("PdfReader PDF-only state", () => {
+  it("only prefetches stable signed-in single-word selections and releases them on clear", () => {
+    vi.useFakeTimers();
+    const release = vi.fn();
+    mocks.prefetchWord.mockReturnValue(release);
+    const select = (text: string, delay: number) => {
+      mocks.selection = text;
+      act(() => root.render(<PdfReader />));
+      act(() => vi.advanceTimersByTime(delay));
+    };
+    try {
+      select("orbit", 100);
+      mocks.uid = "reader";
+      select("two words", 100);
+      select("apple", 40);
+      select("  well-known ", 79);
+      expect(mocks.prefetchWord).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(1));
+      expect(mocks.prefetchWord).toHaveBeenCalledExactlyOnceWith("reader", "well-known");
+      select("", 100);
+      expect(release).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows the viewer and text actions as soon as the PDF is loaded", () => {
     act(() => root.render(<PdfReader />));
 

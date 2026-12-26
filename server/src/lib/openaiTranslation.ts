@@ -7,14 +7,16 @@ interface ResponseMessage {
   content?: { type: string; text?: string }[];
 }
 
-// Dictionary answers list every sense, and at the default effort most of the
-// wait was reasoning: low effort halves it with equivalent coverage. Sentence
-// translation keeps the default, where low effort sometimes drops quotes.
-const DICTIONARY_ACTIONS = new Set<string>(["word_details", "smart_lookup"]);
-
-// GPT-4 models reject the parameter, and the pro models reject "low".
-function supportsLowEffort(model: string): boolean {
-  return /^gpt-(?:[5-9]|[1-9]\d+)(?:[.-]|$)/.test(model) && !/-(?:pro|chat)(?:-|$)/.test(model);
+// Only single-word entries use the lowest supported effort. Keep the existing
+// classification effort for smart_lookup and provider defaults for sentences.
+function dictionaryEffort(model: string, action: string) {
+  if (action !== "word_details" && action !== "smart_lookup") return;
+  const family = model.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+  if (action === "word_details") {
+    if (/^gpt-5(-mini|-nano)?$/.test(family)) return "minimal";
+    if (/^gpt-(5\.[125]|5\.4(-mini|-nano)?|6-luna)$/.test(family)) return "none";
+  }
+  if (/^gpt-(?:[5-9]|[1-9]\d+)(?:[.-]|$)/.test(model) && !/-(?:pro|chat)(?:-|$)/.test(model)) return "low";
 }
 
 export async function translateWithOpenAI(body: unknown, signal: AbortSignal): Promise<string | ReadableStream<Uint8Array>> {
@@ -35,6 +37,7 @@ export async function translateWithOpenAI(body: unknown, signal: AbortSignal): P
   signal.throwIfAborted();
 
   try {
+    const effort = dictionaryEffort(model, action);
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -45,7 +48,7 @@ export async function translateWithOpenAI(body: unknown, signal: AbortSignal): P
         max_output_tokens: model === "gpt-4o-2024-05-13" ? 4096 : 8192,
         store: false,
         ...(stream && { stream: true }),
-        ...(DICTIONARY_ACTIONS.has(action) && supportsLowEffort(model) && { reasoning: { effort: "low" } }),
+        ...(effort && { reasoning: { effort } }),
       }),
     });
     if (response.status === 429) throw new ApiError("OpenAI 已達使用額度或請求頻率上限，請稍後再試", 429);

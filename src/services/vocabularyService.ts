@@ -535,6 +535,7 @@ export const deleteVocabularyWord = async (wordId: string): Promise<void> => {
 export const checkWordExists = async (
   userId: string,
   word: string,
+  options?: { readOnly: true; signal: AbortSignal },
 ): Promise<VocabularyWord | null> => {
   const trimmedWord = word.trim();
   const normalizedWord = normalizeUniqueText(trimmedWord);
@@ -551,6 +552,7 @@ export const checkWordExists = async (
     userId,
     trimmedWord,
   );
+  options?.signal.throwIfAborted();
   const deterministicSnapshot = await getDoc(
     doc(db, COLLECTION_NAME, deterministicId),
   );
@@ -563,6 +565,7 @@ export const checkWordExists = async (
 
   // Migrated auto-id records are found by their normalized field without an
   // account-wide scan.
+  options?.signal.throwIfAborted();
   const normalizedMatch = await findNormalizedVocabularyWord(
     userId,
     normalizedWord,
@@ -571,6 +574,7 @@ export const checkWordExists = async (
 
   // Preserve the cheap exact lookup for unmigrated legacy records. The
   // one-time account scan is intentionally reserved for addVocabularyWord.
+  options?.signal.throwIfAborted();
   const exactQuery = query(
     collection(db, COLLECTION_NAME),
     where("userId", "==", userId),
@@ -581,7 +585,9 @@ export const checkWordExists = async (
   const querySnapshot = await getDocs(exactQuery);
   if (!querySnapshot.empty) {
     const document = querySnapshot.docs[0];
-    void updateDoc(document.ref, { normalizedWord }).catch(() => undefined);
+    if (!options?.readOnly) {
+      void updateDoc(document.ref, { normalizedWord }).catch(() => undefined);
+    }
     return convertToVocabularyWord(document.id, document.data());
   }
   return null;

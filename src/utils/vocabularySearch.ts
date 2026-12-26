@@ -97,3 +97,9 @@ export function mergeFeedItems(...lists: FeedItem[][]): FeedItem[] {
   }
   return merged;
 }
+
+// Check if selected text is a single word (for vocabulary lookup)
+export const isSingleWord = (text: string): boolean => {
+  const trimmed = text.trim();
+  return /^[\p{L}\p{M}]+(?:['’\-‐-―][\p{L}\p{M}]+)*$/u.test(trimmed);
+};
