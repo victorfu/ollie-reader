@@ -45,8 +45,9 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script, initia
   const [failed, setFailed] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
   const [carMode, setCarMode] = useState(initialCarMode);
+  const [highlightWord, setHighlightWord] = useState(true);
   const carDialog = useRef<HTMLDialogElement>(null);
-  const captions = useSpeechDemoCaptions(recording, script, duration, time, showCaptions);
+  const captions = useSpeechDemoCaptions(recording, script, duration, time, showCaptions || carMode);
 
   useLayoutEffect(() => {
     const dialog = carDialog.current;
@@ -92,13 +93,13 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script, initia
     });
   }
 
-  const captionLine = (
+  const captionLine = (active: number) => (
     <p lang="en" className="text-center font-semibold leading-snug [overflow-wrap:anywhere]">
       {captions.words.map((word, index) => (
         <span key={index}>
           {index > 0 && " "}
-          <span aria-current={index === captions.active ? "true" : undefined}
-            className={index === captions.active ? "rounded bg-yellow-300 text-slate-950" : undefined}>
+          <span aria-current={index === active ? "true" : undefined}
+            className={index === active ? "rounded bg-yellow-300 text-slate-950" : undefined}>
             {word}
           </span>
         </span>
@@ -140,7 +141,7 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script, initia
       </div>
       {showCaptions && (
         <div className="rounded-lg bg-base-100 p-3">
-          <div className="grid min-h-20 items-center text-xl">{captionLine}</div>
+          <div className="grid min-h-20 items-center text-xl">{captionLine(captions.active)}</div>
           {captionStatus && <p className="mt-1 text-center text-xs text-muted-foreground">{captionStatus}</p>}
         </div>
       )}
@@ -156,20 +157,20 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script, initia
           <div className="flex h-full min-h-0 flex-col gap-1 p-3 sm:px-6">
             <header className="flex shrink-0 items-center gap-3">
               <span className="min-w-0 flex-1 truncate text-sm text-slate-300">{title}</span>
-              <button type="button" aria-pressed={showCaptions}
-                aria-label={t("listening.captions.title")}
+              <button type="button" aria-pressed={highlightWord}
+                aria-label={t("practice.demo.highlight")}
                 className="grid size-12 place-items-center rounded-xl bg-white/10 aria-pressed:text-yellow-300"
-                onClick={() => setShowCaptions(!showCaptions)}><Captions size={25} /></button>
+                onClick={() => setHighlightWord(!highlightWord)}><Captions size={25} /></button>
               <button type="button" aria-label={t("practice.demo.exitCar")}
                 className="grid size-12 place-items-center rounded-xl bg-white/10"
                 onClick={() => carDialog.current?.close()}><X size={26} /></button>
             </header>
             <div className="grid min-h-0 flex-1 items-center overflow-y-auto text-[clamp(1.5rem,min(5vw,10dvh),4.5rem)]">
-              {showCaptions ? captionLine : <p className="text-center font-semibold">{title}</p>}
+              {captionLine(highlightWord ? captions.active : -1)}
             </div>
             <footer className="shrink-0">
               <div className="flex flex-wrap justify-center gap-x-3 text-center text-xs text-slate-300">
-                {showCaptions && captionStatus && <span>{captionStatus}</span>}
+                {captionStatus && <span>{captionStatus}</span>}
                 {failed && <span role="alert">{t("practice.demo.playFailed")}</span>}
               </div>
               <div className="flex items-center gap-3 text-base tabular-nums">
