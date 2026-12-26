@@ -11,7 +11,10 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, Minus, Plus, Volume2 } from "lucide-react";
-import { Document, Page } from "react-pdf";
+import { Document } from "react-pdf";
+import { WindowedPage } from "./WindowedPage";
+import { PassageTarget } from "./PassageTarget";
+import type { PdfSource } from "../../utils/pdfSentences";
 import { pdfDocumentOptions } from "../../utils/pdfConfig";
 import {
   computeRestoredScrollTop,
@@ -51,6 +54,7 @@ import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 
 interface PdfViewerProps {
+  source?: PdfSource;
   url: string;
   onSpeak: (text: string) => void;
   onTextSelection: () => void;
@@ -114,6 +118,7 @@ function isInteractiveAnnotationTarget(target: EventTarget | null): boolean {
 export const PdfViewer = memo(
   ({
     url,
+    source,
     onSpeak,
     onTextSelection,
     isLoadingAudio,
@@ -505,6 +510,7 @@ export const PdfViewer = memo(
 
     useEffect(() => {
       if (
+        source ||
         !pdfReady ||
         initialScrollPosition == null ||
         initialScrollPosition <= 0 ||
@@ -518,7 +524,7 @@ export const PdfViewer = memo(
         left: 0,
       });
       scrollRestoredRef.current = true;
-    }, [pdfReady, initialScrollPosition]);
+    }, [pdfReady, initialScrollPosition, source]);
 
     // Put the reader back where they were after a width change re-rendered
     // every page. Deliberately a passive effect, not a layout one: react-pdf
@@ -632,6 +638,9 @@ export const PdfViewer = memo(
 
     return (
       <div className="flex h-full w-full flex-col">
+        {pdfReady && source && (
+          <PassageTarget key={url} container={containerRef} source={source} />
+        )}
         <SentenceHover key={`${url}:${pdfPageWidth}:${drawnPageWidth}`} containerRef={containerRef} onSpeak={onSpeak} onSentenceSpeak={speakSentence} layoutKey={`${url}:${pdfPageWidth}:${drawnPageWidth}`} />
         {isSpeaking && playbackTarget?.url === url && speakingText === playbackTarget.text && (
           <SentencePlaybackHighlight key={`${url}:${playbackTarget.page}:${playbackTarget.index}`} containerRef={containerRef} target={playbackTarget} />
@@ -806,12 +815,11 @@ export const PdfViewer = memo(
                           }}
                         >
                           {drawnPageWidth > 0 ? (
-                            <Page
+                            <WindowedPage
+                              root={containerRef}
                               pageNumber={pageNumber}
                               width={drawnPageWidth}
                               devicePixelRatio={canvasPixelRatio}
-                              renderTextLayer
-                              renderAnnotationLayer
                               onLoadSuccess={handlePageLoad}
                               onRenderSuccess={handleCanvasRender}
                               onRenderTextLayerSuccess={

@@ -1,3 +1,4 @@
+import { quickMeaning } from "../../utils/quickDictionary";
 import { memo } from "react";
 import { motion } from "framer-motion";
 import type { LookupItem } from "../../hooks/useLookupQueue";
@@ -46,6 +47,9 @@ export const LookupResultCard = memo(
   }) => {
     const { t } = useLanguage();
     const isTranslation = item.type === "translation";
+    const local = !isTranslation && item.status === "loading" &&
+      !item.preview?.some(d => d.definition || (showChinese && d.definitionChinese))
+      ? quickMeaning(item.word, showChinese) : undefined;
     const borderColor =
       item.status === "loading"
         ? "border-l-accent"
@@ -109,6 +113,11 @@ export const LookupResultCard = memo(
           </p>
         )}
 
+        {item.vocabularyWord?.sourcePage && item.vocabularyWord.sourceContext && (
+          <blockquote lang="en" className="my-2 border-l-2 border-accent/30 pl-2 text-sm text-base-content/70">
+            {item.vocabularyWord.sourceContext} · p. {item.vocabularyWord.sourcePage}
+          </blockquote>
+        )}
         {item.saveStatus === "pending" && (
           <p role="status" className="text-xs text-base-content/60"><T k="reader.lookup.saving" /></p>
         )}
@@ -120,6 +129,7 @@ export const LookupResultCard = memo(
             </button>
           </div>
         )}
+        {local && <p className="mt-2 text-sm">{local.meaning}</p>}
         {item.preview && (
           <DefinitionList
             word={{ definitions: item.preview.filter((d) => showChinese || d.definition), examples: [] }}

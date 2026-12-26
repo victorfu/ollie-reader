@@ -48,3 +48,29 @@ describe("SelectionToolbar lookup actions", () => {
     expect(host.querySelector('[aria-label="翻譯選取文字"]')).not.toBeNull();
   });
 });
+
+it("keeps long definitions intact and limits the language hint to the current selection", () => {
+  const zh = "「完美的」就是說一個東西完全正確，一點點錯誤都沒有，好到不能再好了！";
+  const lookup = vi.fn();
+  function render(word: string, showChinese = false) {
+    act(() => root.render(
+      <SelectionToolbar selectedText={word} showChinese={showChinese}
+        saved={{ word, definitions: [{ partOfSpeech: "adj", definition: "without mistakes", definitionChinese: zh }] } as import("../../types/vocabulary").VocabularyWord}
+        onSpeak={vi.fn()} onTranslate={vi.fn()} onClear={vi.fn()} onAddToVocabulary={lookup} />,
+    ));
+  }
+  render("perfect");
+  expect(host.textContent).not.toContain(zh);
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="這次看中文提示"]')!.click());
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(zh);
+  expect(host.querySelector(".line-clamp-2")).toBeNull();
+  expect(lookup).not.toHaveBeenCalled();
+  render("flawless");
+  expect(host.textContent).not.toContain(zh);
+  render("perfect", true);
+  expect(host.textContent).toContain(zh);
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="這次看英文解釋"]')!.click());
+  expect(host.textContent).not.toContain(zh);
+  render("flawless", true);
+  expect(host.textContent).toContain(zh);
+});

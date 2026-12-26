@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { layerSentences, sentenceOffsets } from "./pdfSentences";
+import { layerSentences, sentenceOffsets, selectedPassage } from "./pdfSentences";
 import { registerParagraphLayer } from "./pdfParagraphText";
 const split = (text: string) => sentenceOffsets(text).map(s => text.slice(s.start, s.end));
 afterEach(() => document.body.replaceChildren());
@@ -32,4 +32,23 @@ it("maps a sentence across fitted runs and wrapped lines without changing select
   expect(layer.innerHTML).toBe(before);
   expect(selection.getRangeAt(0)).toBe(selected);
   selection.removeAllRanges();
+});
+
+it("captures the selected occurrence even when a page repeats the word", () => {
+  const section = document.createElement("section");
+  section.dataset.pageNumber = "7";
+  section.innerHTML = '<div class="textLayer"><span role="presentation">Sam smiles. Eva smiles too.</span></div>';
+  document.body.append(section);
+  const layer = section.firstElementChild as HTMLElement;
+  const text = layer.firstElementChild!.firstChild!;
+  registerParagraphLayer(layer, [{ str: text.textContent! }]);
+  const range = document.createRange();
+  range.setStart(text, 16);
+  range.setEnd(text, 22);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  expect(selectedPassage(selection)).toEqual({ sourcePage: 7, sourceContext: "Eva smiles too." });
+  selection.removeAllRanges();
+  expect(selectedPassage(selection)).toBeUndefined();
 });

@@ -6,6 +6,7 @@ export type SelectionToolbarPosition = {
   top: number;
   left: number;
   placement: "above" | "below";
+  availableHeight?: number;
 };
 
 export function useTextSelection() {
@@ -38,13 +39,16 @@ export function useTextSelection() {
     const horizontalBuffer = 180;
     const rawLeft = rect.left + rect.width / 2;
     const viewportWidth = window.innerWidth;
-    const placement: SelectionToolbarPosition["placement"] =
-      rect.top < 140 ? "below" : "above";
+    const above = rect.top - margin;
+    const below = window.innerHeight - rect.bottom - margin;
+    // Reserve space for the preview and controls, including short landscape screens.
+    const placement = above >= 260 || above >= below ? "above" : "below";
+    const availableHeight = Math.max(0, placement === "above" ? above : below);
     const top =
       placement === "above" ? rect.top - margin : rect.bottom + margin;
 
     if (viewportWidth <= horizontalBuffer * 2) {
-      setToolbarPosition({ top, left: viewportWidth / 2, placement });
+      setToolbarPosition({ top, left: viewportWidth / 2, placement, availableHeight });
       return;
     }
 
@@ -53,7 +57,7 @@ export function useTextSelection() {
       viewportWidth - horizontalBuffer,
     );
 
-    setToolbarPosition({ top, left: clampedLeft, placement });
+    setToolbarPosition({ top, left: clampedLeft, placement, availableHeight });
   }, [resetSelectionState]);
 
   const handleTextSelection = useCallback(() => {

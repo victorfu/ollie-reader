@@ -93,6 +93,11 @@ export const VocabularyRow = ({
               {previewDef}
             </span>
           )}
+          {word.sourcePdfName && (
+            <span className="block truncate text-xs text-muted-foreground/80">
+              {word.sourcePdfName}{word.sourcePage && ` · p. ${word.sourcePage}`}
+            </span>
+          )}
         </span>
       </button>
 

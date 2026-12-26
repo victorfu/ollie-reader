@@ -201,6 +201,19 @@ describe("WordPanelContent word lists", () => {
   const button = (text: string) =>
     Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes(text));
 
+  it("shows local matches immediately and scrolls to the newest lookup only once", () => {
+    renderContent({ query: "corr", recentWords: [saved("corridor")] });
+    expect(host.textContent).toContain("corridor meaning 1");
+    const list = host.querySelector<HTMLElement>(".overflow-y-auto")!;
+    list.scrollTop = 200;
+    const latest = { ...completedLookup, id: "2", word: "river" };
+    renderContent({ lookups: [latest, completedLookup] });
+    expect(list.scrollTop).toBe(0);
+    list.scrollTop = 90;
+    renderContent({ lookups: [{ ...latest, status: "success" }] });
+    expect(list.scrollTop).toBe(90);
+  });
+
   it("opens on the recently saved words, without repeating a fresh lookup", () => {
     renderContent({ recentWords: [saved("tense"), saved("corridor")] });
     expect(host.textContent).toContain("最近加入");

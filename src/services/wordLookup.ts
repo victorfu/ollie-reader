@@ -34,9 +34,14 @@ interface Prefetch {
 // but must never become a long-lived negative entry in the vocabulary cache.
 let selection: Prefetch | undefined;
 
-export function prefetchWord(uid: string, text: string) {
+export function prefetchWord(uid: string, text: string, onMatch?: (word: VocabularyWord) => void) {
   const key = vocabularyKey(uid, text);
-  if (cachedWord(key) || jobs.has(key)) return;
+  const hit = cachedWord(key);
+  if (hit) {
+    onMatch?.(hit);
+    return;
+  }
+  if (jobs.has(key)) return;
   const controller = new AbortController();
   const session = lookupSession();
   const cancel = () => controller.abort();
@@ -51,6 +56,12 @@ export function prefetchWord(uid: string, text: string) {
     }).catch(() => undefined).finally(() => session.removeEventListener("abort", cancel)),
   };
   selection = pending;
+  void pending.result.then(word => {
+    if (word && selection === pending && !controller.signal.aborted && pending.version === cacheRevision()) {
+      rememberWord(word, pending.version);
+      onMatch?.(word);
+    }
+  });
   return () => {
     // A click claims the read synchronously, before clearing the selection.
     if (selection === pending) {

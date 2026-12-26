@@ -24,6 +24,8 @@ export const useSentenceTranslation = () => {
   const [lastDocId, setLastDocId] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const loadRequestIdRef = useRef(0);
+  // A background save can finish before the first page arrives.
+  const addedDuringLoad = useRef<Set<string> | null>(null);
   const activeUidRef = useRef(user?.uid);
   // The whole book, downloaded once per user for searching. Adds and deletes
   // patch the copy so a search never has to download the book again.
@@ -47,6 +49,7 @@ export const useSentenceTranslation = () => {
   useEffect(() => {
     activeUidRef.current = user?.uid;
     loadRequestIdRef.current += 1;
+    addedDuringLoad.current = null;
     searchCacheRef.current = null;
     setSentences([]);
     setHasMore(false);
@@ -62,6 +65,8 @@ export const useSentenceTranslation = () => {
 
       const uid = user.uid;
       const requestId = ++loadRequestIdRef.current;
+      const additions = new Set<string>();
+      addedDuringLoad.current = additions;
 
       setIsLoading(true);
       setError(null);
@@ -74,7 +79,11 @@ export const useSentenceTranslation = () => {
         ) {
           return;
         }
-        setSentences(result.sentences);
+        setSentences(previous => {
+          if (!additions.size) return result.sentences;
+          const added = previous.filter(item => item.id && additions.has(item.id));
+          return [...added, ...result.sentences.filter(item => !item.id || !additions.has(item.id))];
+        });
         setHasMore(result.hasMore);
         setLastDocId(result.lastDocId);
       } catch (err) {
@@ -91,6 +100,7 @@ export const useSentenceTranslation = () => {
           requestId === loadRequestIdRef.current &&
           activeUidRef.current === uid
         ) {
+          addedDuringLoad.current = null;
           setIsLoading(false);
         }
       }
@@ -197,6 +207,8 @@ export const useSentenceTranslation = () => {
         if (activeUidRef.current !== user.uid) return null;
         if (!added.created && added.sentence) return added.sentence;
         const created = { ...sentence, id: added.id, createdAt: new Date() };
+        addedDuringLoad.current?.add(created.id);
+        setSentences(previous => [created, ...previous.filter(item => item.id !== created.id)]);
         patchSearchCache(user.uid, (cached) => [created, ...cached]);
         return created;
       } catch (err) {

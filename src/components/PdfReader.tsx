@@ -1,3 +1,6 @@
+import { selectedPassage, type PdfSource } from "../utils/pdfSentences";
+import type { VocabularyWord } from "../types/vocabulary";
+import { loadDictionary } from "../utils/quickDictionary";
 import { prefetchWord } from "../services/wordLookup";
 import { isSingleWord } from "../utils/vocabularySearch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,7 +29,7 @@ import { useBookingRecords } from "../hooks/useBookingRecords";
 import { useLanguage } from "../hooks/useLanguage";
 import { T } from "./common/T";
 
-function PdfReader() {
+function PdfReader({ source }: { source?: PdfSource }) {
   // Use custom hooks
   usePdfWorker();
   const { t } = useLanguage();
@@ -95,17 +98,24 @@ function PdfReader() {
     clearSelection();
   }, [pdfUrl, clearSelection]);
 
+  useEffect(() => {
+    // Previews start in English independently of the full word-book setting.
+    if (pdfUrl) void loadDictionary(false);
+  }, [pdfUrl]);
+
   // Let brief selection changes settle before spending a Firestore read.
   const uid = user?.uid;
+  const [prefetched, setPrefetched] = useState<VocabularyWord>();
   useEffect(() => {
     if (!uid || !pdfUrl || !isSingleWord(selectedText)) return;
     let release: (() => void) | undefined;
     const timer = window.setTimeout(() => {
-      release = prefetchWord(uid, selectedText.trim());
+      release = prefetchWord(uid, selectedText.trim(), setPrefetched);
     }, 80);
     return () => {
       window.clearTimeout(timer);
       release?.();
+      setPrefetched(undefined);
     };
   }, [uid, pdfUrl, selectedText]);
 
@@ -218,11 +228,14 @@ function PdfReader() {
   const handleLookupWord = () => {
     const trimmedText = selectedText.trim();
     if (!trimmedText) return;
+    clearSearch();
     setWordPanelOpen(true);
 
     const word = trimmedText.split(/\s+/)[0];
+    const passage = selectedPassage(window.getSelection());
     const result = startLookup(word, {
-      sourceContext: trimmedText,
+      sourcePage: passage?.sourcePage,
+      sourceContext: passage?.sourceContext ?? trimmedText,
       sourcePdfName: selectedFile?.name,
     });
 
@@ -269,6 +282,7 @@ function PdfReader() {
   const handleTranslate = () => {
     const trimmedText = selectedText.trim();
     if (!trimmedText) return;
+    clearSearch();
     setWordPanelOpen(true);
     translateText(trimmedText);
     clearSelection();
@@ -337,6 +351,11 @@ function PdfReader() {
   return (
     <div className="relative flex h-[calc(100dvh-var(--reader-chrome-h))] w-full flex-col">
 
+      {source && source.uid === uid && source.filename !== selectedFile?.name && (
+        <p className="px-3 py-2 text-sm text-base-content/70" role="status">
+          <T k="reader.source.open" params={{ file: source.filename, page: source.page }} />
+        </p>
+      )}
       {/* Upload Area — the page's drop target until a PDF is
           open, after which the same controls live in the viewer's header row
           so the reader spends its height on the page instead of on a second
@@ -369,6 +388,8 @@ function PdfReader() {
       {/* Selection Toolbar */}
       {pdfUrl && (
         <SelectionToolbar
+          showChinese={false}
+          saved={prefetched?.userId === uid ? prefetched : undefined}
           selectedText={selectedText}
           onSpeak={speakSelection}
           onTranslate={handleTranslate}
@@ -384,6 +405,7 @@ function PdfReader() {
           <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border-hairline bg-base-100 shadow-elevated">
             <PdfViewer
               url={pdfUrl}
+              source={source && uid === source.uid && source.filename === selectedFile?.name ? source : undefined}
               onSpeak={speak}
               onTextSelection={handleTextSelection}
               isLoadingAudio={isLoadingAudio}

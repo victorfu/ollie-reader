@@ -5,6 +5,8 @@
 export const readerZh = {
   // Shared within the reader / word book
   "reader.speak": "朗讀",
+  "reader.source.return": "返回原文",
+  "reader.source.open": "請開啟「{file}」，將自動定位到第 {page} 頁。",
   "reader.speakWord": "朗讀單字",
   "reader.speakExample": "朗讀例句",
   "reader.clearAll": "清除",
@@ -60,6 +62,8 @@ export const readerZh = {
   "reader.copyPrompt.ariaLabel": "複製 Page {page} 的 AI 學習提示",
 
   "reader.selection.speakLabel": "朗讀選取文字",
+  "reader.selection.showEnglish": "這次看英文解釋",
+  "reader.selection.showChinese": "這次看中文提示",
   "reader.selection.lookup": "查詢單字",
   "reader.selection.lookupLabel": "查詢選取單字",
   "reader.selection.translate": "翻譯",
@@ -185,6 +189,8 @@ export const readerZh = {
 
 export const readerEn: Record<keyof typeof readerZh, string> = {
   "reader.speak": "Read aloud",
+  "reader.source.return": "Return to passage",
+  "reader.source.open": "Open “{file}” to go to page {page}.",
   "reader.speakWord": "Read the word aloud",
   "reader.speakExample": "Read the example aloud",
   "reader.clearAll": "Clear",
@@ -239,6 +245,8 @@ export const readerEn: Record<keyof typeof readerZh, string> = {
   "reader.copyPrompt.ariaLabel": "Copy the AI study prompt for page {page}",
 
   "reader.selection.speakLabel": "Read the selected text aloud",
+  "reader.selection.showEnglish": "Show English for this word",
+  "reader.selection.showChinese": "Show Chinese for this word",
   "reader.selection.lookup": "Look up word",
   "reader.selection.lookupLabel": "Look up the selected word",
   "reader.selection.translate": "Translate",

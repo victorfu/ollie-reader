@@ -62,6 +62,7 @@ vi.mock("../hooks/useMediaQuery", () => ({
 }));
 vi.mock("../hooks/useSettings", () => ({
   useSettings: () => ({
+    showChineseTranslation: true,
     vocabularyPanelMode: mocks.vocabularyPanelMode.current,
     updateVocabularyPanelMode: mocks.updateVocabularyPanelMode,
   }),
@@ -106,8 +107,8 @@ vi.mock("./PdfReader/BookingRecordsDrawer", () => ({
   BookingRecordsDrawer: () => null,
 }));
 vi.mock("./PdfReader/SelectionToolbar", () => ({
-  SelectionToolbar: ({ selectedText }: { selectedText: string }) =>
-    selectedText ? <div data-testid="selection-toolbar" /> : null,
+  SelectionToolbar: ({ selectedText, onAddToVocabulary, showChinese }: { selectedText: string; onAddToVocabulary: () => void; showChinese?: boolean }) =>
+    selectedText ? <button data-testid="selection-toolbar" data-chinese={showChinese} onClick={onAddToVocabulary} /> : null,
 }));
 type PanelStubProps = {
   canDock: boolean;
@@ -215,12 +216,25 @@ describe("PdfReader PDF-only state", () => {
       select("  well-known ", 79);
       expect(mocks.prefetchWord).not.toHaveBeenCalled();
       act(() => vi.advanceTimersByTime(1));
-      expect(mocks.prefetchWord).toHaveBeenCalledExactlyOnceWith("reader", "well-known");
+      expect(mocks.prefetchWord).toHaveBeenCalledExactlyOnceWith("reader", "well-known", expect.any(Function));
       select("", 100);
       expect(release).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("removes a stale word-panel filter for a new PDF lookup", () => {
+    act(() => root.render(<PdfReader />));
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="selection-toolbar"]')!;
+    act(() => button.click());
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="word-panel-dock-type"]')!.click());
+    const panel = host.querySelector<HTMLElement>('[data-testid="word-panel-dock"]')!;
+    expect(panel.dataset.query).toBe("orb");
+    mocks.selection = "river";
+    act(() => root.render(<PdfReader />));
+    act(() => button.click());
+    expect(panel.dataset.query).toBe("");
   });
 
   it("shows the viewer and text actions as soon as the PDF is loaded", () => {
@@ -229,6 +243,11 @@ describe("PdfReader PDF-only state", () => {
     expect(host.querySelector('[data-testid="pdf-viewer"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="selection-toolbar"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="開啟生詞本"]')).not.toBeNull();
+  });
+
+  it("starts previews in English even when Chinese is enabled in the word book", () => {
+    act(() => root.render(<PdfReader />));
+    expect(host.querySelector('[data-testid="selection-toolbar"]')?.getAttribute("data-chinese")).toBe("false");
   });
 
   it("clears the previous document selection when the PDF changes", () => {

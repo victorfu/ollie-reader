@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => {
       isLoadingMore: false,
       hasMore: false,
       loadVocabulary: resolved(undefined),
+      includeWord: vi.fn(),
       loadMore: resolved(undefined),
       deleteWord: resolved({ success: true }),
       addWord: resolved({ success: true }),
@@ -197,6 +198,7 @@ beforeEach(() => {
   mocks.vocabulary.findExistingWord.mockReset().mockResolvedValue(null);
   mocks.vocabulary.addWordFromDetails.mockReset();
   mocks.vocabulary.loadVocabulary.mockClear();
+  mocks.vocabulary.includeWord.mockClear();
   mocks.vocabulary.availableTags = [];
   mocks.vocabulary.loadAllTags.mockClear();
   mocks.sentences.findExistingSentence.mockReset().mockResolvedValue(null);
@@ -239,6 +241,51 @@ describe("VocabularyBook search-or-add field", () => {
     expect(options.mode).toBe("prefix");
     expect(typeof options.limit).toBe("number");
     expect(options.limit).toBeGreaterThan(0);
+  });
+
+  it("shows remote words before the sentence download finishes", async () => {
+    const slow = deferred<SentenceTranslation[]>();
+    mocks.sentences.searchSentences.mockReturnValueOnce(slow.promise);
+    mocks.vocabulary.searchWords.mockResolvedValue([makeWord("r", "river")]);
+    const container = await renderBook();
+    await typeInto(getField(container), "riv");
+    await waitForSearch();
+    expect(listedWords(container)).toContain("river");
+    await act(async () => slow.resolve([]));
+  });
+
+  it("does not download the sentence index for a words-only search", async () => {
+    const container = await renderBook();
+    await act(async () => findButton(container, "單字").click());
+    await typeInto(getField(container), "stream");
+    await waitForSearch();
+    expect(mocks.vocabulary.searchWords).toHaveBeenCalledOnce();
+    expect(mocks.sentences.searchSentences).not.toHaveBeenCalled();
+  });
+
+  it("streams a definition, releases the input before save, and retries without more AI", async () => {
+    const draft = makeWord("r", "river");
+    const pending = deferred<unknown>();
+    const retry = vi.fn().mockResolvedValue({ existingWord: draft, isNew: true });
+    mocks.vocabulary.lookupOrAddWord.mockReturnValueOnce(pending.promise);
+    const container = await renderBook();
+    const field = getField(container);
+    await typeInto(field, "river");
+    await submit(field);
+    const progress = mocks.vocabulary.lookupOrAddWord.mock.calls[0][3];
+    act(() => progress.preview(draft.definitions));
+    expect(container.textContent).toContain("meaning of river");
+    await act(async () => progress.ready(draft, retry));
+    expect(field.readOnly).toBe(false);
+    expect(field.value).toBe("");
+    expect(container.textContent).toContain("正在加入生詞本");
+    expect(retry).not.toHaveBeenCalled();
+    await act(async () => pending.resolve({ success: false }));
+    await act(async () => findButton(container, "重新儲存").click());
+    expect(retry).toHaveBeenCalledOnce();
+    expect(mocks.vocabulary.includeWord).toHaveBeenCalledWith(draft);
+    expect(mocks.vocabulary.lookupOrAddWord).toHaveBeenCalledOnce();
+    expect(mocks.vocabulary.loadVocabulary).toHaveBeenCalledOnce();
   });
 
   it("looks up and adds the typed word on Enter", async () => {
@@ -350,7 +397,8 @@ describe("VocabularyBook search-or-add field", () => {
     expect(detailSheet()).toBeNull();
     expect(container.textContent).toContain("已加入生詞本");
     expect(field.value).toBe("");
-    expect(mocks.vocabulary.loadVocabulary).toHaveBeenCalledTimes(2);
+    expect(mocks.vocabulary.loadVocabulary).toHaveBeenCalledOnce();
+    expect(mocks.vocabulary.includeWord).toHaveBeenCalledWith(expect.objectContaining({ word: "river" }));
   });
 
   it("submits only once when Enter is pressed again while looking up", async () => {

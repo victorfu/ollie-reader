@@ -64,3 +64,25 @@ export function layerSentences(layer: HTMLElement): Sentence[] {
 export function sentenceRects(sentence: Sentence): DOMRect[] {
   return sentence.ranges.flatMap(range => [...range.getClientRects()]).filter(r => r.width > 0 && r.height > 0);
 }
+
+export interface PdfSource {
+  filename: string;
+  page: number;
+  sentence: string;
+  uid: string;
+}
+
+/** Resolve by DOM position, not by matching the first occurrence of a word. */
+export function selectedPassage(selection: Selection | null) {
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
+  const range = selection.getRangeAt(0);
+  const start = range.startContainer;
+  const layer = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(".textLayer");
+  const sourcePage = Number(layer?.closest("section[data-page-number]")?.getAttribute("data-page-number"));
+  if (!layer || !sourcePage || !layer.contains(range.endContainer)) return;
+  const sentence = layerSentences(layer).find(s => s.ranges.some(part =>
+    part.compareBoundaryPoints(Range.END_TO_START, range) < 0 &&
+    part.compareBoundaryPoints(Range.START_TO_END, range) > 0,
+  ));
+  return { sourcePage, sourceContext: sentence?.text };
+}

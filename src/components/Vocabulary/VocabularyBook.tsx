@@ -1,3 +1,6 @@
+import { useBookLookup } from "../../hooks/useBookLookup";
+import { useSettings } from "../../hooks/useSettings";
+import { LookupResultCard } from "../PdfReader/LookupResultCard";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AnimatePresence } from "framer-motion";
@@ -97,7 +100,8 @@ const feedItemId = (item: FeedItem): string | undefined =>
 type LookupOutcome =
   | { status: "added" | "existing"; item: FeedItem }
   | { status: "failed"; message: string }
-  | { status: "aborted" };
+  | { status: "aborted" }
+  | { status: "saving" };
 
 interface FocusRequest {
   /** Select the kept text so typing the next entry replaces it. */
@@ -149,7 +153,7 @@ export const VocabularyBook = () => {
     loadVocabulary,
     loadMore,
     deleteWord,
-    addWord,
+    includeWord,
     lookupOrAddWord,
     findExistingWord,
     addWordFromDetails,
@@ -170,6 +174,8 @@ export const VocabularyBook = () => {
     deleteSentence,
     searchSentences,
   } = useSentenceTranslation();
+  const book = useBookLookup({ lookupOrAddWord, includeWord });
+  const { showChineseTranslation } = useSettings();
   const { levelOf } = useCefrLevels();
   const isDesktop = useIsDesktop();
 
@@ -192,9 +198,10 @@ export const VocabularyBook = () => {
   const [remoteResults, setRemoteResults] = useState<{
     key: string;
     items: FeedItem[];
+    pending: number;
   } | null>(null);
   const isSearching =
-    isSearchActive && queryKey !== "" && remoteResults?.key !== queryKey;
+    isSearchActive && queryKey !== "" && (remoteResults?.key !== queryKey || remoteResults.pending > 0);
   const isEnglishQuery = !CJK_PATTERN.test(query);
   const canAdd = queryKey !== "" && isEnglishQuery;
 
@@ -215,6 +222,7 @@ export const VocabularyBook = () => {
   // Set synchronously, unlike pendingText, so a second Enter in the same
   // tick cannot start a second lookup and save.
   const isSubmittingRef = useRef(false);
+  const listRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const queryAbortRef = useRef<AbortController | null>(null);
 
@@ -291,42 +299,31 @@ export const VocabularyBook = () => {
     [displayItems],
   );
 
-  // Account-wide search: words come from a bounded Firestore prefix query,
-  // sentences from the hook's in-memory copy of the book. A newer query (or
-  // leaving the page) discards the result of an older one.
+  // Publish each stream independently; word matches should never have to
+  // wait for the initial sentence index download.
   useEffect(() => {
-    if (!remoteSearchKey) return;
-
+    if (!remoteSearchKey || remoteSearchKey !== queryKey) return;
     let cancelled = false;
-    const performSearch = async () => {
-      try {
-        const [remoteWords, remoteSentences] = await Promise.all([
-          searchWords(remoteSearchKey, {
-            mode: "prefix",
-            limit: REMOTE_WORD_SEARCH_LIMIT,
-          }),
-          searchSentences(remoteSearchKey),
-        ]);
+    const requests: Promise<FeedItem[]>[] = [];
+    if (typeFilter !== "sentences") {
+      requests.push(searchWords(remoteSearchKey, {
+        mode: "prefix", limit: REMOTE_WORD_SEARCH_LIMIT,
+      }).then(words => words.map(wordItem)));
+    }
+    if (typeFilter !== "words") {
+      requests.push(searchSentences(remoteSearchKey).then(sentences => sentences.map(sentenceItem)));
+    }
+    setRemoteResults({ key: remoteSearchKey, items: [], pending: requests.length });
+    for (const request of requests) {
+      void request.catch(() => []).then(items => {
         if (cancelled) return;
-        setRemoteResults({
-          key: remoteSearchKey,
-          items: [
-            ...remoteWords.map(wordItem),
-            ...remoteSentences.map(sentenceItem),
-          ],
-        });
-      } catch (error) {
-        console.error("Search failed:", error);
-        if (cancelled) return;
-        setRemoteResults({ key: remoteSearchKey, items: [] });
-      }
-    };
-
-    void performSearch();
-    return () => {
-      cancelled = true;
-    };
-  }, [remoteSearchKey, searchWords, searchSentences]);
+        setRemoteResults(previous => previous?.key === remoteSearchKey ? {
+          key: remoteSearchKey, items: [...previous.items, ...items], pending: previous.pending - 1,
+        } : previous);
+      });
+    }
+    return () => { cancelled = true; };
+  }, [remoteSearchKey, queryKey, typeFilter, searchWords, searchSentences]);
 
   // A single word looks up the dictionary directly; multi-word input is
   // classified by AI as a phrase (saved as a word) or a sentence (translated
@@ -342,8 +339,15 @@ export const VocabularyBook = () => {
     });
 
     if (!stripped.includes(" ")) {
-      const res = await lookupOrAddWord(stripped, undefined, signal);
+      const res = await book.lookup(stripped, signal, entry => {
+        if (isDesktop) setSelected(current => current === selected ? wordItem(entry) : current);
+        setToastMessage({
+          message: <T k="reader.vocab.wordAdded" params={{ word: entry.word }} />,
+          type: "success",
+        });
+      });
       if (signal.aborted) return { status: "aborted" };
+      if (!res) return { status: "saving" };
       if (!res.success || !res.existingWord) return failed(res.message);
       return {
         status: res.isNew ? "added" : "existing",
@@ -443,6 +447,7 @@ export const VocabularyBook = () => {
     queryAbortRef.current = controller;
     const { signal } = controller;
 
+    if (listRef.current) listRef.current.scrollTop = 0;
     isSubmittingRef.current = true;
     setPendingText(stripEdgePunctuation(trimmed));
     setSubmitError(null);
@@ -470,6 +475,11 @@ export const VocabularyBook = () => {
       trigger,
     };
 
+    if (outcome.status === "saving") {
+      queryAbortRef.current = null;
+      changeQuery("");
+      return;
+    }
     if (outcome.status === "failed") {
       setSubmitError(outcome.message);
       setToastMessage({ message: outcome.message, type: "error" });
@@ -493,13 +503,12 @@ export const VocabularyBook = () => {
         ),
         type: "success",
       });
-      void loadVocabulary(FEED_FILTERS);
+      includeWord(item.word);
     } else {
       setToastMessage({
         message: <T k="reader.vocab.sentenceAdded" />,
         type: "success",
       });
-      void loadSentences();
     }
   };
 
@@ -524,16 +533,16 @@ export const VocabularyBook = () => {
   // Add a key word from a sentence's chips to the vocabulary book
   const handleAddKeyWord = useCallback(
     async (word: string) => {
-      const response = await addWord(word);
-      if (response.success) {
+      const response = await lookupOrAddWord(word);
+      if (response.success && response.isNew && response.existingWord) {
         setToastMessage({
           message: <T k="reader.vocab.wordAdded" params={{ word }} />,
           type: "success",
         });
-        void loadVocabulary(FEED_FILTERS);
+        includeWord(response.existingWord);
         return { success: true };
       }
-      if (response.message === "Word already in vocabulary") {
+      if (response.success && !response.isNew) {
         setToastMessage({
           message: <T k="reader.vocab.wordExists" params={{ word }} />,
           type: "info",
@@ -548,7 +557,7 @@ export const VocabularyBook = () => {
       });
       return { success: false, message: response.message };
     },
-    [addWord, loadVocabulary],
+    [lookupOrAddWord, includeWord],
   );
 
   const confirmDelete = async () => {
@@ -658,8 +667,8 @@ export const VocabularyBook = () => {
   const showingSearch = searchItems !== null;
   const isInitialLoading =
     !showingSearch &&
-    ((loading && words.length === 0) ||
-      (sentencesLoading && sentences.length === 0));
+    ((typeFilter !== "sentences" && loading && words.length === 0) ||
+      (typeFilter !== "words" && sentencesLoading && sentences.length === 0));
 
   const typedText = stripEdgePunctuation(query);
 
@@ -875,7 +884,14 @@ export const VocabularyBook = () => {
           </div>
 
           {/* Scrollable list */}
-          <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-hide">
+          <div ref={listRef} className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-hide">
+            {book.cards.map(card => (
+              <LookupResultCard key={card.id} item={card} showChinese={showChineseTranslation}
+                onDismiss={id => {
+                  if (card.status === "loading") queryAbortRef.current?.abort();
+                  book.dismiss(id);
+                }} disableLayoutAnimation />
+            ))}
             {/* Initial loading */}
             {isInitialLoading && (
               <div className="space-y-2 py-1">
@@ -886,7 +902,7 @@ export const VocabularyBook = () => {
             )}
 
             {/* Empty: nothing saved for this filter */}
-            {!isInitialLoading && !showingSearch && displayItems.length === 0 && (
+            {!book.cards.length && !isInitialLoading && !showingSearch && displayItems.length === 0 && (
               <div className="rounded-xl surface-card p-6 text-center">
                 <div className="mb-2 text-4xl">
                   {typeFilter === "sentences" ? "📝" : "📖"}
@@ -922,7 +938,7 @@ export const VocabularyBook = () => {
                   <AnimatePresence mode="popLayout">
                     {displayItems.map(renderFeedItem)}
                   </AnimatePresence>
-                ) : isSearching ? null : (
+                ) : isSearching || isQuerying ? null : (
                   <div className="rounded-xl surface-card p-6 text-center">
                     <div className="mb-2 text-3xl">🔍</div>
                     <p className="text-sm text-muted-foreground">

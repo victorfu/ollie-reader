@@ -781,7 +781,7 @@ function AppContent() {
                     <Routes>
                       {/* 閱讀器有自己的 /reader 路由；根路徑只做轉址 */}
                       <Route path="/" element={<Navigate to="/vocabulary" replace />} />
-                      <Route path="/reader" element={<PdfReader />} />
+                      <Route path="/reader" element={<PdfReader source={location.state?.pdfSource} />} />
                       <Route path="/vocabulary" element={<VocabularyBook />} />
                       <Route
                         path="/word-practice"

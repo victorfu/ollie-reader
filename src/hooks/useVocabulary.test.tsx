@@ -225,6 +225,24 @@ describe("useVocabulary", () => {
     });
   });
 
+  it("retains local saves racing the initial page without duplicating them", async () => {
+    const newWord = makeWord("new", "river");
+    const previous = makeWord("old", "pond");
+    mocks.getUserVocabulary.mockResolvedValueOnce({
+      words: [newWord, previous], hasMore: true, lastDocId: "old",
+    });
+    hook = renderUseVocabulary();
+    await act(async () => {
+      const loading = hook!.current.loadVocabulary();
+      hook!.current.includeWord(newWord);
+      hook!.current.includeWord(makeWord("other", "ponds"));
+      await loading;
+    });
+    expect(hook.current.words.map(word => word.id)).toEqual(["other", "new", "old"]);
+    expect(hook.current.hasMore).toBe(true);
+    expect(mocks.getUserVocabulary).toHaveBeenCalledOnce();
+  });
+
   it("still returns an existing vocabulary word without regenerating details", async () => {
     const existingWord: VocabularyWord = {
       id: "existing-1",

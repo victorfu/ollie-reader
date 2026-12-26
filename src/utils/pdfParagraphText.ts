@@ -79,9 +79,10 @@ export function pdfSelectionText(selection: Selection | null): string | null {
   const endLayer = element(range.endContainer)?.closest(".textLayer");
   if (!startLayer || !endLayer) return null;
   const doc = startLayer.ownerDocument;
+  const scope = startLayer === endLayer ? startLayer : doc;
   let text = "";
   let previousLayer: Element | null = null;
-  for (const span of doc.querySelectorAll(".textLayer span[role='presentation']")) {
+  for (const span of scope.querySelectorAll(".textLayer span[role='presentation']")) {
     if (!range.intersectsNode(span)) continue;
     const run = registeredRuns.get(span);
     if (!run) return null;

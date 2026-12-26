@@ -119,6 +119,8 @@ export const useVocabulary = () => {
   const abortControllerRef = useRef<AbortController | null>(null);
   const currentFiltersRef = useRef<VocabularyFilters | undefined>(undefined);
   const loadRequestIdRef = useRef(0);
+  // A background save can finish before the first page arrives.
+  const addedDuringLoad = useRef<Set<string> | null>(null);
   const bookTagsRequestRef = useRef<{
     uid: string;
     request: Promise<void>;
@@ -128,6 +130,7 @@ export const useVocabulary = () => {
   useEffect(() => {
     activeUidRef.current = user?.uid;
     loadRequestIdRef.current += 1;
+    addedDuringLoad.current = null;
     abortControllerRef.current?.abort();
     bookTagsRequestRef.current = null;
     setWords([]);
@@ -145,6 +148,14 @@ export const useVocabulary = () => {
     return () => {
       abortControllerRef.current?.abort();
     };
+  }, []);
+
+  // Preserve the pagination cursor and any pages already loaded in the book.
+  const includeWord = useCallback((word: VocabularyWord) => {
+    if (!word.id || word.userId !== activeUidRef.current) return;
+    addedDuringLoad.current?.add(word.id);
+    setWords(previous => [word, ...previous.filter(item => item.id !== word.id)]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()));
   }, []);
 
   // Add a word to vocabulary
@@ -426,6 +437,8 @@ export const useVocabulary = () => {
 
       // 使用請求 ID 來追蹤最新的請求，避免競爭條件
       const requestId = ++loadRequestIdRef.current;
+      const additions = new Set<string>();
+      addedDuringLoad.current = additions;
 
       setLoading(true);
       setIsLoadingMore(false);
@@ -443,7 +456,11 @@ export const useVocabulary = () => {
           return;
         }
 
-        setWords(result.words);
+        setWords(previous => {
+          if (!additions.size) return result.words;
+          const added = previous.filter(item => item.id && additions.has(item.id));
+          return [...added, ...result.words.filter(item => !item.id || !additions.has(item.id))];
+        });
         setHasMore(result.hasMore);
         setLastDocId(result.lastDocId);
       } catch (err) {
@@ -464,6 +481,7 @@ export const useVocabulary = () => {
           requestId === loadRequestIdRef.current &&
           activeUidRef.current === uid
         ) {
+          addedDuringLoad.current = null;
           setLoading(false);
         }
       }
@@ -774,6 +792,7 @@ export const useVocabulary = () => {
     findExistingWord,
     addWordFromDetails,
     loadVocabulary,
+    includeWord,
     loadMore,
     getWord,
     updateWord,

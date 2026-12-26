@@ -1,3 +1,4 @@
+import { Link, useInRouterContext } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSettings } from "../../hooks/useSettings";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -47,6 +48,7 @@ export const WordDetailPanel = ({
 }: WordDetailPanelProps) => {
   const { showChineseTranslation, updateShowChineseTranslation } = useSettings();
   const { t } = useLanguage();
+  const inRouter = useInRouterContext();
   const [word, setWord] = useState<VocabularyWord>(initialWord);
   const [isEditing, setIsEditing] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
@@ -189,6 +191,28 @@ export const WordDetailPanel = ({
         </div>
         {headerAction}
       </div>
+
+      {word.sourcePdfName && (
+        <section className="mb-5 rounded-xl border border-border-hairline bg-base-200/60 px-4 py-3 text-sm">
+          {word.sourceContext && word.sourceContext !== word.word && (
+            <blockquote lang="en" className="mb-1 text-base leading-relaxed">{word.sourceContext}</blockquote>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
+            <span className="break-all text-muted-foreground">
+              {word.sourcePdfName}{word.sourcePage && ` · p. ${word.sourcePage}`}
+            </span>
+            {inRouter && word.sourcePage && (
+              <Link className="inline-flex min-h-11 items-center font-medium text-accent hover:underline"
+                to="/reader" state={{ pdfSource: {
+                  filename: word.sourcePdfName, page: word.sourcePage,
+                  sentence: word.sourceContext ?? "", uid: word.userId,
+                } }}>
+                <T k="reader.source.return" />
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Tags and Difficulty */}
       <div className="mb-6">

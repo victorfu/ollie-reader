@@ -248,6 +248,11 @@ export const WordPanelContent = memo(
     disableItemLayoutAnimation,
   }: WordPanelContentProps) => {
     const { t } = useLanguage();
+    const listRef = useRef<HTMLDivElement>(null);
+    const newestId = lookups[0]?.id;
+    useEffect(() => {
+      if (newestId && listRef.current) listRef.current.scrollTop = 0;
+    }, [newestId]);
     const inputRef = useRef<HTMLInputElement>(null);
     const { showChineseTranslation, updateShowChineseTranslation } = useSettings();
 
@@ -282,14 +287,17 @@ export const WordPanelContent = memo(
       ? lookups.filter((l) => l.word.toLowerCase().includes(normalizedQuery))
       : lookups;
 
-    const savedResults = searchResults ?? [];
+    const savedResults = [
+      ...recentWords.filter(w => w.word.toLowerCase().startsWith(normalizedQuery)),
+      ...(searchResults ?? []),
+    ].filter((w, i, all) => all.findIndex(other => other.id === w.id) === i);
     const exactSavedMatch = savedResults.some(
       (w) => w.word.toLowerCase() === normalizedQuery,
     );
-    const queryLoadingInQueue = lookups.some(
+    const queryInQueue = lookups.some(
       (l) =>
         l.type === "word" &&
-        l.status === "loading" &&
+        l.status !== "error" &&
         l.word.toLowerCase() === normalizedQuery,
     );
 
@@ -307,7 +315,7 @@ export const WordPanelContent = memo(
     // Offer to look the typed term up as a new word unless it's already saved or
     // already being looked up.
     const showLookupCTA =
-      Boolean(trimmedQuery) && !exactSavedMatch && !queryLoadingInQueue;
+      Boolean(trimmedQuery) && !exactSavedMatch && !queryInQueue;
     const showLandingHint =
       !trimmedQuery && lookups.length === 0 && recentWords.length === 0;
     const showNoSavedHint =
@@ -411,7 +419,7 @@ export const WordPanelContent = memo(
         </div>
 
         {/* Merged list */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+        <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
           {/* Lookup CTA — look the typed term up as a new word */}
           {showLookupCTA && (
             <button

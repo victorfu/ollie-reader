@@ -12,10 +12,10 @@ export function useVocabularySearch() {
   const [isSearching, setIsSearching] = useState(false);
   const searchRequestIdRef = useRef(0);
 
-  const debouncedQuery = useDebounce(query, 250);
+  const debouncedQuery = useDebounce(query, 150);
 
   useEffect(() => {
-    if (!user || !debouncedQuery.trim()) {
+    if (!user || !debouncedQuery.trim() || debouncedQuery !== query) {
       searchRequestIdRef.current += 1;
       setResults(null);
       setIsSearching(false);
@@ -46,7 +46,7 @@ export function useVocabularySearch() {
     };
 
     performSearch();
-  }, [user, debouncedQuery]);
+  }, [user, query, debouncedQuery]);
 
   const clearSearch = useCallback(() => {
     searchRequestIdRef.current += 1;
