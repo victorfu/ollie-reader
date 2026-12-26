@@ -9,6 +9,7 @@ import { SpeechSwitcher } from "./SpeechSwitcher";
 it("shows live counts separately from editable version names", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
+  const onRename = vi.fn();
   const speeches = ["My Story", "New draft"].map((name, i) => ({
     id: String(i), name, userId: "user", createdAt: new Date(), updatedAt: new Date(),
   }));
@@ -22,7 +23,7 @@ it("shows live counts separately from editable version names", async () => {
       onSelect={vi.fn()}
       onCreate={vi.fn()}
       onDuplicate={vi.fn()}
-      onRename={vi.fn()}
+      onRename={onRename}
       onDelete={vi.fn()}
     />,
   ));
@@ -37,7 +38,19 @@ it("shows live counts separately from editable version names", async () => {
     expect(trigger.textContent).toContain("125 字");
     const rename = container.querySelector<HTMLButtonElement>('li button[title]')!;
     await act(async () => rename.click());
-    expect(container.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe("My Story");
+    const input = container.querySelector<HTMLInputElement>('input[type="text"]')!;
+    expect(input.value).toBe("My Story");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "故事");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    for (const options of [{ isComposing: true }, { keyCode: 229 }, {}]) {
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...options }));
+      });
+      if ("isComposing" in options || "keyCode" in options) expect(onRename).not.toHaveBeenCalled();
+    }
+    expect(onRename).toHaveBeenCalledExactlyOnceWith("0", "故事");
   } finally {
     act(() => root.unmount());
   }

@@ -7,6 +7,7 @@ const auth = vi.hoisted(() => ({
   loading: false,
   authError: null,
   signOutUser: vi.fn(),
+  signInWithGoogle: vi.fn(),
 }));
 
 vi.mock("./hooks/useAuth", () => ({ useAuth: () => auth }));
@@ -18,6 +19,7 @@ vi.mock("./contexts/SettingsContext", () => ({ SettingsProvider: ({ children }: 
 vi.mock("./components/common/ThemeToggle", () => ({ ThemeToggle: () => null }));
 
 import App from "./App";
+import AuthScreen from "./components/Auth/AuthScreen";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -25,6 +27,9 @@ let root: Root;
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   auth.user = { displayName: "Learner", email: "learner@example.test" };
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -33,6 +38,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
+  document.body.style.overflow = "";
   window.history.replaceState(null, "", "/");
   localStorage.clear();
 });
@@ -206,4 +213,52 @@ describe("More section", () => {
     expect(desktopMoreToggle()).toBeUndefined();
     expect(desktopNavLabels()).toHaveLength(10);
   });
+});
+
+describe("mobile navigation dialog", () => {
+  function openMenu() {
+    act(() => root.render(<App />));
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="開啟選單"]')!;
+    act(() => trigger.click());
+    const menu = host.querySelector<HTMLDialogElement>("dialog[open]")!;
+    expect(menu).toBeTruthy();
+    expect(document.body.style.overflow).toBe("hidden");
+    return { menu, trigger };
+  }
+
+  it("restores focus and scrolling on cancellation", () => {
+    const { menu, trigger } = openMenu();
+    act(() => { menu.dispatchEvent(new Event("cancel")); });
+    expect(host.querySelector("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("releases the previous scroll lock when crossing lg", () => {
+    const desktop = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(min-width: 64rem)" ? desktop : Object.assign(new EventTarget(), { matches: false }));
+    document.body.style.overflow = "auto";
+    openMenu();
+    desktop.matches = true;
+    act(() => { desktop.dispatchEvent(new Event("change")); });
+    expect(host.querySelector("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("auto");
+  });
+
+  it("handles a rejected sign-out after closing the drawer", async () => {
+    auth.signOutUser.mockRejectedValueOnce(new Error("offline"));
+    const { menu } = openMenu();
+    const logout = Array.from(menu.querySelectorAll("button")).find(b => b.textContent === "登出")!;
+    await act(async () => logout.click());
+    expect(auth.signOutUser).toHaveBeenCalledOnce();
+    expect(host.querySelector("dialog")).toBeNull();
+  });
+});
+
+it("handles a rejected sign-in from the login page", async () => {
+  auth.signInWithGoogle.mockRejectedValueOnce(new Error("cancelled"));
+  act(() => root.render(<AuthScreen />));
+  await act(async () => host.querySelector("button")!.click());
+  expect(auth.signInWithGoogle).toHaveBeenCalledOnce();
 });

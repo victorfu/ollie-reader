@@ -163,6 +163,8 @@ export const SpeechSwitcher = ({
                               value={editingName}
                               onChange={(e) => setEditingName(e.target.value)}
                               onKeyDown={(e) => {
+                                // Safari may end composition before the confirming keydown.
+                                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                                 if (e.key === "Enter") commitRename();
                                 if (e.key === "Escape") setEditingId(null);
                               }}

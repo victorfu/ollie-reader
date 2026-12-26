@@ -9,7 +9,8 @@ export default function AuthScreen() {
   const { t } = useLanguage();
 
   const handleGoogleSignIn = () => {
-    void signInWithGoogle();
+    // AuthProvider exposes the error through authError.
+    void signInWithGoogle().catch(() => undefined);
   };
 
   return (
@@ -34,7 +35,7 @@ export default function AuthScreen() {
 
           {/* Error alert */}
           {authError && (
-            <div className="rounded-lg border border-error/20 bg-error/10 px-4 py-3">
+            <div role="alert" className="rounded-lg border border-error/20 bg-error/10 px-4 py-3">
               <p className="text-sm text-error">{t(authError)}</p>
             </div>
           )}

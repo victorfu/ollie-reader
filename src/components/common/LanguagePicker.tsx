@@ -15,7 +15,7 @@ interface LanguagePickerProps {
 /** Segmented control for the language modes. */
 export function LanguagePicker({ size = "md" }: LanguagePickerProps) {
   const { mode, setMode, t } = useLanguage();
-  const sizeClass = size === "sm" ? "h-7 px-2.5 text-xs" : "h-9 px-4 text-sm";
+  const sizeClass = size === "sm" ? "min-h-11 lg:min-h-7 px-2.5 text-xs" : "min-h-11 lg:min-h-9 px-4 text-sm";
 
   return (
     <div

@@ -82,6 +82,27 @@ describe("WordDetailPanel CEFR badge", () => {
 });
 
 describe("WordDetailPanel tag editor", () => {
+  it("adds the tag only after IME confirmation", async () => {
+    const view = await render(<WordDetailPanel word={WORD} {...handlers} />);
+    const edit = Array.from(view.querySelectorAll("button")).find(b => b.textContent === "編輯標籤")!;
+    await act(async () => edit.click());
+    const input = view.querySelector<HTMLInputElement>('input[type="text"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "河流");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const enter = (options: KeyboardEventInit) => act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...options }));
+    });
+    await enter({ isComposing: true });
+    expect(input.value).toBe("河流");
+    await enter({ keyCode: 229 });
+    expect(input.value).toBe("河流");
+    await enter({});
+    expect(input.value).toBe("");
+    expect(view.textContent).toContain("河流");
+  });
+
   it("tells the parent when the tag editor opens", async () => {
     const onTagEditorOpen = vi.fn();
     const view = await render(

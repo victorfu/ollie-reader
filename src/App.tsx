@@ -1,4 +1,4 @@
-import { Suspense, useState, useEffect, useRef, type CSSProperties } from "react";
+import { Suspense, useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -296,6 +296,8 @@ function AppContent() {
   const { t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
+  const mobileMenuRef = useRef<HTMLDialogElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [prevPathname, setPrevPathname] = useState(location.pathname);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -327,16 +329,30 @@ function AppContent() {
     }
   }, [sidebarCollapsed]);
 
-  // Prevent background scroll when mobile menu is open
-  useEffect(() => {
-    if (isMobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
+  useLayoutEffect(() => {
+    const menu = mobileMenuRef.current;
+    if (!isMobileMenuOpen || !menu) return;
+
+    // Match Tailwind lg so a hidden drawer never keeps the document inert.
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setIsMobileMenuOpen(false);
+    };
+    if (desktop.matches) {
+      closeOnDesktop();
+      return;
     }
 
+    const trigger = menuTriggerRef.current;
+    const previousOverflow = document.body.style.overflow;
+    menu.showModal();
+    document.body.style.overflow = "hidden";
+    desktop.addEventListener("change", closeOnDesktop);
     return () => {
-      document.body.style.overflow = "";
+      desktop.removeEventListener("change", closeOnDesktop);
+      document.body.style.overflow = previousOverflow;
+      menu.close();
+      if (!desktop.matches) trigger?.focus({ preventScroll: true });
     };
   }, [isMobileMenuOpen]);
 
@@ -452,7 +468,8 @@ function AppContent() {
   }
 
   const handleSignOut = () => {
-    void signOutUser();
+    // AuthProvider exposes the error through authError.
+    void signOutUser().catch(() => undefined);
   };
 
   const accountLabel = user.displayName || user.email || t("common.user");
@@ -595,8 +612,11 @@ function AppContent() {
             {/* Mobile: menu toggle */}
             <button
               type="button"
+              ref={menuTriggerRef}
+              aria-haspopup="dialog"
+              aria-expanded={isMobileMenuOpen}
               onClick={() => setIsMobileMenuOpen(true)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-base-content/70 transition-colors hover:bg-accent-tint hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:hidden"
+              className="inline-flex size-11 items-center justify-center rounded-lg text-base-content/70 transition-colors hover:bg-accent-tint hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:hidden"
               aria-label={t("nav.openMenu")}
             >
               <Menu className="size-5" strokeWidth={1.75} aria-hidden="true" />
@@ -647,11 +667,15 @@ function AppContent() {
 
         {/* Mobile navigation drawer */}
         {isMobileMenuOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden">
-            <div
-              className="absolute inset-0 bg-black/30 backdrop-blur-sm"
-              onClick={() => setIsMobileMenuOpen(false)}
-            />
+          <dialog
+            ref={mobileMenuRef}
+            aria-label={t("nav.openMenu")}
+            className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 text-inherit backdrop:bg-black/30 backdrop:backdrop-blur-sm lg:hidden"
+            onCancel={() => setIsMobileMenuOpen(false)}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setIsMobileMenuOpen(false);
+            }}
+          >
             <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-border-hairline bg-background/95 shadow-floating backdrop-blur-2xl animate-slide-in-left">
               {/* Drawer header */}
               <div className="flex h-14 items-center justify-between border-b border-border-hairline px-4">
@@ -670,7 +694,7 @@ function AppContent() {
                 <button
                   type="button"
                   onClick={() => setIsMobileMenuOpen(false)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-base-content/70 transition-colors hover:bg-accent-tint hover:text-accent"
+                  className="inline-flex size-11 items-center justify-center rounded-lg text-base-content/70 transition-colors hover:bg-accent-tint hover:text-accent"
                   aria-label={t("nav.closeMenu")}
                 >
                   <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
@@ -723,7 +747,7 @@ function AppContent() {
                 />
               </nav>
             </div>
-          </div>
+          </dialog>
         )}
 
         {authError && (

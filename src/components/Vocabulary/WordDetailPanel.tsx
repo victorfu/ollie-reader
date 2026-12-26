@@ -216,6 +216,8 @@ export const WordDetailPanel = ({
                   onChange={(e) => setNewTag(e.target.value)}
                   placeholder={t("reader.vocab.tagPlaceholder")}
                   onKeyDown={(e) => {
+                    // Safari may end composition before the confirming keydown.
+                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                     if (e.key === "Enter") {
                       e.preventDefault();
                       handleAddTag();
