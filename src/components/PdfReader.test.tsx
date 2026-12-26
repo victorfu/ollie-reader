@@ -48,6 +48,8 @@ vi.mock("../hooks/useLookupQueue", () => ({
     dismissAll: vi.fn(),
   }),
 }));
+vi.mock("../hooks/useRecentWords", () => ({ useRecentWords: () => [] }));
+vi.mock("../services/aiService", () => ({ getQuickMeaning: vi.fn() }));
 vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: null }) }));
 vi.mock("../hooks/useMediaQuery", () => ({
   useIsDesktop: mocks.useIsDesktop,

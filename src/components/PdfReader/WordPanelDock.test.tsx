@@ -52,6 +52,8 @@ function renderDock() {
         onDismiss={vi.fn()}
         onDismissAll={vi.fn()}
         onLookupWord={vi.fn()}
+        onRetry={vi.fn()}
+        recentWords={[]}
         onClose={vi.fn()}
         onToggleMode={vi.fn()}
         query=""

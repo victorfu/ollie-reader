@@ -50,6 +50,8 @@ function renderContent(overrides: Partial<Record<string, unknown>> = {}) {
     onDismiss: vi.fn(),
     onDismissAll: vi.fn(),
     onLookupWord: vi.fn(),
+    onRetry: vi.fn(),
+    recentWords: [],
     onClose: vi.fn(),
     onToggleMode: vi.fn(),
     query: "",
@@ -180,5 +182,52 @@ describe("WordPanelContent search focus", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("WordPanelContent word lists", () => {
+  const saved = (word: string, meanings = 1) => ({
+    id: word,
+    word,
+    userId: "u",
+    definitions: Array.from({ length: meanings }, (_, i) => ({
+      partOfSpeech: "noun",
+      definition: `${word} meaning ${i + 1}`,
+      definitionChinese: "",
+    })),
+    examples: Array.from({ length: meanings }, (_, i) => ({ sentence: `${word} example ${i + 1}` })),
+    tags: [],
+  });
+  const button = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes(text));
+
+  it("opens on the recently saved words, without repeating a fresh lookup", () => {
+    renderContent({ recentWords: [saved("tense"), saved("corridor")] });
+    expect(host.textContent).toContain("最近加入");
+    expect(host.textContent).toContain("corridor meaning 1");
+    expect(host.textContent).not.toContain("tense meaning 1");
+  });
+
+  it("shows three meanings with their examples before the rest", () => {
+    const word = saved("run", 60);
+    renderContent({
+      lookups: [{ ...completedLookup, word: "run", status: "success", isNew: true, vocabularyWord: word }],
+    });
+    expect(host.textContent).toContain("已加入生詞本");
+    expect(host.textContent).toContain("run example 3");
+    expect(host.textContent).not.toContain("run meaning 4");
+    act(() => button("再看 57 個意思")!.click());
+    expect(host.textContent).toContain("run meaning 60");
+  });
+
+  it("lets a running lookup be cancelled and a failed one be retried", () => {
+    const loading = { ...completedLookup, id: "a", status: "loading" };
+    const failed = { ...completedLookup, id: "b", word: "relieved", status: "error" };
+    const props = renderContent({ lookups: [loading, failed] });
+    act(() => host.querySelector<HTMLElement>('[aria-label="取消查詢"]')!.click());
+    expect(props.onDismiss).toHaveBeenCalledWith("a");
+    expect(host.textContent).toContain("查詢失敗");
+    act(() => button("再試一次")!.click());
+    expect(props.onRetry).toHaveBeenCalledWith(failed);
   });
 });

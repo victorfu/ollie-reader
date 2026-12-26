@@ -496,6 +496,72 @@ describe("PdfViewer PDF-only layout", () => {
 });
 
 describe("PdfViewer page fitting", () => {
+  const zoomSelect = () =>
+    host.querySelector<HTMLSelectElement>('select[aria-label="縮放比例"]')!;
+  const chooseZoom = (value: string) =>
+    act(() => {
+      zoomSelect().value = value;
+      zoomSelect().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const pageWidth = () =>
+    host.querySelector('[data-testid="pdf-page"]')?.getAttribute("data-width");
+  const button = (name: string) =>
+    host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+  const shownZoom = () => zoomSelect().selectedOptions[0].textContent;
+
+  it("fills a wide column only when asked to", () => {
+    measuredClientWidth = 1280;
+    renderViewer("blob:wide", null);
+    expect(pageWidth()).toBe("1024");
+    expect(shownZoom()).toBe("80%");
+    chooseZoom("width");
+    expect(pageWidth()).toBe("1280");
+    chooseZoom("1.5");
+    expect(pageWidth()).toBe("1920");
+    expect(localStorage.getItem(PDF_FIT_PREFERENCE_KEY)).toBe("1.5");
+  });
+
+  it("previews zoom steps by scaling and redraws the pages once", () => {
+    measuredClientWidth = 1000;
+    renderViewer("blob:zoom-steps", null);
+    act(() => button("放大").click());
+    act(() => button("放大").click());
+    expect(shownZoom()).toBe("120%");
+    expect(pageWidth()).toBe("1000");
+    act(() => vi.advanceTimersByTime(200));
+    expect(pageWidth()).toBe("1200");
+    expect(pdfMocks.renderWidths).not.toContain(1100);
+    expect(localStorage.getItem(PDF_FIT_PREFERENCE_KEY)).toBe("1.2");
+  });
+
+  it("zooms on a trackpad pinch but leaves plain scrolling alone", () => {
+    measuredClientWidth = 1000;
+    renderViewer("blob:pinch", null);
+    const wheel = (ctrlKey: boolean) => {
+      const event = new WheelEvent("wheel", { ctrlKey, deltaY: -10, bubbles: true, cancelable: true });
+      act(() => { scrollContainer().dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(wheel(false)).toBe(false);
+    act(() => vi.advanceTimersByTime(200));
+    expect(pageWidth()).toBe("1000");
+    expect(wheel(true)).toBe(true);
+    act(() => vi.advanceTimersByTime(200));
+    expect(pageWidth()).toBe("1105");
+  });
+
+  it("restores a remembered zoom and ignores a broken one", () => {
+    measuredClientWidth = 1000;
+    localStorage.setItem(PDF_FIT_PREFERENCE_KEY, "1.4");
+    renderViewer("blob:remembered", null);
+    expect(pageWidth()).toBe("1400");
+    act(() => root.unmount());
+    root = createRoot(host);
+    localStorage.setItem(PDF_FIT_PREFERENCE_KEY, "40");
+    renderViewer("blob:broken", null);
+    expect(pageWidth()).toBe("1000");
+  });
+
   it("narrows a page so a whole one fits a short scroll box", async () => {
     measuredClientWidth = 944;
     measuredClientHeight = 536; // 440 left once the page chrome is subtracted
@@ -533,9 +599,7 @@ describe("PdfViewer page fitting", () => {
     expect(
       host.querySelector('[data-testid="pdf-page"]')?.getAttribute("data-width"),
     ).toBe("944");
-    expect(
-      host.querySelector("[data-fit-mode]")?.getAttribute("data-fit-mode"),
-    ).toBe("width");
+    expect(zoomSelect().selectedOptions[0].textContent).toBe("100%");
   });
 
   it("switches a portrait page to whole-page fit and remembers it", async () => {
@@ -546,11 +610,7 @@ describe("PdfViewer page fitting", () => {
     renderViewer("blob:a4-toggle", null);
     await act(async () => Promise.resolve());
 
-    const toggle = host.querySelector("[data-fit-mode]");
-    expect(toggle?.getAttribute("aria-label")).toBe("整頁顯示");
-    act(() => {
-      (toggle as HTMLButtonElement).click();
-    });
+    chooseZoom("page");
 
     expect(
       host.querySelector('[data-testid="pdf-page"]')?.getAttribute("data-width"),

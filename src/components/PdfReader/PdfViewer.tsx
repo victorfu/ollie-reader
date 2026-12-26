@@ -9,7 +9,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { MoveHorizontal, Shrink, Volume2 } from "lucide-react";
+import { flushSync } from "react-dom";
+import { ChevronDown, Minus, Plus, Volume2 } from "lucide-react";
 import { Document, Page } from "react-pdf";
 import { pdfDocumentOptions } from "../../utils/pdfConfig";
 import {
@@ -17,9 +18,13 @@ import {
   computeScrollRatio,
 } from "../../utils/pdfScrollPosition";
 import {
+  MAX_ZOOM,
+  MIN_ZOOM,
   PAGE_CHROME_PX,
-  computeFitPageWidth,
-  resolvePageFitMode,
+  clampZoom,
+  computeCanvasPixelRatio,
+  computePageWidth,
+  stepZoom,
   type PageFitPreference,
 } from "../../utils/pdfPageFit";
 import {
@@ -84,6 +89,21 @@ const EMPTY_PDFJS_PAGES = new Map<number, string>();
  */
 const WIDTH_SETTLE_MS = 120;
 
+/** Pause after the last zoom step before the pages are redrawn sharp. */
+const ZOOM_SETTLE_MS = 200;
+const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const ZOOM_BUTTON =
+  "inline-flex h-11 w-11 items-center justify-center rounded-md text-base-content/70 transition-all duration-200 hover:bg-base-content/10 hover:text-base-content active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-40 sm:h-8 sm:w-8";
+
+/** A spot on a page and where on screen it must stay while the size changes. */
+type ZoomAnchor = {
+  surface: Element;
+  fractionX: number;
+  fractionY: number;
+  x: number;
+  y: number;
+};
+
 function isInteractiveAnnotationTarget(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
@@ -120,6 +140,10 @@ export const PdfViewer = memo(
     const measuredWidthRef = useRef(0);
     const measuredHeightRef = useRef(0);
     const pendingScrollRatioRef = useRef<number | null>(null);
+    const zoomAnchorRef = useRef<ZoomAnchor | null>(null);
+    const zoomPointRef = useRef<{ x: number; y: number } | undefined>(undefined);
+    const zoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const zoomRef = useRef(1);
     // Per page: the PDF.js page (whose store holds the loaded fonts) and its
     // text items, for re-laying the text layer once it renders.
     const loadedPagesRef = useRef(new Map<number, LoadedPage>());
@@ -140,6 +164,9 @@ export const PdfViewer = memo(
     });
     const [fitPreference, setFitPreference] =
       useState<PageFitPreference>(readPdfFitPreference);
+    // While zooming, pages stay drawn at this width and are only scaled by CSS:
+    // redrawing every mounted page on each step would stall the gesture.
+    const [zoomBaseWidth, setZoomBaseWidth] = useState<number | null>(null);
     const [pageAspectState, setPageAspectState] = useState<{
       url: string;
       ratio: number | null;
@@ -166,28 +193,130 @@ export const PdfViewer = memo(
     const pageAspectRatio =
       pageAspectState.url === url ? pageAspectState.ratio : null;
 
-    const fitMode = resolvePageFitMode(fitPreference, pageAspectRatio);
-    const toggleFitMode = useCallback(() => {
-      const next = fitMode === "page" ? "width" : "page";
-      writePdfFitPreference(next);
-      setFitPreference(next);
-    }, [fitMode]);
-
-    // The width every page renders at: the column, unless fitting a whole page
-    // and the box is too short to show one at that width, in which case the
-    // height decides.
+    // The width every page is shown at, and the one it is drawn at. They only
+    // differ until a zoom settles.
     const pdfPageWidth = useMemo(
       () =>
-        computeFitPageWidth({
+        computePageWidth({
+          preference: fitPreference,
           columnWidth: columnMetrics.width,
           availableHeight: columnMetrics.height - PAGE_CHROME_PX,
           pageAspectRatio,
-          mode: fitMode,
         }),
-      [columnMetrics, pageAspectRatio, fitMode],
+      [columnMetrics, pageAspectRatio, fitPreference],
+    );
+    const drawnPageWidth = zoomBaseWidth ?? pdfPageWidth;
+    const zoom =
+      columnMetrics.width > 0 ? pdfPageWidth / columnMetrics.width : 1;
+    const canvasPixelRatio = computeCanvasPixelRatio({
+      pageWidth: drawnPageWidth,
+      pageAspectRatio,
+      numPages,
+      devicePixelRatio: window.devicePixelRatio || 1,
+    });
+
+    // Remember what is under `point` (by default the top centre of the box, so
+    // the line being read stays put) to scroll it back after the size changes.
+    const captureZoomAnchor = useCallback((point?: { x: number; y: number }) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const box = container.getBoundingClientRect();
+      const { x, y } = point ?? { x: box.left + box.width / 2, y: box.top };
+      const surfaces = [
+        ...container.querySelectorAll("[data-pdf-page-surface]"),
+      ];
+      const surface =
+        surfaces.find((page) => page.getBoundingClientRect().bottom > y) ??
+        surfaces.at(-1);
+      const rect = surface?.getBoundingClientRect();
+      if (!surface || !rect?.width || !rect.height) return;
+      const anchorX = Math.min(rect.right, Math.max(rect.left, x));
+      const anchorY = Math.min(rect.bottom, Math.max(rect.top, y));
+      zoomAnchorRef.current = {
+        surface,
+        fractionX: (anchorX - rect.left) / rect.width,
+        fractionY: (anchorY - rect.top) / rect.height,
+        x: anchorX,
+        y: anchorY,
+      };
+    }, []);
+
+    const restoreZoomAnchor = useCallback(() => {
+      const anchor = zoomAnchorRef.current;
+      const container = containerRef.current;
+      if (!anchor || !container) return false;
+      const rect = anchor.surface.getBoundingClientRect();
+      container.scrollLeft += rect.left + anchor.fractionX * rect.width - anchor.x;
+      container.scrollTop += rect.top + anchor.fractionY * rect.height - anchor.y;
+      return true;
+    }, []);
+
+    const cancelZoomTimer = useCallback(() => {
+      if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current);
+      zoomTimerRef.current = null;
+    }, []);
+
+    const chooseFit = useCallback(
+      (next: PageFitPreference) => {
+        cancelZoomTimer();
+        captureZoomAnchor();
+        setZoomBaseWidth(null);
+        setFitPreference(next);
+        writePdfFitPreference(next);
+      },
+      [cancelZoomTimer, captureZoomAnchor],
     );
 
-    // Measure a stable, capped single-column viewport before mounting any Page,
+    const zoomTo = useCallback(
+      (value: number, point?: { x: number; y: number }) => {
+        const next = clampZoom(value);
+        if (next === zoomRef.current) return;
+        zoomRef.current = next;
+        zoomPointRef.current = point;
+        captureZoomAnchor(point);
+        setZoomBaseWidth((previous) => previous ?? drawnPageWidth);
+        setFitPreference(next);
+        cancelZoomTimer();
+        zoomTimerRef.current = setTimeout(() => {
+          zoomTimerRef.current = null;
+          writePdfFitPreference(next);
+          captureZoomAnchor(zoomPointRef.current);
+          // Synchronous, so react-pdf resizes its canvases and the anchor is
+          // restored before the browser paints.
+          flushSync(() => setZoomBaseWidth(null));
+        }, ZOOM_SETTLE_MS);
+      },
+      [cancelZoomTimer, captureZoomAnchor, drawnPageWidth],
+    );
+
+    useLayoutEffect(() => {
+      zoomRef.current = zoom;
+      // The CSS-scaled preview is laid out already; keep the anchor in place.
+      if (zoomBaseWidth !== null) restoreZoomAnchor();
+    }, [zoom, zoomBaseWidth, restoreZoomAnchor]);
+
+    useEffect(() => cancelZoomTimer, [cancelZoomTimer]);
+
+    // A trackpad pinch arrives as a wheel event with ctrlKey set. React attaches
+    // wheel listeners passively, which could not stop the browser's own zoom.
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!container) return;
+      const handleWheel = (event: WheelEvent) => {
+        if (!event.ctrlKey) return;
+        event.preventDefault();
+        // A mouse wheel notch reports ~100 where a pinch reports a few.
+        const delta = Math.min(12, Math.max(-12, event.deltaY));
+        zoomTo(zoomRef.current * Math.exp(-delta / 100), {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      };
+      container.addEventListener("wheel", handleWheel, { passive: false });
+      return () => container.removeEventListener("wheel", handleWheel);
+    }, [zoomTo]);
+
+    // Measure a stable single-column viewport before mounting any Page,
     // and the height of the box that has to show a whole page — the render
     // width is bounded by both.
     useLayoutEffect(() => {
@@ -399,6 +528,10 @@ export const PdfViewer = memo(
     useEffect(() => {
       const ratio = pendingScrollRatioRef.current;
       pendingScrollRatioRef.current = null;
+      if (restoreZoomAnchor()) {
+        zoomAnchorRef.current = null;
+        return;
+      }
       if (ratio === null) return;
 
       const container = containerRef.current;
@@ -411,7 +544,7 @@ export const PdfViewer = memo(
         ),
         left: 0,
       });
-    }, [pdfPageWidth]);
+    }, [pdfPageWidth, drawnPageWidth, restoreZoomAnchor]);
 
     useEffect(() => {
       // Native copy targets the focused element (often body), not necessarily
@@ -491,9 +624,15 @@ export const PdfViewer = memo(
       [onTextSelection],
     );
 
+    // `auto` and in-between zooms are shown as the percentage they come to.
+    const zoomChoice =
+      fitPreference === "width" || fitPreference === "page"
+        ? fitPreference
+        : (ZOOM_PRESETS.find((preset) => preset === fitPreference) ?? "current");
+
     return (
       <div className="flex h-full w-full flex-col">
-        <SentenceHover key={`${url}:${pdfPageWidth}`} containerRef={containerRef} onSpeak={onSpeak} onSentenceSpeak={speakSentence} layoutKey={`${url}:${pdfPageWidth}`} />
+        <SentenceHover key={`${url}:${pdfPageWidth}:${drawnPageWidth}`} containerRef={containerRef} onSpeak={onSpeak} onSentenceSpeak={speakSentence} layoutKey={`${url}:${pdfPageWidth}:${drawnPageWidth}`} />
         {isSpeaking && playbackTarget?.url === url && speakingText === playbackTarget.text && (
           <SentencePlaybackHighlight key={`${url}:${playbackTarget.page}:${playbackTarget.index}`} containerRef={containerRef} target={playbackTarget} />
         )}
@@ -507,32 +646,62 @@ export const PdfViewer = memo(
             <span className="hidden text-xs text-base-content/55 sm:inline">
               <T k="reader.viewer.hint" />
             </span>
-            <Tooltip
-              content={t(
-                fitMode === "page"
-                  ? "reader.viewer.fitWidth"
-                  : "reader.viewer.fitPage",
-              )}
-              position="bottom"
-            >
-              <button
-                type="button"
-                onClick={toggleFitMode}
-                data-fit-mode={fitMode}
-                aria-label={t(
-                  fitMode === "page"
-                    ? "reader.viewer.fitWidth"
-                    : "reader.viewer.fitPage",
-                )}
-                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-base-content/70 transition-all duration-200 hover:bg-base-content/10 hover:text-base-content active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-8 sm:w-8"
-              >
-                {fitMode === "page" ? (
-                  <MoveHorizontal className="h-4 w-4" strokeWidth={1.8} />
-                ) : (
-                  <Shrink className="h-4 w-4" strokeWidth={1.8} />
-                )}
-              </button>
-            </Tooltip>
+            <div className="flex items-center">
+              <Tooltip content={t("reader.viewer.zoomOut")} position="bottom">
+                <button
+                  type="button"
+                  className={ZOOM_BUTTON}
+                  aria-label={t("reader.viewer.zoomOut")}
+                  disabled={zoom <= MIN_ZOOM}
+                  onClick={() => zoomTo(stepZoom(zoomRef.current, -1))}
+                >
+                  <Minus className="h-4 w-4" strokeWidth={1.8} />
+                </button>
+              </Tooltip>
+              <div className="relative">
+                <select
+                  aria-label={t("reader.viewer.zoom")}
+                  value={zoomChoice}
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    chooseFit(
+                      value === "width" || value === "page"
+                        ? value
+                        : Number(value),
+                    );
+                  }}
+                  className="h-11 w-26 cursor-pointer appearance-none rounded-md border border-border-hairline bg-base-100 pl-2.5 pr-7 text-xs font-medium tabular-nums text-base-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-8"
+                >
+                  {zoomChoice === "current" && (
+                    <option value="current" hidden>
+                      {Math.round(zoom * 100)}%
+                    </option>
+                  )}
+                  <option value="width">{t("reader.viewer.fitWidth")}</option>
+                  <option value="page">{t("reader.viewer.fitPage")}</option>
+                  {ZOOM_PRESETS.map((preset) => (
+                    <option key={preset} value={preset}>
+                      {preset * 100}%
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-base-content/60"
+                />
+              </div>
+              <Tooltip content={t("reader.viewer.zoomIn")} position="bottom">
+                <button
+                  type="button"
+                  className={ZOOM_BUTTON}
+                  aria-label={t("reader.viewer.zoomIn")}
+                  disabled={zoom >= MAX_ZOOM}
+                  onClick={() => zoomTo(stepZoom(zoomRef.current, 1))}
+                >
+                  <Plus className="h-4 w-4" strokeWidth={1.8} />
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </div>
         {/* `relative` is load-bearing, not decoration: a static scroll container
@@ -550,7 +719,7 @@ export const PdfViewer = memo(
           <div
             ref={measureRef}
             data-pdf-measure="true"
-            className="mx-auto w-full max-w-5xl"
+            className="w-full"
           >
             <Document
               key={url}
@@ -575,7 +744,14 @@ export const PdfViewer = memo(
             >
               <div
                 className="mx-auto flex flex-col gap-6"
-                style={pdfPageWidth > 0 ? { width: pdfPageWidth } : undefined}
+                style={
+                  drawnPageWidth > 0
+                    ? {
+                        width: drawnPageWidth,
+                        zoom: pdfPageWidth / drawnPageWidth,
+                      }
+                    : undefined
+                }
               >
                 {Array.from({ length: numPages }, (_, index) => index + 1).map(
                   (pageNumber) => {
@@ -629,10 +805,11 @@ export const PdfViewer = memo(
                             pointerStartRef.current = null;
                           }}
                         >
-                          {pdfPageWidth > 0 ? (
+                          {drawnPageWidth > 0 ? (
                             <Page
                               pageNumber={pageNumber}
-                              width={pdfPageWidth}
+                              width={drawnPageWidth}
+                              devicePixelRatio={canvasPixelRatio}
                               renderTextLayer
                               renderAnnotationLayer
                               onLoadSuccess={handlePageLoad}

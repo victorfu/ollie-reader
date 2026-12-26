@@ -20,6 +20,8 @@ export interface LookupItem {
   // For word lookups, the underlying vocabulary entry so the panel can
   // re-render the definitions (e.g. toggle Chinese gloss) without losing data.
   vocabularyWord?: VocabularyWord;
+  /** Short Chinese meaning shown until the full entry arrives. */
+  quickMeaning?: string;
 }
 
 type LookupOrAddWord = (
@@ -108,7 +110,6 @@ export function useLookupQueue(
     (
       id: string,
       task: (signal: AbortSignal) => Promise<Partial<LookupItem> | null>,
-      errorMessage: string,
     ): void => {
       const controller = controllersRef.current.get(id);
       if (!controller) return;
@@ -131,7 +132,7 @@ export function useLookupQueue(
             // Aborted (user cancelled) — remove silently
             setLookups((prev) => prev.filter((l) => l.id !== id));
           } else {
-            updateItem({ status: "error", error: errorMessage });
+            updateItem({ status: "error" });
           }
         })
         .catch((err: unknown) => {
@@ -146,7 +147,7 @@ export function useLookupQueue(
           logger.error("Lookup/translation failed:", err);
           updateItem({
             status: "error",
-            error: isTranslationServiceError(err) ? err.message : errorMessage,
+            error: isTranslationServiceError(err) ? err.message : undefined,
           });
         });
     },
@@ -183,6 +184,7 @@ export function useLookupQueue(
         sourcePdfName?: string;
         sourcePage?: number;
       },
+      getQuickMeaning?: (word: string, signal: AbortSignal) => Promise<string | null>,
     ): "duplicate" | "max_reached" | undefined => {
       signalRequest();
       const normalizedWord = word.trim().toLowerCase();
@@ -200,6 +202,18 @@ export function useLookupQueue(
 
       enqueueItem(item);
 
+      const signal = controllersRef.current.get(id)?.signal;
+      if (getQuickMeaning && signal) {
+        void getQuickMeaning(item.word, signal).then((quickMeaning) => {
+          if (!quickMeaning || signal.aborted || unmountedRef.current) return;
+          setLookups((prev) =>
+            prev.map((l) =>
+              l.id === id && l.status === "loading" ? { ...l, quickMeaning } : l,
+            ),
+          );
+        });
+      }
+
       fireAsync(
         id,
         (signal) =>
@@ -214,10 +228,9 @@ export function useLookupQueue(
             }
             return {
               status: "error",
-              error: result.message || "Lookup failed",
+              error: result.message,
             };
           }),
-        "Lookup failed",
       );
 
       return undefined;
@@ -258,7 +271,6 @@ export function useLookupQueue(
           translateFn(text.trim(), signal).then((result) =>
             result ? { result } : null,
           ),
-        "翻譯失敗",
       );
 
       return undefined;
@@ -266,21 +278,15 @@ export function useLookupQueue(
     [fireAsync, signalRequest, validateEnqueue],
   );
 
+  /** Removes an item, cancelling its request if it is still running. */
   const dismissLookup = useCallback((id: string) => {
+    controllersRef.current.get(id)?.abort();
+    controllersRef.current.delete(id);
     setLookups((prev) => prev.filter((l) => l.id !== id));
   }, []);
 
   const dismissAll = useCallback(() => {
     setLookups((prev) => prev.filter((l) => l.status === "loading"));
-  }, []);
-
-  const cancelLookup = useCallback((id: string) => {
-    const controller = controllersRef.current.get(id);
-    if (controller) {
-      controller.abort();
-      controllersRef.current.delete(id);
-    }
-    setLookups((prev) => prev.filter((l) => l.id !== id));
   }, []);
 
   return {
@@ -291,6 +297,5 @@ export function useLookupQueue(
     startTranslation,
     dismissLookup,
     dismissAll,
-    cancelLookup,
   };
 }

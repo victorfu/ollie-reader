@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import type { LookupItem } from "../../hooks/useLookupQueue";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
+import { DefinitionList } from "../common/DefinitionList";
 
 const SpeakerIcon = ({ className = "w-3.5 h-3.5" }: { className?: string }) => (
   <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -32,12 +33,14 @@ export const LookupResultCard = memo(
     item,
     onDismiss,
     onSpeak,
+    onRetry,
     showChinese,
     disableLayoutAnimation = false,
   }: {
     item: LookupItem;
     onDismiss: (id: string) => void;
     onSpeak?: (word: string) => void;
+    onRetry?: (item: LookupItem) => void;
     showChinese: boolean;
     disableLayoutAnimation?: boolean;
   }) => {
@@ -73,9 +76,6 @@ export const LookupResultCard = memo(
             <span className={`font-semibold text-lg ${isTranslation ? "line-clamp-2" : "truncate"}`}>
               {item.word}
             </span>
-            {!isTranslation && item.isNew && (
-              <span className="badge badge-xs badge-accent">new</span>
-            )}
             {isTranslation && (
               <span className="badge badge-xs badge-ghost shrink-0">
                 <T k="reader.lookup.translationBadge" />
@@ -85,31 +85,46 @@ export const LookupResultCard = memo(
               <button
                 type="button"
                 onClick={() => onSpeak(item.word)}
-                className="btn btn-ghost btn-xs btn-circle hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+                className="btn btn-ghost btn-circle size-11 min-h-0 shrink-0 text-accent lg:size-9"
                 aria-label={t("reader.speak")}
               >
-                <SpeakerIcon />
+                <SpeakerIcon className="size-5" />
               </button>
             )}
           </div>
-          {item.status !== "loading" && (
-            <button
-              type="button"
-              onClick={() => onDismiss(item.id)}
-              className="btn btn-ghost btn-xs btn-circle hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-              aria-label={t("common.close")}
-            >
-              <XIcon />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onDismiss(item.id)}
+            className="btn btn-ghost btn-circle size-11 min-h-0 shrink-0 text-base-content/50 lg:size-9"
+            aria-label={t(item.status === "loading" ? "reader.lookup.cancel" : "common.close")}
+          >
+            <XIcon className="size-4" />
+          </button>
         </div>
 
+        {!isTranslation && item.status === "success" && item.isNew !== undefined && (
+          <p className={`text-xs ${item.isNew ? "text-success" : "text-base-content/60"}`}>
+            {item.isNew ? "✓ " : ""}
+            <T k={item.isNew ? "reader.lookup.saved" : "reader.lookup.seenBefore"} />
+          </p>
+        )}
+
+        {item.status === "loading" && showChinese && item.quickMeaning && (
+          <p className="mt-2 text-base font-medium leading-snug">{item.quickMeaning}</p>
+        )}
+
         {item.status === "loading" && (
-          <div className="mt-2 flex items-center gap-2">
+          <div role="status" className="mt-2 flex items-center gap-2">
             <span className="loading loading-spinner loading-xs text-accent" />
             <span className="text-sm text-base-content/50">
               <T
-                k={isTranslation ? "reader.lookup.translating" : "reader.lookup.searching"}
+                k={
+                  isTranslation
+                    ? "reader.lookup.translating"
+                    : showChinese && item.quickMeaning
+                      ? "reader.lookup.loadingDetails"
+                      : "reader.lookup.searching"
+                }
               />
             </span>
           </div>
@@ -119,24 +134,8 @@ export const LookupResultCard = memo(
           <>
             {/* Word lookup with structured definitions */}
             {!isTranslation && item.vocabularyWord && item.vocabularyWord.definitions.length > 0 ? (
-              <div className="mt-2 space-y-1.5">
-                {item.vocabularyWord.definitions.map((def, i) => (
-                  <div key={i} className="text-base leading-relaxed">
-                    {def.partOfSpeech && (
-                      <span className="text-accent font-medium italic mr-1.5">
-                        {def.partOfSpeech}.
-                      </span>
-                    )}
-                    <span className="text-base-content/80">
-                      {def.definition || def.definitionChinese}
-                    </span>
-                    {showChinese && def.definitionChinese && def.definition && (
-                      <p className="text-base-content/50 text-sm mt-0.5 pl-1">
-                        {def.definitionChinese}
-                      </p>
-                    )}
-                  </div>
-                ))}
+              <div className="mt-2">
+                <DefinitionList word={item.vocabularyWord} showChinese={showChinese} onSpeak={onSpeak} />
               </div>
             ) : (
               /* Translation type or words without structured data */
@@ -150,17 +149,28 @@ export const LookupResultCard = memo(
         )}
 
         {item.status === "error" && (
-          <p className="mt-2 text-sm text-error">
-            {item.error || (
-              <T
-                k={
-                  isTranslation
-                    ? "reader.lookup.translateFailed"
-                    : "reader.lookup.lookupFailed"
-                }
-              />
+          <div className="mt-2">
+            <p className="text-sm text-error">
+              {item.error || (
+                <T
+                  k={
+                    isTranslation
+                      ? "reader.lookup.translateFailed"
+                      : "reader.lookup.lookupFailed"
+                  }
+                />
+              )}
+            </p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={() => onRetry(item)}
+                className="btn btn-sm mt-2 min-h-11 lg:min-h-9"
+              >
+                <T k="reader.lookup.retry" />
+              </button>
             )}
-          </p>
+          </div>
         )}
       </motion.div>
     );

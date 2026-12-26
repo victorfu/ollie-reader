@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   MIN_FIT_PAGE_WIDTH,
+  computeCanvasPixelRatio,
   computeFitPageWidth,
+  computePageWidth,
   resolvePageFitMode,
+  stepZoom,
 } from "./pdfPageFit";
 
 const A4_PORTRAIT = 595 / 842;
@@ -135,5 +138,52 @@ describe("resolvePageFitMode", () => {
   it("honours an explicit choice whatever the orientation", () => {
     expect(resolvePageFitMode("page", A4_PORTRAIT)).toBe("page");
     expect(resolvePageFitMode("width", SLIDE_16_9)).toBe("width");
+  });
+});
+
+describe("computePageWidth", () => {
+  const box = { columnWidth: 1280, availableHeight: 700, pageAspectRatio: A4_PORTRAIT };
+
+  it("keeps auto at a comfortable width but lets fit-width fill the column", () => {
+    expect(computePageWidth({ ...box, preference: "auto" })).toBe(1024);
+    expect(computePageWidth({ ...box, preference: "width" })).toBe(1280);
+  });
+
+  it("scales a manual zoom from the column, within limits", () => {
+    expect(computePageWidth({ ...box, preference: 1.5 })).toBe(1920);
+    expect(computePageWidth({ ...box, preference: 99 })).toBe(3840);
+    expect(computePageWidth({ ...box, columnWidth: 0, preference: 1.5 })).toBe(0);
+  });
+});
+
+describe("stepZoom", () => {
+  it("moves to the next 10% stop from any zoom", () => {
+    expect(stepZoom(0.83, 1)).toBe(0.9);
+    expect(stepZoom(0.83, -1)).toBe(0.8);
+    expect(stepZoom(1.1, 1)).toBe(1.2);
+    expect(stepZoom(0.7, -1)).toBe(0.6);
+  });
+
+  it("stops at the limits", () => {
+    expect(stepZoom(3, 1)).toBe(3);
+    expect(stepZoom(0.3, -1)).toBe(0.3);
+  });
+});
+
+describe("computeCanvasPixelRatio", () => {
+  const page = { pageAspectRatio: A4_PORTRAIT, devicePixelRatio: 2 };
+
+  it("keeps the screen's sharpness at normal sizes", () => {
+    expect(computeCanvasPixelRatio({ ...page, pageWidth: 1024, numPages: 200 })).toBe(2);
+    expect(computeCanvasPixelRatio({ ...page, pageWidth: 1280, numPages: 4 })).toBe(2);
+  });
+
+  it("bounds each canvas and the whole document when zoomed in", () => {
+    const pixels = (numPages: number) => {
+      const ratio = computeCanvasPixelRatio({ ...page, pageWidth: 3000, numPages });
+      return (3000 * ratio) ** 2 / A4_PORTRAIT;
+    };
+    expect(pixels(1)).toBeLessThanOrEqual(16_777_217);
+    expect(pixels(16) * 16).toBeLessThanOrEqual(160_000_001);
   });
 });

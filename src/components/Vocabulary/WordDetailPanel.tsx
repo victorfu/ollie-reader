@@ -9,6 +9,9 @@ import { CefrBadge } from "../common/CefrBadge";
 import type { VocabularyWord } from "../../types/vocabulary";
 import type { CefrInfo } from "../../types/wordPractice";
 
+/** Common words have dozens of meanings; the usual ones come first. */
+const FIRST_MEANINGS = 5;
+
 export interface WordDetailPanelProps {
   word: VocabularyWord;
   onUpdateWord: (
@@ -56,6 +59,7 @@ export const WordDetailPanel = ({
     word.difficulty || "",
   );
   const [newTag, setNewTag] = useState("");
+  const [showAllMeanings, setShowAllMeanings] = useState(false);
   const regenerateControllerRef = useRef<AbortController | null>(null);
 
   useEffect(
@@ -151,6 +155,10 @@ export const WordDetailPanel = ({
       }
     }
   };
+
+  const hiddenMeanings =
+    Math.max(word.definitions.length, word.examples.length) - FIRST_MEANINGS;
+  const meaningLimit = showAllMeanings ? undefined : FIRST_MEANINGS;
 
   return (
     <div className="h-full">
@@ -349,7 +357,7 @@ export const WordDetailPanel = ({
             </label>
           </div>
           <div className="space-y-3">
-            {word.definitions.map((def, index) => (
+            {word.definitions.slice(0, meaningLimit).map((def, index) => (
               <div key={index} className="pl-4 border-l-4 border-accent">
                 <div className="flex justify-between items-start gap-2">
                   <p className="font-medium text-accent capitalize mb-1">
@@ -378,7 +386,7 @@ export const WordDetailPanel = ({
             💡 <T k="reader.vocab.examples" />
           </h3>
           <div className="space-y-3">
-            {word.examples.map((example, index) => (
+            {word.examples.slice(0, meaningLimit).map((example, index) => (
               <div
                 key={index}
                 className="bg-base-200/60 border border-border-hairline p-3 rounded-lg"
@@ -394,6 +402,19 @@ export const WordDetailPanel = ({
             ))}
           </div>
         </div>
+      )}
+
+      {hiddenMeanings > 0 && (
+        <button
+          type="button"
+          aria-expanded={showAllMeanings}
+          onClick={() => setShowAllMeanings(!showAllMeanings)}
+          className="btn btn-ghost mb-6 min-h-11 w-full text-accent"
+        >
+          {showAllMeanings
+            ? t("reader.meanings.less")
+            : t("reader.meanings.more", { count: hiddenMeanings })}
+        </button>
       )}
 
       {/* Stats */}

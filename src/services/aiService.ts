@@ -8,6 +8,7 @@ import type { SentenceKeyWord } from "../types/sentenceTranslation";
 import type { PartOfSpeech } from "../types/game";
 import { normalizePartOfSpeech } from "../utils/partOfSpeech";
 import { generateTranslationText } from "./translationClient";
+import { readTranslationModel } from "./translationPreferences";
 import { generateGeminiContent } from "./geminiClient";
 import { isTranslationServiceError } from "./translationErrors";
 import { isGeminiRateLimitError } from "./geminiErrorPolicy";
@@ -277,6 +278,24 @@ export async function getWordDefinition(
     if (isAbortError(err)) return null;
     if (isTranslationServiceError(err)) throw err;
     logger.error("Error getting word definition:", err);
+    return null;
+  }
+}
+
+/**
+ * A one-line Chinese meaning to show while the full entry is generated. Only
+ * for OpenAI models: Gemini requests run one at a time, so asking twice would
+ * delay the full entry. Best effort, so failures are left to that entry.
+ */
+export async function getQuickMeaning(
+  word: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  try {
+    if (!(await readTranslationModel()) || signal?.aborted) return null;
+    return await getWordDefinition(word, signal);
+  } catch (err) {
+    logger.warn("Quick meaning unavailable:", err);
     return null;
   }
 }

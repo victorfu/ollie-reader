@@ -7,6 +7,16 @@ interface ResponseMessage {
   content?: { type: string; text?: string }[];
 }
 
+// Dictionary answers list every sense, and at the default effort most of the
+// wait was reasoning: low effort halves it with equivalent coverage. Sentence
+// translation keeps the default, where low effort sometimes drops quotes.
+const DICTIONARY_ACTIONS = new Set<string>(["word_details", "smart_lookup"]);
+
+// GPT-4 models reject the parameter, and the pro models reject "low".
+function supportsLowEffort(model: string): boolean {
+  return /^gpt-(?:[5-9]|[1-9]\d+)(?:[.-]|$)/.test(model) && !/-(?:pro|chat)(?:-|$)/.test(model);
+}
+
 export async function translateWithOpenAI(body: unknown, signal: AbortSignal): Promise<string> {
   if (!body || typeof body !== "object") throw new ApiError("請提供翻譯內容", 400);
   const { action, text, model } = body as Record<string, unknown>;
@@ -33,6 +43,7 @@ export async function translateWithOpenAI(body: unknown, signal: AbortSignal): P
         input: translationPrompts[action as TranslationAction](text),
         max_output_tokens: model === "gpt-4o-2024-05-13" ? 4096 : 8192,
         store: false,
+        ...(DICTIONARY_ACTIONS.has(action) && supportsLowEffort(model) && { reasoning: { effort: "low" } }),
       }),
     });
     if (response.status === 429) throw new ApiError("OpenAI 已達使用額度或請求頻率上限，請稍後再試", 429);

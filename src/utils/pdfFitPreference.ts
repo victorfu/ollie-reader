@@ -1,4 +1,4 @@
-import type { PageFitPreference } from "./pdfPageFit";
+import { MAX_ZOOM, MIN_ZOOM, type PageFitPreference } from "./pdfPageFit";
 
 export const PDF_FIT_PREFERENCE_KEY = "ollie-reader-pdf-fit-mode";
 
@@ -13,6 +13,8 @@ export function readPdfFitPreference(): PageFitPreference {
     if (stored === "page" || stored === "width" || stored === "auto") {
       return stored;
     }
+    const zoom = Number(stored);
+    if (zoom >= MIN_ZOOM && zoom <= MAX_ZOOM) return zoom;
   } catch {
     // localStorage not available
   }
@@ -21,7 +23,7 @@ export function readPdfFitPreference(): PageFitPreference {
 
 export function writePdfFitPreference(preference: PageFitPreference): void {
   try {
-    localStorage.setItem(PDF_FIT_PREFERENCE_KEY, preference);
+    localStorage.setItem(PDF_FIT_PREFERENCE_KEY, String(preference));
   } catch {
     // localStorage not available
   }

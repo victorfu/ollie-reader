@@ -9,6 +9,7 @@ import type { VocabularyPanelMode } from "../../types/pdf";
 import { LookupResultCard } from "./LookupResultCard";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
+import { DefinitionList } from "../common/DefinitionList";
 
 // --- Inline SVG Icons ---
 
@@ -28,12 +29,6 @@ const SearchIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
 const SpeakerIcon = ({ className = "w-3.5 h-3.5" }: { className?: string }) => (
   <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-  </svg>
-);
-
-const MinusIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5 12h14" />
   </svg>
 );
 
@@ -82,7 +77,6 @@ const WordDetail = memo(
     onSpeak?: (text: string) => void;
     showChinese: boolean;
   }) => {
-    const { t } = useLanguage();
     return (
     <motion.div
       initial={{ height: 0, opacity: 0 }}
@@ -92,62 +86,7 @@ const WordDetail = memo(
       className="overflow-hidden"
     >
       <div className="pt-2 space-y-2">
-        {/* Definitions */}
-        {word.definitions.length > 0 && (
-          <div className="space-y-1">
-            {word.definitions.map((def, i) => (
-              <div key={i} className="text-sm">
-                <span className="text-accent font-medium italic">
-                  {def.partOfSpeech}
-                </span>
-                <span className="text-base-content/70 ml-1.5">
-                  {def.definition || def.definitionChinese}
-                </span>
-                {showChinese && def.definitionChinese && def.definition && (
-                  <span className="text-base-content/50 ml-1">
-                    ({def.definitionChinese})
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Examples */}
-        {word.examples.length > 0 && (
-          <div className="space-y-1.5 pt-1">
-            {word.examples.map((ex, i) => (
-              <div
-                key={i}
-                className="text-sm pl-2 border-l-2 border-base-content/10"
-              >
-                <div className="flex items-start gap-1">
-                  <p className="text-base-content/70 italic flex-1">
-                    {ex.sentence}
-                  </p>
-                  {onSpeak && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSpeak(ex.sentence);
-                      }}
-                      className="btn btn-ghost btn-xs btn-circle hover:bg-black/5 dark:hover:bg-white/10 shrink-0 mt-0.5"
-                      aria-label={t("reader.speakExample")}
-                    >
-                      <SpeakerIcon className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-                {ex.translation && (
-                  <p className="text-base-content/50 text-xs mt-0.5">
-                    {ex.translation}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        <DefinitionList word={word} showChinese={showChinese} onSpeak={onSpeak} />
 
         {/* Tags */}
         {word.tags.length > 0 && (
@@ -202,7 +141,7 @@ const SavedWordItem = memo(
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {word.emoji && <span className="text-sm">{word.emoji}</span>}
-          <span className="font-semibold text-sm truncate">{word.word}</span>
+          <span className="font-semibold text-base truncate">{word.word}</span>
           {onSpeak && (
             <button
               type="button"
@@ -210,10 +149,10 @@ const SavedWordItem = memo(
                 e.stopPropagation();
                 onSpeak(word.word);
               }}
-              className="btn btn-ghost btn-xs btn-circle hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+              className="btn btn-ghost btn-circle size-11 min-h-0 shrink-0 text-accent lg:size-8"
               aria-label={t("reader.speakWord")}
             >
-              <SpeakerIcon />
+              <SpeakerIcon className="size-4" />
             </button>
           )}
         </div>
@@ -226,7 +165,7 @@ const SavedWordItem = memo(
 
       {/* Brief definition preview when collapsed */}
       {!isExpanded && word.definitions.length > 0 && (
-        <p className="text-xs text-base-content/50 mt-1 truncate">
+        <p className="text-sm text-base-content/60 truncate">
           {showChinese && word.definitions[0].definitionChinese
             ? word.definitions[0].definitionChinese
             : word.definitions[0].definition || word.definitions[0].definitionChinese}
@@ -261,6 +200,9 @@ export interface WordPanelSharedProps {
   onDismissAll: () => void;
   onSpeak?: (text: string) => void;
   onLookupWord: (word: string) => void;
+  onRetry: (item: LookupItem) => void;
+  /** Newest saved words, listed while nothing is being searched. */
+  recentWords: VocabularyWord[];
   onClose: () => void;
   onToggleMode: () => void;
   query: string;
@@ -290,6 +232,8 @@ export const WordPanelContent = memo(
     onDismissAll,
     onSpeak,
     onLookupWord,
+    onRetry,
+    recentWords,
     onClose,
     onToggleMode,
     query,
@@ -330,7 +274,6 @@ export const WordPanelContent = memo(
 
     const trimmedQuery = query.trim();
     const normalizedQuery = trimmedQuery.toLowerCase();
-    const activeCount = lookups.filter((l) => l.status === "loading").length;
     const hasCompleted = lookups.some((l) => l.status !== "loading");
 
     // Queue cards: all of them when idle, or only those matching the term when
@@ -352,26 +295,21 @@ export const WordPanelContent = memo(
 
     // Saved matches, de-duplicated against any queue card for the same word so a
     // freshly looked-up word never shows twice.
-    const visibleSaved = trimmedQuery
-      ? savedResults.filter(
-          (w) =>
-            !visibleLookups.some(
-              (l) =>
-                l.type === "word" &&
-                l.word.toLowerCase() === w.word.toLowerCase(),
-            ),
-        )
-      : [];
+    const visibleSaved = (trimmedQuery ? savedResults : recentWords).filter(
+      (w) =>
+        !visibleLookups.some(
+          (l) =>
+            l.type === "word" &&
+            l.word.toLowerCase() === w.word.toLowerCase(),
+        ),
+    );
 
     // Offer to look the typed term up as a new word unless it's already saved or
     // already being looked up.
     const showLookupCTA =
       Boolean(trimmedQuery) && !exactSavedMatch && !queryLoadingInQueue;
-    const showGroupLabels =
-      Boolean(trimmedQuery) &&
-      visibleLookups.length > 0 &&
-      visibleSaved.length > 0;
-    const showLandingHint = !trimmedQuery && lookups.length === 0;
+    const showLandingHint =
+      !trimmedQuery && lookups.length === 0 && recentWords.length === 0;
     const showNoSavedHint =
       Boolean(trimmedQuery) &&
       !isSearching &&
@@ -385,23 +323,18 @@ export const WordPanelContent = memo(
         <div
           data-testid="panel-header"
           {...(isDocked ? {} : (dragHandleProps ?? {}))}
-          className="flex items-center justify-between px-4 py-3 border-b border-border-hairline shrink-0"
+          className="flex items-center justify-between py-1.5 pl-4 pr-2 border-b border-border-hairline shrink-0"
         >
           <div className="flex items-center gap-2 min-w-0">
             <BookMarkedIcon className="w-4 h-4 text-accent shrink-0" />
             <span className="font-semibold text-base truncate">
               <T k="reader.vocab.title" />
             </span>
-            {activeCount > 0 && (
-              <span className="badge badge-xs badge-accent shrink-0">
-                {activeCount}
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {/* Chinese translation toggle */}
             <label
-              className="flex items-center gap-1.5 px-2 cursor-pointer text-xs select-none"
+              className="flex min-h-11 items-center gap-1.5 px-2 cursor-pointer text-sm select-none lg:min-h-9"
               title={
                 showChineseTranslation
                   ? t("reader.chineseToggle.hide")
@@ -410,23 +343,14 @@ export const WordPanelContent = memo(
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              <span className="text-base-content/60">中</span>
+              <span className="text-base-content/70"><T k="reader.panel.chinese" /></span>
               <input
                 type="checkbox"
-                className="toggle toggle-xs toggle-accent"
+                className="toggle toggle-sm toggle-accent"
                 checked={showChineseTranslation}
                 onChange={(e) => updateShowChineseTranslation(e.target.checked)}
               />
             </label>
-            {hasCompleted && (
-              <button
-                type="button"
-                onClick={onDismissAll}
-                className="btn btn-ghost btn-xs hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <T k="reader.clearAll" />
-              </button>
-            )}
             {/* Docked ⇄ floating mode toggle — hidden where docking cannot
                 take effect, so the control never contradicts what it does. */}
             {canDock && (
@@ -434,7 +358,7 @@ export const WordPanelContent = memo(
                 type="button"
                 data-testid="panel-mode-toggle"
                 onClick={onToggleMode}
-                className="btn btn-ghost btn-xs btn-circle hover:bg-black/5 dark:hover:bg-white/10"
+                className="btn btn-ghost btn-circle size-11 min-h-0 lg:size-9"
                 aria-label={isDocked ? t("reader.panel.toFloating") : t("reader.panel.toDock")}
                 title={isDocked ? t("reader.panel.toFloating") : t("reader.panel.toDock")}
               >
@@ -445,10 +369,10 @@ export const WordPanelContent = memo(
               type="button"
               data-testid="panel-close"
               onClick={onClose}
-              className="btn btn-ghost btn-xs btn-circle hover:bg-black/5 dark:hover:bg-white/10"
+              className="btn btn-ghost btn-circle size-11 min-h-0 lg:size-9"
               aria-label={isDocked ? t("reader.panel.closeSidebar") : t("reader.collapsePanel")}
             >
-              <MinusIcon />
+              <XIcon className="size-4" />
             </button>
           </div>
         </div>
@@ -468,7 +392,7 @@ export const WordPanelContent = memo(
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder={t("reader.panel.searchPlaceholder")}
               aria-label={t("reader.panel.searchLabel")}
-              className="w-full h-9 rounded-[8px] border border-border-hairline bg-base-200/50 pl-9 pr-9 text-sm placeholder:text-base-content/40 focus:outline-none focus:border-accent/40 focus:ring-2 focus:ring-accent/40 transition-colors"
+              className="w-full h-11 lg:h-9 rounded-[8px] border border-border-hairline bg-base-200/50 pl-9 pr-9 text-sm placeholder:text-base-content/40 focus:outline-none focus:border-accent/40 focus:ring-2 focus:ring-accent/40 transition-colors"
             />
             {query && (
               <button
@@ -509,11 +433,21 @@ export const WordPanelContent = memo(
           {/* Lookup queue */}
           {visibleLookups.length > 0 && (
             <>
-              {showGroupLabels && (
-                <p className="text-xs text-base-content/40 px-1 pt-0.5">
+              <div className="flex min-h-8 items-center justify-between px-1">
+                <p className="text-xs font-medium text-base-content/60">
                   <T k="reader.lookup.title" />
                 </p>
-              )}
+                {hasCompleted && (
+                  <button
+                    type="button"
+                    onClick={onDismissAll}
+                    title={t("reader.clearAllHint")}
+                    className="btn btn-ghost btn-sm min-h-11 font-normal text-base-content/60 lg:min-h-8"
+                  >
+                    <T k="reader.clearAll" />
+                  </button>
+                )}
+              </div>
               <AnimatePresence initial={false}>
                 {visibleLookups.map((item) => (
                   <LookupResultCard
@@ -521,6 +455,7 @@ export const WordPanelContent = memo(
                     item={item}
                     onDismiss={onDismiss}
                     onSpeak={onSpeak}
+                    onRetry={onRetry}
                     showChinese={showChineseTranslation}
                     disableLayoutAnimation={disableItemLayoutAnimation}
                   />
@@ -542,11 +477,9 @@ export const WordPanelContent = memo(
           {/* Saved vocabulary matches */}
           {visibleSaved.length > 0 && (
             <>
-              {showGroupLabels && (
-                <p className="text-xs text-base-content/40 px-1 pt-0.5">
-                  <T k="reader.vocab.title" />
-                </p>
-              )}
+              <p className="px-1 pt-1 text-xs font-medium text-base-content/60">
+                <T k={trimmedQuery ? "reader.vocab.title" : "reader.panel.recent"} />
+              </p>
               <AnimatePresence initial={false}>
                 {visibleSaved.map((word) => (
                   <SavedWordItem

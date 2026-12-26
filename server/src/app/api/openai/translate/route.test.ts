@@ -188,3 +188,19 @@ it("lets a translation time out while another request finishes the shared catalo
     vi.useRealTimers();
   }
 });
+
+it("lowers reasoning effort only for dictionary lookups on models that accept it", async () => {
+  vi.stubEnv("OPENAI_MODELS", "gpt-6-luna,gpt-4.1-mini,gpt-5.5-pro,gpt-5.5-pro-2026-04-23");
+  upstream.mockImplementation(async () => Response.json({ status: "completed", output: [
+    { type: "message", content: [{ type: "output_text", text: "{}" }] },
+  ] }));
+  const effort = async (model: string, action: string) => {
+    expect((await post({ model, action, text: "run" })).status).toBe(200);
+    return JSON.parse(upstream.mock.lastCall![1].body).reasoning?.effort;
+  };
+  expect(await effort("gpt-6-luna", "word_details")).toBe("low");
+  expect(await effort("gpt-6-luna", "translation")).toBeUndefined();
+  expect(await effort("gpt-4.1-mini", "word_details")).toBeUndefined();
+  expect(await effort("gpt-5.5-pro", "word_details")).toBeUndefined();
+  expect(await effort("gpt-5.5-pro-2026-04-23", "word_details")).toBeUndefined();
+});

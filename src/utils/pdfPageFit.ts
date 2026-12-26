@@ -18,8 +18,26 @@
  */
 export type PageFitMode = "page" | "width";
 
-/** What the reader chose; `auto` decides from the page's orientation. */
-export type PageFitPreference = "auto" | PageFitMode;
+/**
+ * What the reader chose; `auto` decides from the page's orientation, and a
+ * number is a manual zoom relative to the column (1 = exactly as wide).
+ */
+export type PageFitPreference = "auto" | PageFitMode | number;
+
+export const MIN_ZOOM = 0.3;
+export const MAX_ZOOM = 3;
+const ZOOM_STEP = 0.1;
+
+export function clampZoom(zoom: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+}
+
+/** Next 10% stop, so stepping from a fitted 83% lands on 90% or 80%. */
+export function stepZoom(zoom: number, direction: 1 | -1): number {
+  const stops = Number((zoom / ZOOM_STEP).toFixed(2));
+  const next = direction > 0 ? Math.floor(stops) + 1 : Math.ceil(stops) - 1;
+  return clampZoom(Number((next * ZOOM_STEP).toFixed(2)));
+}
 
 /**
  * Resolves `auto` from the page shape. A landscape or square page (OIKID's
@@ -29,7 +47,7 @@ export type PageFitPreference = "auto" | PageFitMode;
  * shape, `auto` resolves to `page`, which renders at the column width anyway.
  */
 export function resolvePageFitMode(
-  preference: PageFitPreference,
+  preference: "auto" | PageFitMode,
   pageAspectRatio: number | null,
 ): PageFitMode {
   if (preference !== "auto") return preference;
@@ -97,4 +115,63 @@ export function computeFitPageWidth({
   // floor may never widen a page past the column it has to sit in.
   const floor = Math.min(columnWidth, MIN_FIT_PAGE_WIDTH);
   return Math.floor(Math.max(floor, Math.min(columnWidth, heightBoundWidth)));
+}
+
+/** Widest page `auto` picks: past this, lines get long on a large monitor. */
+export const AUTO_MAX_PAGE_WIDTH = 1024;
+
+/** The width every page renders at for the reader's choice. */
+export function computePageWidth({
+  preference,
+  columnWidth,
+  availableHeight,
+  pageAspectRatio,
+}: Omit<FitPageWidthInput, "mode"> & { preference: PageFitPreference }): number {
+  if (typeof preference === "number") {
+    if (!Number.isFinite(columnWidth) || columnWidth <= 0) return 0;
+    return Math.round(columnWidth * clampZoom(preference));
+  }
+  return computeFitPageWidth({
+    columnWidth:
+      preference === "auto"
+        ? Math.min(columnWidth, AUTO_MAX_PAGE_WIDTH)
+        : columnWidth,
+    availableHeight,
+    pageAspectRatio,
+    mode: resolvePageFitMode(preference, pageAspectRatio),
+  });
+}
+
+/** iOS Safari refuses to draw a canvas with more pixels than this. */
+const MAX_CANVAS_PIXELS = 16_777_216;
+/** Every page stays mounted, so zooming shares one budget across them. */
+const MAX_DOCUMENT_PIXELS = 160_000_000;
+
+/**
+ * Pixel ratio for the page canvases. Zooming in grows every page's canvas with
+ * the square of the zoom, so sharpness gives way before memory runs out. Pages
+ * no wider than `auto` would make them keep the screen's full ratio.
+ */
+export function computeCanvasPixelRatio({
+  pageWidth,
+  pageAspectRatio,
+  numPages,
+  devicePixelRatio,
+}: {
+  pageWidth: number;
+  pageAspectRatio: number | null;
+  numPages: number;
+  devicePixelRatio: number;
+}): number {
+  if (!pageAspectRatio || pageWidth <= AUTO_MAX_PAGE_WIDTH) return devicePixelRatio;
+  const autoPixels =
+    (AUTO_MAX_PAGE_WIDTH * devicePixelRatio) ** 2 / pageAspectRatio;
+  const budget = Math.min(
+    MAX_CANVAS_PIXELS,
+    Math.max(autoPixels, MAX_DOCUMENT_PIXELS / Math.max(1, numPages)),
+  );
+  return Math.min(
+    devicePixelRatio,
+    Math.sqrt((budget * pageAspectRatio) / pageWidth ** 2),
+  );
 }

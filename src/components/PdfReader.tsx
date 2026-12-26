@@ -5,7 +5,9 @@ import { useSpeechState } from "../hooks/useSpeechState";
 import { useTextSelection } from "../hooks/useTextSelection";
 import { usePdfWorker } from "../hooks/usePdfWorker";
 import { useVocabulary, formatDefinitionsForDisplay } from "../hooks/useVocabulary";
-import { useLookupQueue } from "../hooks/useLookupQueue";
+import { useLookupQueue, type LookupItem } from "../hooks/useLookupQueue";
+import { useRecentWords } from "../hooks/useRecentWords";
+import { getQuickMeaning } from "../services/aiService";
 import { useAuth } from "../hooks/useAuth";
 import { useSettings } from "../hooks/useSettings";
 import { useVocabularySearch } from "../hooks/useVocabularySearch";
@@ -51,7 +53,11 @@ function PdfReader() {
 
   const { user } = useAuth();
 
-  const { vocabularyPanelMode, updateVocabularyPanelMode } = useSettings();
+  const {
+    vocabularyPanelMode,
+    updateVocabularyPanelMode,
+    showChineseTranslation,
+  } = useSettings();
   const isDesktop = useIsDesktop();
   const isDocked = vocabularyPanelMode === "docked" && isDesktop;
 
@@ -100,8 +106,9 @@ function PdfReader() {
   const [wordPanelOpen, setWordPanelOpen] = useState(false);
   const [loadingCourseId, setLoadingCourseId] = useState<string | null>(null);
 
-  // Opening the panel is what earns the search box focus — not merely mounting
-  // a shell, which also happens on a mode toggle or a breakpoint crossing.
+  // Opening the panel to search is what earns the search box focus — not merely
+  // mounting a shell, which also happens on a mode toggle or a breakpoint
+  // crossing, nor a lookup, where a tablet's keyboard would cover the result.
   const openWordPanel = useCallback(() => {
     if (!wordPanelOpen) setShouldFocusSearch(true);
     setWordPanelOpen(true);
@@ -185,6 +192,12 @@ function PdfReader() {
     dismissAll,
   } = useLookupQueue(lookupOrAddWord, formatDefinitionsForDisplay);
 
+  const recentWords = useRecentWords(
+    wordPanelOpen,
+    lookups.filter((item) => item.isNew).length,
+  );
+  const quickMeaning = showChineseTranslation ? getQuickMeaning : undefined;
+
   // Handlers for child components
   const onInputChange: React.ChangeEventHandler<HTMLInputElement> = (e) => {
     const file = e.target.files?.[0] ?? null;
@@ -211,13 +224,13 @@ function PdfReader() {
   const handleLookupWord = () => {
     const trimmedText = selectedText.trim();
     if (!trimmedText) return;
-    openWordPanel();
+    setWordPanelOpen(true);
 
     const word = trimmedText.split(/\s+/)[0];
     const result = startLookup(word, {
       sourceContext: trimmedText,
       sourcePdfName: selectedFile?.name,
-    });
+    }, quickMeaning);
 
     if (result === "duplicate") {
       addToast(t("reader.toast.lookupInProgress", { word }), "info");
@@ -232,11 +245,11 @@ function PdfReader() {
   const handleLookupTypedWord = (word: string) => {
     const trimmed = word.trim();
     if (!trimmed) return;
-    openWordPanel();
+    setWordPanelOpen(true);
 
     const result = startLookup(trimmed, {
       sourcePdfName: selectedFile?.name,
-    });
+    }, quickMeaning);
 
     if (result === "duplicate") {
       addToast(t("reader.toast.lookupInProgress", { word: trimmed }), "info");
@@ -246,13 +259,9 @@ function PdfReader() {
   };
 
   // Queue-based sentence translation
-  const handleTranslate = () => {
-    const trimmedText = selectedText.trim();
-    if (!trimmedText) return;
-    openWordPanel();
-
+  const translateText = (text: string) => {
     const result = startTranslation(
-      trimmedText,
+      text,
       createTranslateFn(user, selectedFile?.name),
     );
 
@@ -261,8 +270,20 @@ function PdfReader() {
     } else if (result === "max_reached") {
       addToast(t("reader.toast.queueFull"), "error");
     }
+  };
 
+  const handleTranslate = () => {
+    const trimmedText = selectedText.trim();
+    if (!trimmedText) return;
+    setWordPanelOpen(true);
+    translateText(trimmedText);
     clearSelection();
+  };
+
+  const handleRetryLookup = (item: LookupItem) => {
+    dismissLookup(item.id);
+    if (item.type === "word") handleLookupTypedWord(item.word);
+    else translateText(item.word);
   };
 
   const handleClearCache = async () => {
@@ -297,6 +318,8 @@ function PdfReader() {
     onDismissAll: dismissAll,
     onSpeak: speak,
     onLookupWord: handleLookupTypedWord,
+    onRetry: handleRetryLookup,
+    recentWords,
     onClose: closeWordPanel,
     onToggleMode: toggleVocabularyPanelMode,
     query,
