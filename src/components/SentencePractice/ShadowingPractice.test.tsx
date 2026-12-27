@@ -187,11 +187,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("shows the Chinese translation when the reader switched it on", async () => {
+  localStorage.setItem(JSON.stringify(["speechShowChinese", "reader"]), "1");
+  try {
+    await mount();
+    expect(text()).toContain(first.chinese);
+  } finally {
+    localStorage.clear();
+  }
+});
+
 it("shows one sentence at a time with its position", async () => {
   await mount();
   expect(mocks.getAllSpeechSentences).toHaveBeenCalledWith("reader", "speech");
   expect(text()).toContain(first.english);
-  expect(text()).toContain(first.chinese);
+  expect(text()).not.toContain(first.chinese);
   expect(text()).toContain("第 1 / 2 句");
   expect(button("上一句").disabled).toBe(true);
   await click("下一句");

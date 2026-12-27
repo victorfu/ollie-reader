@@ -107,7 +107,7 @@ export const SpeechSwitcher = ({
   };
 
   return (
-    <div className="relative min-w-0">
+    <div className="min-w-0 @xl:relative">
       <button
         type="button"
         aria-expanded={open}

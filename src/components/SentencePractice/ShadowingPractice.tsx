@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useShadowingTurn } from "../../hooks/useShadowingTurn";
+import { useShowChinese } from "../../hooks/useShowChinese";
 import { getAllSpeechSentences } from "../../services/sentencePracticeService";
 import type { PracticeSentence, Speech } from "../../types/sentencePractice";
 import { SHADOWING_MAX_CHARS, SHADOWING_MAX_SECONDS } from "../../types/shadowing";
@@ -18,6 +19,7 @@ const footerButton = "btn min-h-14 gap-1.5 px-1 text-sm min-[360px]:text-base";
 
 export default function ShadowingPractice({ speech, style, onClose }: { speech: Speech; style?: SpeechStyle; onClose(): void }): JSX.Element {
   const { t } = useLanguage();
+  const [showChinese] = useShowChinese(speech.userId);
   const dialog = useRef<HTMLDialogElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [sentences, setSentences] = useState<PracticeSentence[] | null>(null);
@@ -144,7 +146,7 @@ export default function ShadowingPractice({ speech, style, onClose }: { speech: 
                   <p lang="en" className="text-2xl font-semibold leading-snug sm:text-4xl sm:leading-snug">
                     {sentence.english}
                   </p>
-                  <p className="text-lg text-muted-foreground sm:text-xl">{sentence.chinese}</p>
+                  {showChinese && <p className="text-lg text-muted-foreground sm:text-xl">{sentence.chinese}</p>}
                 </div>
 
                 <div className="space-y-3">

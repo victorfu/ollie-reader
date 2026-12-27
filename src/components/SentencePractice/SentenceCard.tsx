@@ -25,6 +25,7 @@ interface SentenceCardProps {
   onPlay: () => void;
   onEditingChange?: (isEditing: boolean) => void;
   dragControls?: DragControls;
+  showChinese?: boolean;
 }
 
 export const SentenceCard = ({
@@ -38,6 +39,7 @@ export const SentenceCard = ({
   onPlay,
   onEditingChange,
   dragControls,
+  showChinese = false,
 }: SentenceCardProps) => {
   const { t } = useLanguage();
   const [isEditing, setIsEditing] = useState(false);
@@ -278,7 +280,7 @@ export const SentenceCard = ({
         )}
 
         {/* Chinese translation */}
-        {!isEditing && (
+        {showChinese && !isEditing && (
           <p className="col-start-3 col-end-5 -ml-3 text-base text-muted-foreground border-l-2 border-primary/40 pl-3">
             {sentence.chinese}
           </p>

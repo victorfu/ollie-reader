@@ -14,6 +14,7 @@ import { useSentencePractice } from "../../hooks/useSentencePractice";
 import { useSpeeches } from "../../hooks/useSpeeches";
 import { useSentencePlayback } from "../../hooks/useSentencePlayback";
 import { useSpeechStyle } from "../../hooks/useSpeechStyle";
+import { useShowChinese } from "../../hooks/useShowChinese";
 import { SpeechStyleSelect } from "./SpeechStyleSelect";
 import type { PlaybackPhase } from "./PlaybackStatus";
 import { SpeechActionButton } from "./SpeechActionButton";
@@ -48,6 +49,7 @@ interface ReorderableSentenceCardProps {
   isEditing: boolean;
   onEditingChange: (isEditing: boolean) => void;
   onDragEnd: () => void;
+  showChinese: boolean;
 }
 
 const ReorderableSentenceCard = forwardRef<
@@ -67,6 +69,7 @@ const ReorderableSentenceCard = forwardRef<
       isEditing,
       onEditingChange,
       onDragEnd,
+      showChinese,
     },
     ref,
   ) => {
@@ -95,6 +98,7 @@ const ReorderableSentenceCard = forwardRef<
             onPlay={onPlay}
             onEditingChange={onEditingChange}
             dragControls={dragControls}
+            showChinese={showChinese}
           />
         </Reorder.Item>
       </div>
@@ -135,6 +139,7 @@ export const SentencePractice = () => {
 
   const currentSpeech = speeches.find((speech) => speech.id === currentSpeechId);
   const [style, selectStyle] = useSpeechStyle(currentSpeech);
+  const [showChinese, setShowChinese] = useShowChinese(currentSpeech?.userId);
   const { t } = useLanguage();
 
   const [toastMessage, setToastMessage] = useState<{
@@ -303,7 +308,7 @@ export const SentencePractice = () => {
           <h1 className="text-lg font-semibold tracking-tight">
             <T k="practice.sentence.title" />
           </h1>
-          <div className="col-span-2 flex min-w-0 items-center justify-end gap-1 @xl:col-span-1 @xl:justify-start">
+          <div className="relative col-span-2 flex min-w-0 items-center justify-end gap-1 @xl:col-span-1 @xl:justify-start">
             <span className="sr-only shrink-0 text-xs text-muted-foreground @xl:not-sr-only">
               <T k="practice.sentence.version" />
             </span>
@@ -327,6 +332,19 @@ export const SentencePractice = () => {
                 await removeSpeech(id);
               }}
             />
+            {sentences.length > 0 && (
+              <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 pl-2 text-sm font-medium sm:min-h-9 pointer-coarse:min-h-11 @xl:ml-auto @xl:gap-2">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="toggle toggle-sm toggle-neutral"
+                  checked={showChinese}
+                  onChange={event => setShowChinese(event.target.checked)}
+                />
+                <span className="sr-only @xl:not-sr-only"><T k="practice.sentence.showChinese" /></span>
+                <span aria-hidden className="@xl:hidden"><T k="practice.sentence.chineseShort" /></span>
+              </label>
+            )}
           </div>
           {currentSpeech && (
             <div className="col-span-3 row-start-2 min-w-0 @xl:col-span-2">
@@ -494,6 +512,7 @@ export const SentencePractice = () => {
                     setEditingSentenceId(isEditing ? sentence.id! : null)
                   }
                   onDragEnd={handleReorderComplete}
+                  showChinese={showChinese}
                 />
               ))}
             </Reorder.Group>

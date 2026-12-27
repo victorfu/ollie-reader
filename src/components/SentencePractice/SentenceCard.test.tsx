@@ -105,3 +105,25 @@ it("reveals mouse actions on hover or keyboard focus only", () => {
   expect(actions(0).className).toContain("pointer-fine:focus-within:opacity-100");
   expect(more()[0].className).toContain("pointer-fine:hidden");
 });
+
+it("hides the Chinese translation unless it is switched on", () => {
+  const card = (showChinese?: boolean) => (
+    <SentenceCard
+      sentence={{
+        id: "x", english: "Good morning.", chinese: "早安。", userId: "u", speechId: "s",
+        createdAt: new Date(), updatedAt: new Date(),
+      }}
+      showChinese={showChinese}
+      onPlay={vi.fn()}
+      onEdit={vi.fn()}
+      onDelete={vi.fn()}
+      isProcessing={false}
+      getWordDefinition={vi.fn()}
+    />
+  );
+  act(() => root.render(card()));
+  expect(container.textContent).toContain("Good morning.");
+  expect(container.textContent).not.toContain("早安。");
+  act(() => root.render(card(true)));
+  expect(container.textContent).toContain("早安。");
+});
