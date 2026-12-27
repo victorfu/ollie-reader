@@ -23,7 +23,7 @@ export function SpeechActionButton({
         aria-busy={busy}
         disabled={disabled || busy}
         onClick={onClick}
-        className={`btn btn-square size-11 sm:size-9 active:scale-[0.98] ${className}`}
+        className={`btn btn-square size-11 sm:size-9 pointer-coarse:size-11 active:scale-[0.98] ${className}`}
       >
         {busy ? <span className="loading loading-spinner loading-xs" /> : <Icon size={18} aria-hidden />}
       </button>

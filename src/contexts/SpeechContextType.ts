@@ -7,6 +7,8 @@ export interface SpeakOptions {
    * silently, so callers can offer a retry. Off by default.
    */
   reportErrors?: boolean;
+  /** Control this utterance only, once playback has started. */
+  onReady?: (setPaused: (paused: boolean) => void) => void;
   /** Override the source for this playback only, retaining shared stop/abort handling. */
   loadAudio?: (signal: AbortSignal) => Promise<Blob>;
 }

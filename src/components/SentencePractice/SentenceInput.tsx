@@ -1,3 +1,4 @@
+import { Save } from "lucide-react";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
@@ -147,21 +148,8 @@ export const SentenceInput = ({
               </>
             ) : (
               <>
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-5 w-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"
-                  />
-                </svg>
-                <T k="practice.sentence.splitAndTranslate" />
+                <Save size={20} aria-hidden />
+                <T k="practice.sentence.save" />
               </>
             )}
           </button>

@@ -29,6 +29,7 @@ vi.mock("../utils/firebaseUtil", () => ({ db: mockDb }));
 
 import {
   addSentences,
+  fillSentenceTranslation,
   getAllSpeechSentences,
   getFullSpeechText,
   updateSentenceOrders,
@@ -83,6 +84,26 @@ describe("sentence practice ordering", () => {
       batches.push(batch);
       return batch;
     });
+  });
+
+  it.each([
+    ["Original", "", true],
+    ["Edited", "", false],
+    ["Original", "已有翻譯", false],
+  ] as const)("fills only the original empty translation (%s, %s)", async (english, chinese, expected) => {
+    const update = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce((_db, run) =>
+      run({ get: async () => speechSnapshot({ english, chinese }), update }),
+    );
+    expect(await fillSentenceTranslation("s1", "Original", "翻譯")).toBe(expected);
+    if (expected) {
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "sentencePractice/s1" }),
+        { chinese: "翻譯", updatedAt: timestamp },
+      );
+    } else {
+      expect(update).not.toHaveBeenCalled();
+    }
   });
 
   it("exports every English sentence in speech order without a page limit", async () => {

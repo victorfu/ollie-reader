@@ -90,7 +90,7 @@ export function SpeechDownload({ speech, disabled, onError }: SpeechDownloadProp
     <SpeechActionButton
       icon={Download}
       label={t("practice.sentence.download")}
-      className="btn-outline btn-secondary"
+      className="btn-ghost text-base-content/75"
       disabled={disabled}
       busy={busy}
       onClick={handleDownload}

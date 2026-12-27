@@ -176,7 +176,7 @@ export function SpeechDemoPlayer({ url, userId, recording, script, sentenceView,
           icon: playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" /> }}
         next={{ label: t("practice.demo.forward"), disabled: !duration,
           run: () => seek(audio.current!.currentTime + 5), icon: <>5<RotateCw size={22} /></> }}
-        speed={(
+        extraControl={(
           <div className="relative shrink-0">
             <select
               aria-label={t("listening.player.speed")}

@@ -84,6 +84,7 @@ it("ignores a stale completion and lets the failed line be retried", async () =>
     .mockRejectedValueOnce(new Error("offline"));
   act(() => player.toggleAll());
   await act(async () => player.navigate(1));
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(player.phase).toBe("failed");
   expect(player.all).toBe(false);
   await act(async () => { finish(); await vi.advanceTimersByTimeAsync(600); });
@@ -131,4 +132,86 @@ it.each([
   } else {
     expect(loadAudio).toBeUndefined();
   }
+});
+
+it("pauses in place, resumes, and keeps navigation silent while paused", () => {
+  const control = vi.fn();
+  act(() => player.toggleAll());
+  mocks.speakAsync.mock.calls[0][1].onReady(control);
+  act(() => player.togglePause());
+  expect(control).toHaveBeenCalledWith(true);
+  expect(player.all).toBe(true);
+  act(() => player.togglePause());
+  expect(control).toHaveBeenLastCalledWith(false);
+  act(() => player.togglePause());
+  act(() => player.navigate(1));
+  act(() => vi.advanceTimersByTime(1000));
+  expect(player.index).toBe(1);
+  expect(player.paused).toBe(true);
+  expect(mocks.speakAsync).toHaveBeenCalledOnce();
+  act(() => player.togglePause());
+  expect(mocks.speakAsync).toHaveBeenCalledTimes(2);
+});
+
+it("skips intermediate lines and cancels pending navigation on stop", () => {
+  act(() => player.toggleAll());
+  act(() => player.navigate(1));
+  expect(mocks.stopSpeaking).toHaveBeenCalledOnce();
+  act(() => vi.advanceTimersByTime(200));
+  act(() => player.navigate(0));
+  act(() => vi.advanceTimersByTime(299));
+  expect(mocks.speakAsync).toHaveBeenCalledOnce();
+  act(() => vi.advanceTimersByTime(1));
+  expect(mocks.speakAsync).toHaveBeenCalledTimes(2);
+  act(() => player.navigate(1));
+  act(() => player.toggleAll());
+  act(() => vi.advanceTimersByTime(500));
+  expect(mocks.speakAsync).toHaveBeenCalledTimes(2);
+});
+
+it("holds a pending load and the gap between lines until resumed", async () => {
+  act(() => player.toggleAll());
+  act(() => player.togglePause());
+  expect(mocks.stopSpeaking).toHaveBeenCalledOnce();
+  mocks.speakAsync.mockResolvedValueOnce(undefined);
+  await act(async () => player.togglePause());
+  act(() => player.togglePause());
+  act(() => vi.advanceTimersByTime(1000));
+  expect(player.index).toBe(0);
+  act(() => player.togglePause());
+  act(() => vi.advanceTimersByTime(500));
+  expect(player.index).toBe(1);
+});
+
+it("resumes only a lookup pause and reuses the current utterance", () => {
+  const control = vi.fn();
+  act(() => player.toggleAll());
+  mocks.speakAsync.mock.calls[0][1].onReady(control);
+  act(() => player.onLookupChange(true));
+  act(() => player.onLookupChange(true));
+  expect(player.paused).toBe(true);
+  act(() => player.onLookupChange(false));
+  expect(player.paused).toBe(false);
+  expect(control.mock.calls).toEqual([[true], [false]]);
+  expect(mocks.speakAsync).toHaveBeenCalledOnce();
+  expect(mocks.stopSpeaking).not.toHaveBeenCalled();
+
+  act(() => player.togglePause());
+  act(() => player.onLookupChange(true));
+  act(() => player.onLookupChange(false));
+  expect(player.paused).toBe(true);
+  expect(control).toHaveBeenCalledTimes(3);
+});
+
+it("releases a lookup pause on navigation and cancels the pending line", () => {
+  act(() => player.toggleAll());
+  act(() => player.onLookupChange(true));
+  act(() => vi.advanceTimersByTime(1000));
+  expect(mocks.stopSpeaking).toHaveBeenCalledOnce();
+  expect(mocks.speakAsync).toHaveBeenCalledOnce();
+  act(() => player.navigate(1));
+  expect(player.paused).toBe(false);
+  act(() => vi.advanceTimersByTime(300));
+  expect(player.index).toBe(1);
+  expect(mocks.speakAsync).toHaveBeenCalledTimes(2);
 });

@@ -85,7 +85,7 @@ describe("SentenceInput", () => {
     const textarea = container.querySelector("textarea")!;
     act(() => enterText(textarea, "Keep this paragraph."));
     const submitButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("分句並翻譯"),
+      (button) => button.textContent?.includes("儲存"),
     )!;
 
     await act(async () => {
@@ -116,7 +116,7 @@ describe("SentenceInput", () => {
     const textarea = container.querySelector("textarea")!;
     act(() => enterText(textarea, "Saved paragraph."));
     const submitButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("分句並翻譯"),
+      (button) => button.textContent?.includes("儲存"),
     )!;
 
     await act(async () => {
@@ -145,7 +145,7 @@ describe("SentenceInput", () => {
     const textarea = container.querySelector("textarea")!;
     act(() => enterText(textarea, "Submitted paragraph."));
     const submitButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("分句並翻譯"),
+      (button) => button.textContent?.includes("儲存"),
     )!;
     act(() => {
       submitButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));

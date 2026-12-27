@@ -1,4 +1,4 @@
-import { CirclePlay, CircleStop, Copy, Plus, Trash2 } from "lucide-react";
+import { CirclePlay, CircleStop, Plus, Trash2 } from "lucide-react";
 import {
   useState,
   useEffect,
@@ -21,6 +21,7 @@ import { SpeechActionButton } from "./SpeechActionButton";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
 import { SentenceInput } from "./SentenceInput";
+import { CopySpeechButton } from "./CopySpeechButton";
 import { SentenceCard } from "./SentenceCard";
 import { SpeechDemo } from "./SpeechDemo";
 import { SpeechDownload } from "./SpeechDownload";
@@ -47,6 +48,8 @@ interface ReorderableSentenceCardProps {
   phase: PlaybackPhase;
   onPlay: () => void;
   isEditing: boolean;
+  editLocked: boolean;
+  onMove: (delta: number) => void;
   onEditingChange: (isEditing: boolean) => void;
   onDragEnd: () => void;
   showChinese: boolean;
@@ -67,6 +70,8 @@ const ReorderableSentenceCard = forwardRef<
       phase,
       onPlay,
       isEditing,
+      editLocked,
+      onMove,
       onEditingChange,
       onDragEnd,
       showChinese,
@@ -76,8 +81,7 @@ const ReorderableSentenceCard = forwardRef<
     const dragControls = useDragControls();
 
     return (
-      // Each card's backdrop filter traps the word popover's z-index, so lift
-      // the whole card above its later siblings while a popover is open.
+      // Lift the transformed reorder item above its siblings while a definition is open.
       <div ref={ref} className="relative has-[[data-word-popover]]:z-20">
         <Reorder.Item
           key={sentence.id}
@@ -96,6 +100,9 @@ const ReorderableSentenceCard = forwardRef<
             isCurrentlyPlaying={isCurrentlyPlaying}
             phase={phase}
             onPlay={onPlay}
+            isEditing={isEditing}
+            editLocked={editLocked}
+            onMove={onMove}
             onEditingChange={onEditingChange}
             dragControls={dragControls}
             showChinese={showChinese}
@@ -129,7 +136,7 @@ export const SentencePractice = () => {
     isProcessing,
     hasMore,
     loadMore,
-    parseAndTranslate,
+    saveSentence,
     editSentence,
     deleteSentence,
     clearAll,
@@ -154,13 +161,18 @@ export const SentencePractice = () => {
   const [showInputPanel, setShowInputPanel] = useState(false);
   const reorderDraftsRef = useRef<Map<string, PracticeSentence[]>>(new Map());
 
-  // Track which sentence is being edited to disable drag
+  // Only a sentence still in this version can own the editor.
   const [editingSentenceId, setEditingSentenceId] = useState<string | null>(
     null,
   );
 
+  if (editingSentenceId && !sentences.some(line => line.id === editingSentenceId)) {
+    setEditingSentenceId(null);
+  }
+
   const {
-    index: currentPlayingIndex, all: isPlayingAll, phase, toggleLine, toggleAll: handlePlayAll, navigate,
+    index: currentPlayingIndex, all: isPlayingAll, phase, paused,
+    togglePause, onLookupChange, toggleLine, toggleAll: handlePlayAll, navigate,
   } = useSentencePlayback(currentSpeech, sentences, style);
 
   const prefetchedPage = useRef<string | null>(null);
@@ -208,9 +220,23 @@ export const SentencePractice = () => {
     }
   };
 
+  const moveSentence = (index: number, delta: number) => {
+    const target = index + delta;
+    if (!sentences[target]) return;
+    const next = [...sentences];
+    [next[index], next[target]] = [next[target], next[index]];
+    handleReorder(next);
+    void handleReorderComplete();
+  };
+
   const handleSubmit = async (text: string) => {
     setInputError(null);
-    const result = await parseAndTranslate(text);
+    const result = await saveSentence(text, () => {
+      setToastMessage({
+        message: <T k="practice.sentence.msg.addedNoTranslation" />,
+        type: "info",
+      });
+    });
 
     if (result.success) {
       setToastMessage({
@@ -303,8 +329,8 @@ export const SentencePractice = () => {
       )}
 
       {/* A backdrop filter would trap the version menu and its fixed dismiss layer inside this card. */}
-      <div className="surface-card @container mb-4 rounded-2xl p-3 backdrop-filter-none sm:px-4">
-        <div className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 @xl:gap-x-3">
+      <div className="surface-card bg-base-100 @container mb-4 rounded-2xl p-3 backdrop-filter-none sm:px-4">
+        <div className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @xl:gap-x-3">
           <h1 className="text-lg font-semibold tracking-tight">
             <T k="practice.sentence.title" />
           </h1>
@@ -366,24 +392,18 @@ export const SentencePractice = () => {
           )}
           {sentences.length > 0 && (
             <div className="col-span-3 flex items-center justify-end gap-1 @[21rem]:col-span-2 @[21rem]:col-start-2 @[21rem]:row-start-3 @xl:col-span-1 @xl:col-start-3 @xl:row-start-2">
-              <SpeechActionButton
-                icon={Copy}
-                label={t("practice.sentence.copyAll")}
-                className="btn-outline btn-secondary"
-                onClick={() => {
-                  const allSentences = sentences
-                    .map((s) => s.english)
-                    .join("\n");
-                  navigator.clipboard.writeText(allSentences).then(() => {
-                    setToastMessage({
-                      message: (
-                        <T k="practice.sentence.copiedAll" />
-                      ),
-                      type: "success",
-                    });
-                  });
-                }}
-              />
+              {currentSpeech && (
+                <CopySpeechButton
+                  key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
+                  speech={currentSpeech}
+                  sentences={sentences}
+                  hasMore={hasMore}
+                  onResult={success => setToastMessage({
+                    type: success ? "success" : "error",
+                    message: t(success ? "practice.sentence.copiedAll" : "practice.sentence.copyAllFailed"),
+                  })}
+                />
+              )}
               {currentSpeech && (
                 <SpeechDownload
                   key={currentSpeech.id}
@@ -405,7 +425,7 @@ export const SentencePractice = () => {
                 icon={Trash2}
                 label={t("practice.sentence.clearAll")}
                 alignEnd
-                className="btn-outline btn-error"
+                className="btn-ghost text-base-content/65 hover:bg-error/10 hover:text-error"
                 onClick={() => setClearTargetSpeechId(currentSpeechId)}
                 disabled={isProcessing || !currentSpeechId}
               />
@@ -425,7 +445,7 @@ export const SentencePractice = () => {
             hasMore={hasMore}
             sequence={{
               index: isPlayingAll ? currentPlayingIndex : -1,
-              sentences, phase, navigate, stop: handlePlayAll, getWordDefinition,
+              sentences, phase, paused, togglePause, onLookupChange, navigate, stop: handlePlayAll, getWordDefinition,
             }}
             disabled={loading || isProcessing || isPlayingAll || editingSentenceId !== null}
           />
@@ -508,8 +528,13 @@ export const SentencePractice = () => {
                   phase={currentPlayingIndex === index ? phase : undefined}
                   onPlay={() => toggleLine(index)}
                   isEditing={editingSentenceId === sentence.id}
+                  editLocked={editingSentenceId !== null}
+                  onMove={delta => moveSentence(index, delta)}
                   onEditingChange={(isEditing) =>
-                    setEditingSentenceId(isEditing ? sentence.id! : null)
+                    setEditingSentenceId(active => {
+                      if (isEditing) return sentence.id!;
+                      return active === sentence.id ? null : active;
+                    })
                   }
                   onDragEnd={handleReorderComplete}
                   showChinese={showChinese}

@@ -8,6 +8,7 @@ import { SpeechSwitcher } from "./SpeechSwitcher";
 
 it("shows live counts separately from editable version names", async () => {
   const container = document.createElement("div");
+  document.body.appendChild(container);
   const root = createRoot(container);
   const onRename = vi.fn();
   const speeches = ["My Story", "New draft"].map((name, i) => ({
@@ -51,7 +52,13 @@ it("shows live counts separately from editable version names", async () => {
       if ("isComposing" in options || "keyCode" in options) expect(onRename).not.toHaveBeenCalled();
     }
     expect(onRename).toHaveBeenCalledExactlyOnceWith("0", "故事");
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(trigger.ariaExpanded).toBe("false");
+    expect(document.activeElement).toBe(trigger);
   } finally {
     act(() => root.unmount());
+    container.remove();
   }
 });

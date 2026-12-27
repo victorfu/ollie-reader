@@ -9,6 +9,7 @@ import { useAuth } from "./useAuth";
 import { useLanguage } from "./useLanguage";
 import {
   addSentences,
+  fillSentenceTranslation,
   getSpeechSentences,
   updateSentence,
   deleteSentence as deleteSentenceService,
@@ -16,7 +17,6 @@ import {
   updateSentenceOrders,
 } from "../services/sentencePracticeService";
 import {
-  parseAndTranslateSentences,
   translateWithAI,
   getWordDefinition as getWordDefinitionAI,
 } from "../services/aiService";
@@ -77,7 +77,9 @@ export const useSentencePractice = (speechId: string | null) => {
   const loadRequestIdRef = useRef(0);
   const loadMoreRequestIdRef = useRef(0);
   const dataEpochRef = useRef(0);
-  const aiOperationControllerRef = useRef<AbortController | null>(null);
+  const foregroundControllerRef = useRef<AbortController | null>(null);
+
+  const pendingTranslations = useRef(new Map<string, AbortController>());
 
   const ownsCurrentView = viewState.ownerKey === ownerKey;
   const sentences = ownsCurrentView ? viewState.sentences : [];
@@ -251,118 +253,79 @@ export const useSentencePractice = (speechId: string | null) => {
     userId,
   ]);
 
-  const parseAndTranslate = useCallback(
-    async (
-      text: string,
-    ): Promise<{ success: boolean; message?: string; count?: number }> => {
+  const translateSavedSentence = useCallback(
+    async (id: string, english: string, onFailure?: () => void) => {
+      const controller = new AbortController();
+      const { signal } = controller;
+      pendingTranslations.current.set(id, controller);
+      try {
+        const chinese = await translateWithAI(english, signal);
+        if (signal.aborted) return;
+        if (!chinese) {
+          onFailure?.();
+          return;
+        }
+        const updated = await fillSentenceTranslation(id, english, chinese);
+        if (!updated || signal.aborted) return;
+        setSentences((current) =>
+          current.map((sentence) =>
+            sentence.id === id && sentence.english === english && !sentence.chinese
+              ? { ...sentence, chinese, updatedAt: new Date() }
+              : sentence,
+          ),
+        );
+      } catch {
+        if (!signal.aborted) onFailure?.();
+      } finally {
+        pendingTranslations.current.delete(id);
+      }
+    },
+    [setSentences],
+  );
+
+  const saveSentence = useCallback(
+    async (text: string, onTranslationFailure?: () => void) => {
       if (!userId) return { success: false, message: tRef.current("practice.sentence.msg.notSignedIn") };
       if (!speechId || !ownerKey) {
         return { success: false, message: tRef.current("practice.sentence.msg.chooseVersion") };
       }
-      if (!text.trim()) return { success: false, message: tRef.current("practice.sentence.msg.enterText") };
+      const english = text.trim();
+      if (!english) return { success: false, message: tRef.current("practice.sentence.msg.enterText") };
 
-      const operationOwnerKey = ownerKey;
-      const operationSpeechId = speechId;
-      aiOperationControllerRef.current?.abort();
       const controller = new AbortController();
-      aiOperationControllerRef.current = controller;
-      setProcessingOwnerKey(operationOwnerKey);
-      setOwnedError(operationOwnerKey, null);
+      foregroundControllerRef.current?.abort();
+      foregroundControllerRef.current = controller;
+      setProcessingOwnerKey(ownerKey);
+      setOwnedError(ownerKey, null);
 
       try {
-        const parsedSentences = await parseAndTranslateSentences(
-          text,
-          controller.signal,
-        );
-
-        if (controller.signal.aborted) {
+        const entry = { english, chinese: "", userId, speechId };
+        const [saved] = await addSentences([entry]);
+        if (controller.signal.aborted || !isActiveOwner(ownerKey)) {
           return { success: false, message: tRef.current("practice.sentence.msg.cancelled") };
         }
+        if (!saved) throw new Error(tRef.current("practice.sentence.msg.incompleteAdd"));
 
-        if (parsedSentences.length === 0) {
-          return { success: false, message: tRef.current("practice.sentence.msg.cannotParse") };
-        }
-
-        const sentencesToSave = parsedSentences.map((sentence) => ({
-          english: sentence.english,
-          chinese: sentence.chinese,
-          userId,
-          speechId: operationSpeechId,
-        }));
-        const saved = await addSentences(sentencesToSave);
-        if (saved.length !== parsedSentences.length) {
-          throw new Error(tRef.current("practice.sentence.msg.incompleteAdd"));
-        }
-
-        const newSentences: PracticeSentence[] = parsedSentences.map(
-          (sentence, index) => ({
-            id: saved[index].id,
-            english: sentence.english,
-            chinese: sentence.chinese,
-            userId,
-            speechId: operationSpeechId,
-            order: saved[index].order,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          }),
+        const now = new Date();
+        const sentence = { ...entry, ...saved, createdAt: now, updatedAt: now };
+        setSentences((current) =>
+          current.some((item) => item.id === saved.id) ? current : [sentence, ...current],
         );
-
-        if (isActiveOwner(operationOwnerKey)) {
-          setViewState((previous) => {
-            const current =
-              previous.ownerKey === operationOwnerKey
-                ? previous
-                : emptyView(operationOwnerKey);
-            const existingIds = new Set(
-              current.sentences.map((sentence) => sentence.id),
-            );
-            return {
-              ...current,
-              sentences: [
-                ...newSentences.filter(
-                  (sentence) => !existingIds.has(sentence.id),
-                ),
-                ...current.sentences,
-              ],
-            };
-          });
-        }
-
-        const hasFailedTranslation = parsedSentences.some((sentence) =>
-          sentence.chinese.includes("翻譯失敗"),
-        );
-
-        return {
-          success: true,
-          message: hasFailedTranslation
-            ? tRef.current("practice.sentence.msg.addedNoTranslation", {
-                count: parsedSentences.length,
-              })
-            : tRef.current("practice.sentence.msg.added", {
-                count: parsedSentences.length,
-              }),
-          count: parsedSentences.length,
-        };
+        // Each saved entry translates independently of the modal and later saves.
+        void translateSavedSentence(saved.id, english, onTranslationFailure);
+        return { success: true, message: tRef.current("practice.sentence.msg.added") };
       } catch (err) {
-        if (controller.signal.aborted) {
-          return { success: false, message: tRef.current("practice.sentence.msg.cancelled") };
-        }
-        console.error("Failed to parse and translate:", err);
         const message = err instanceof Error ? err.message : tRef.current("practice.sentence.processFailed");
-        if (aiOperationControllerRef.current === controller) {
-          setOwnedError(operationOwnerKey, message);
-        }
+        if (!controller.signal.aborted) setOwnedError(ownerKey, message);
         return { success: false, message };
       } finally {
-        if (aiOperationControllerRef.current === controller) {
-          aiOperationControllerRef.current = null;
-          setProcessingOwnerKey((current) =>
-            current === operationOwnerKey ? null : current,
-          );
+        if (foregroundControllerRef.current === controller) {
+          foregroundControllerRef.current = null;
+          setProcessingOwnerKey(null);
         }
       }
     },
-    [isActiveOwner, ownerKey, setOwnedError, speechId, userId],
+    [isActiveOwner, ownerKey, setOwnedError, setSentences, speechId, translateSavedSentence, userId],
   );
 
   const translateSingle = useCallback(
@@ -385,9 +348,9 @@ export const useSentencePractice = (speechId: string | null) => {
       }
 
       const operationOwnerKey = ownerKey;
-      aiOperationControllerRef.current?.abort();
+      foregroundControllerRef.current?.abort();
       const controller = new AbortController();
-      aiOperationControllerRef.current = controller;
+      foregroundControllerRef.current = controller;
       setProcessingOwnerKey(operationOwnerKey);
 
       const applyUpdates = async (
@@ -414,6 +377,7 @@ export const useSentencePractice = (speechId: string | null) => {
         // never blocks or discards the edit.
         try {
           await applyUpdates({ english: newEnglish });
+          pendingTranslations.current.get(sentenceId)?.abort();
         } catch (err) {
           console.error("Failed to edit sentence:", err);
           const message = err instanceof Error ? err.message : tRef.current("practice.sentence.updateFailed");
@@ -437,8 +401,8 @@ export const useSentencePractice = (speechId: string | null) => {
           message: tRef.current("practice.sentence.msg.updatedNoTranslation"),
         };
       } finally {
-        if (aiOperationControllerRef.current === controller) {
-          aiOperationControllerRef.current = null;
+        if (foregroundControllerRef.current === controller) {
+          foregroundControllerRef.current = null;
           setProcessingOwnerKey((current) =>
             current === operationOwnerKey ? null : current,
           );
@@ -459,6 +423,7 @@ export const useSentencePractice = (speechId: string | null) => {
       const operationOwnerKey = ownerKey;
       try {
         await deleteSentenceService(sentenceId);
+        pendingTranslations.current.get(sentenceId)?.abort();
         if (isActiveOwner(operationOwnerKey)) {
           setViewState((previous) => {
             if (previous.ownerKey !== operationOwnerKey) return previous;
@@ -507,6 +472,7 @@ export const useSentencePractice = (speechId: string | null) => {
       try {
         await clearSpeechSentences(userId, targetSpeechId);
         if (isActiveOwner(operationOwnerKey)) {
+          pendingTranslations.current.forEach((controller) => controller.abort());
           setViewState(emptyView(operationOwnerKey));
         }
         return { success: true, message: tRef.current("practice.sentence.cleared") };
@@ -621,26 +587,20 @@ export const useSentencePractice = (speechId: string | null) => {
   );
 
   useEffect(() => {
-    const staleController = aiOperationControllerRef.current;
-    staleController?.abort();
-    if (aiOperationControllerRef.current === staleController) {
-      aiOperationControllerRef.current = null;
-    }
-    // Only one parse/edit operation may exist. Clear ownership immediately so
-    // an A→B→A switch cannot resurrect an abort-ignoring A spinner.
+    const translations = pendingTranslations.current;
+    // Reset ownership even on an A → B → A switch.
     setProcessingOwnerKey(null);
     activeOwnerKeyRef.current = ownerKey;
     loadRequestIdRef.current += 1;
     loadMoreRequestIdRef.current += 1;
     dataEpochRef.current += 1;
+    return () => {
+      foregroundControllerRef.current?.abort();
+      foregroundControllerRef.current = null;
+      translations.forEach((controller) => controller.abort());
+      translations.clear();
+    };
   }, [ownerKey]);
-
-  useEffect(
-    () => () => {
-      aiOperationControllerRef.current?.abort();
-    },
-    [],
-  );
 
   useEffect(() => {
     void loadSentences();
@@ -656,7 +616,7 @@ export const useSentencePractice = (speechId: string | null) => {
     hasMore,
     loadSentences,
     loadMore,
-    parseAndTranslate,
+    saveSentence,
     translateSingle,
     editSentence,
     deleteSentence,

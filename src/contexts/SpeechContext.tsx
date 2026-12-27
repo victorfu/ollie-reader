@@ -28,6 +28,7 @@ const SPEECH_PLAYBACK_FAILED = "Speech playback failed";
 interface PendingAsyncSpeech {
   generation: number;
   timeoutId: number;
+  browserPaused?: boolean;
   resolve: () => void;
   reject: (error: Error) => void;
 }
@@ -191,6 +192,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
     ttsAbortRef.current = null;
     if (speechSupported) {
       window.speechSynthesis.cancel();
+      if (pendingAsyncRef.current?.browserPaused) window.speechSynthesis.resume();
     }
     const audio = currentAudioRef.current;
     if (audio) {
@@ -365,19 +367,39 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       setSpeakingText(text);
       const generation = speechGenerationRef.current;
 
-      if (options?.loadAudio || ttsMode === "api") {
+      const useAudio = options?.loadAudio || ttsMode === "api";
+      const timeout = options?.loadAudio || (useAudio && ttsEngine === "openai") ? 210_000 : SPEECH_TIMEOUT_MS;
+      const startTimeout = () => window.setTimeout(() => {
+        if (!isCurrentOperation(generation)) return;
+        if (options?.loadAudio) settleAsyncSpeech(generation, new Error(SPEECH_PLAYBACK_FAILED));
+        stopSpeaking();
+      }, timeout);
+
+      const ready = (audio: HTMLAudioElement | null) => {
+        options?.onReady?.(paused => {
+          const pending = pendingAsyncRef.current;
+          if (pending?.generation !== generation) return;
+          window.clearTimeout(pending.timeoutId);
+          if (!paused) pending.timeoutId = startTimeout();
+          if (audio) {
+            if (paused) audio.pause();
+            else void audio.play().catch(error => {
+              if (!isAbortError(error) && currentAudioRef.current === audio) {
+                audio.onerror?.(new Event("error"));
+              }
+            });
+          } else {
+            pending.browserPaused = paused;
+            if (paused) window.speechSynthesis.pause();
+            else window.speechSynthesis.resume();
+          }
+          setIsSpeaking(!paused);
+        });
+      };
+
+      if (useAudio) {
         return new Promise((resolve, reject) => {
-          const timeoutId = window.setTimeout(() => {
-            if (!isCurrentOperation(generation)) return;
-            if (options?.loadAudio) settleAsyncSpeech(generation, new Error(SPEECH_PLAYBACK_FAILED));
-            stopSpeaking();
-          }, options?.loadAudio || ttsEngine === "openai" ? 210_000 : SPEECH_TIMEOUT_MS);
-          pendingAsyncRef.current = {
-            generation,
-            timeoutId,
-            resolve,
-            reject,
-          };
+          pendingAsyncRef.current = { generation, timeoutId: startTimeout(), resolve, reject };
 
           const controller = new AbortController();
           ttsAbortRef.current = controller;
@@ -404,6 +426,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
                 },
                 options?.loadAudio ? true : undefined,
               );
+              if (isCurrentOperation(generation) && currentAudioRef.current) ready(currentAudioRef.current);
             } catch (err) {
               if (!isCurrentOperation(generation)) return;
               if (isAbortError(err)) return settleAsyncSpeech(generation);
@@ -424,15 +447,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
         }
 
         return new Promise((resolve, reject) => {
-          const timeoutId = window.setTimeout(() => {
-            if (isCurrentOperation(generation)) stopSpeaking();
-          }, SPEECH_TIMEOUT_MS);
-          pendingAsyncRef.current = {
-            generation,
-            timeoutId,
-            resolve,
-            reject,
-          };
+          pendingAsyncRef.current = { generation, timeoutId: startTimeout(), resolve, reject };
 
           const voice = pickEnglishVoice();
           const utterance = new SpeechSynthesisUtterance(text);
@@ -457,6 +472,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
 
           setIsSpeaking(true);
           window.speechSynthesis.speak(utterance);
+          ready(null);
         });
       }
     },

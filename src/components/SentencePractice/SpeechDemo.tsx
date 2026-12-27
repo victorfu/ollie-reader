@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Square, Download, Mic, MicVocal, Play, RefreshCw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Square, Download, Mic, MicVocal, Play, RefreshCw, X } from "lucide-react";
 import { SpeechPlaybackDialog } from "./SpeechPlaybackDialog";
 import { CopySentenceButton } from "./CopySentenceButton";
 import { ClickableWords } from "./ClickableWords";
@@ -32,6 +32,9 @@ interface SpeechDemoProps {
     index: number;
     sentences: PracticeSentence[];
     phase: PlaybackPhase;
+    paused: boolean;
+    togglePause(): void;
+    onLookupChange(open: boolean): void;
     navigate(index: number): void;
     stop(): void;
     getWordDefinition(word: string, signal?: AbortSignal): Promise<string | null>;
@@ -143,21 +146,30 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
           void start("fullscreen");
         }
       }}
-      tools={<CopySentenceButton key={line.id} text={line.english} />}
+      tools={<CopySentenceButton fullscreen key={line.id} text={line.english} />}
       progress={
         <div className="flex min-h-11 items-center justify-between tabular-nums">
           <span>{sequence.index + 1} / {sequence.sentences.length}</span>
-          <PlaybackStatus phase={sequence.phase} />
+          {sequence.paused
+            ? <span role="status" className="text-sm text-slate-300">{t("practice.sentence.paused")}</span>
+            : <PlaybackStatus phase={sequence.phase} />}
         </div>
       }
       previous={{ label: t("practice.sentence.prev"), icon: <ChevronLeft size={30} />,
         disabled: sequence.index === 0, run: () => sequence.navigate(sequence.index - 1) }}
-      main={{ label: t("practice.sentence.stopPlaying"), run: stopSequence,
-        icon: <Square size={26} fill="currentColor" /> }}
+      main={{ label: t(sequence.paused ? "listening.speech.resume" : "listening.pause"), run: sequence.togglePause,
+        icon: sequence.paused ? <Play size={30} fill="currentColor" /> : <Pause size={30} fill="currentColor" /> }}
+      extraControl={(
+        <button type="button" aria-label={t("practice.sentence.stopPlaying")} onClick={stopSequence}
+          className="absolute right-0 grid size-11 place-items-center rounded-xl bg-white/10 hover:bg-white/20 sm:size-14">
+          <Square size={24} fill="currentColor" />
+        </button>
+      )}
       next={{ label: t("practice.sentence.next"), icon: <ChevronRight size={30} />,
         disabled: sequence.index >= sequence.sentences.length - 1, run: () => sequence.navigate(sequence.index + 1) }}>
       <div key={line.id} lang="en">
-        <ClickableWords text={line.english} getWordDefinition={sequence.getWordDefinition} />
+        <ClickableWords text={line.english} getWordDefinition={sequence.getWordDefinition}
+          playbackPaused={sequence.paused} onLookupChange={sequence.onLookupChange} />
       </div>
     </SpeechPlaybackDialog>
   ) : null;
@@ -188,7 +200,7 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
           icon={Mic}
           label={t("practice.shadow.open")}
           position="top"
-          className="btn-outline"
+          className="btn-ghost text-base-content/75"
           disabled={disabled || !!state}
           onClick={() => {
             stopSpeaking();
@@ -200,7 +212,7 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
           label={t("practice.demo.force")}
           position="top"
           alignEnd
-          className="btn-outline"
+          className="btn-ghost text-base-content/75"
           disabled={disabled || !!state}
           onClick={() => start("force")}
         />

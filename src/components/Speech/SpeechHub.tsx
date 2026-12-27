@@ -15,18 +15,18 @@ export function SpeechHub() {
   return (
     <>
       <nav aria-label={t("speechHub.label")} className="mx-auto mb-4 flex max-w-4xl">
-        <div className="inline-flex gap-1 rounded-lg bg-base-200 p-1">
+        <div className="inline-flex w-full max-w-full gap-1 sm:w-auto rounded-lg bg-base-200 p-1">
           {tabs.map((tab) => (
             <NavLink
               key={tab.to}
               to={tab.to}
               className={({ isActive }) =>
-                `btn btn-sm h-auto min-h-8 border-0 py-1 ${
+                `btn btn-sm h-auto min-h-11 min-w-0 flex-1 whitespace-normal border-0 px-2 py-1 text-center text-xs sm:flex-auto sm:px-3 sm:text-sm ${
                   isActive ? "bg-base-100 shadow-soft" : "btn-ghost bg-transparent"
                 }`
               }
             >
-              {tab.emoji} <T k={tab.labelKey} />
+              <span aria-hidden className="hidden sm:inline">{tab.emoji}</span> <T k={tab.labelKey} />
             </NavLink>
           ))}
         </div>

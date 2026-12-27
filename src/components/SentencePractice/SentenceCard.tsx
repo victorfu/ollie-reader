@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { MoreHorizontal, RotateCcw, Square, Volume2 } from "lucide-react";
 import type { DragControls } from "framer-motion";
 import { PlaybackStatus, type PlaybackPhase } from "./PlaybackStatus";
@@ -23,6 +23,9 @@ interface SentenceCardProps {
   isCurrentlyPlaying?: boolean;
   phase?: PlaybackPhase;
   onPlay: () => void;
+  isEditing?: boolean;
+  editLocked?: boolean;
+  onMove?: (delta: number) => void;
   onEditingChange?: (isEditing: boolean) => void;
   dragControls?: DragControls;
   showChinese?: boolean;
@@ -37,12 +40,15 @@ export const SentenceCard = ({
   isCurrentlyPlaying = false,
   phase,
   onPlay,
+  isEditing = false,
+  editLocked,
+  onMove,
   onEditingChange,
   dragControls,
   showChinese = false,
 }: SentenceCardProps) => {
   const { t } = useLanguage();
-  const [isEditing, setIsEditing] = useState(false);
+  const [deletion, setDeletion] = useState<"pending" | "saving" | null>(null);
   const [editedEnglish, setEditedEnglish] = useState(sentence.english);
   const [isUpdating, setIsUpdating] = useState(false);
   // Touch screens have no hover, so the actions sit behind one button there.
@@ -64,13 +70,11 @@ export const SentenceCard = ({
 
   const handleEdit = () => {
     setActionsOpen(false);
-    setIsEditing(true);
     setEditedEnglish(sentence.english);
     onEditingChange?.(true);
   };
 
   const handleCancelEdit = () => {
-    setIsEditing(false);
     setEditedEnglish(sentence.english);
     onEditingChange?.(false);
   };
@@ -86,16 +90,36 @@ export const SentenceCard = ({
     setIsUpdating(false);
 
     if (result.success) {
-      setIsEditing(false);
       onEditingChange?.(false);
     }
   };
 
-  const handleDelete = async () => {
+  const commitDeletion = useEffectEvent(async () => {
     if (!sentence.id) return;
-    setActionsOpen(false);
-    await onDelete(sentence.id);
-  };
+    setDeletion("saving");
+    const result = await onDelete(sentence.id);
+    if (!result.success) setDeletion(null);
+  });
+
+  // The row owns the grace period. Leaving this version cancels the timer.
+  useEffect(() => {
+    if (deletion !== "pending") return;
+    const timer = window.setTimeout(() => void commitDeletion(), 5000);
+    return () => window.clearTimeout(timer);
+  }, [deletion]);
+
+  if (deletion) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-border-hairline bg-base-100 px-4 py-2">
+        <span role="status" className="text-sm">{t(deletion === "pending" ? "practice.sentence.pendingDelete" : "practice.sentence.deleting")}</span>
+        {deletion === "pending" && (
+          <button type="button" className="btn btn-ghost min-h-11 text-primary" onClick={() => setDeletion(null)}>
+            {t("practice.sentence.undo")}
+          </button>
+        )}
+      </div>
+    );
+  }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
@@ -108,9 +132,9 @@ export const SentenceCard = ({
 
   return (
     <div
-      className={`group surface-card rounded-xl transition-all duration-200 hover:shadow-elevated ${
+      className={`group rounded-xl border border-border-hairline bg-base-100 shadow-soft transition-shadow duration-150 hover:shadow-md ${
         isCurrentlyPlaying
-          ? "ring-2 ring-primary ring-offset-2 ring-offset-base-100"
+          ? "ring-2 ring-primary/45"
           : ""
       }`}
     >
@@ -118,8 +142,17 @@ export const SentenceCard = ({
       <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-3 p-4">
         {/* Drag handle - only this element triggers drag */}
         <div
-          className="grid size-11 -my-1.5 -ml-3 -mr-2 place-items-center cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-foreground touch-none select-none transition-colors"
+          className="grid size-11 -my-1.5 -ml-3 -mr-2 place-items-center cursor-grab active:cursor-grabbing text-muted-foreground/50 hover:text-foreground touch-none select-none transition-colors"
+          role="button"
+          tabIndex={isEditing ? -1 : 0}
+          aria-label={t("practice.sentence.drag")}
+          aria-keyshortcuts="ArrowUp ArrowDown"
           title={t("practice.sentence.drag")}
+          onKeyDown={event => {
+            if (isEditing || event.repeat || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            onMove?.(event.key === "ArrowUp" ? -1 : 1);
+          }}
           onPointerDown={(e) => {
             e.preventDefault();
             dragControls?.start(e);
@@ -160,7 +193,8 @@ export const SentenceCard = ({
                 value={editedEnglish}
                 onChange={(e) => setEditedEnglish(e.target.value)}
                 onKeyDown={handleKeyDown}
-                className="textarea w-full text-base"
+                aria-label={t("practice.sentence.edit")}
+                className="textarea min-h-24 w-full text-base [field-sizing:content]"
                 rows={2}
                 autoFocus
                 disabled={isUpdating}
@@ -169,7 +203,7 @@ export const SentenceCard = ({
                 <button
                   type="button"
                   onClick={handleCancelEdit}
-                  className="btn btn-ghost btn-sm active:scale-[0.98]"
+                  className="btn btn-ghost btn-sm min-h-11 active:scale-[0.98]"
                   disabled={isUpdating}
                 >
                   <T k="practice.sentence.cancel" />
@@ -177,7 +211,7 @@ export const SentenceCard = ({
                 <button
                   type="button"
                   onClick={handleSaveEdit}
-                  className="btn btn-primary btn-sm active:scale-[0.98]"
+                  className="btn btn-primary btn-sm min-h-11 active:scale-[0.98]"
                   disabled={isUpdating || !editedEnglish.trim()}
                 >
                   {isUpdating ? (
@@ -232,7 +266,7 @@ export const SentenceCard = ({
               <button
                 type="button"
                 onClick={handleEdit}
-                disabled={isProcessing}
+                disabled={isProcessing || editLocked}
                 className="btn btn-circle btn-sm btn-ghost pointer-coarse:size-11 text-base-content/60 hover:text-primary"
                 title={t("practice.sentence.edit")}
                 aria-label={t("practice.sentence.edit")}
@@ -254,7 +288,10 @@ export const SentenceCard = ({
               </button>
               <button
                 type="button"
-                onClick={handleDelete}
+                onClick={() => {
+                  setActionsOpen(false);
+                  setDeletion("pending");
+                }}
                 disabled={isProcessing}
                 className="btn btn-circle btn-sm btn-ghost pointer-coarse:size-11 text-base-content/60 hover:text-error"
                 title={t("practice.sentence.delete")}
@@ -281,7 +318,7 @@ export const SentenceCard = ({
 
         {/* Chinese translation */}
         {showChinese && !isEditing && (
-          <p className="col-start-3 col-end-5 -ml-3 text-base text-muted-foreground border-l-2 border-primary/40 pl-3">
+          <p className="col-start-3 col-end-5 -ml-3 text-base [overflow-wrap:anywhere] text-muted-foreground border-l-2 border-primary/40 pl-3">
             {sentence.chinese}
           </p>
         )}

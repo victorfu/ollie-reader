@@ -5,12 +5,14 @@ import type { MessageKey } from "../../i18n/translate";
 
 interface CopySentenceButtonProps {
   text: string;
+  fullscreen?: boolean;
   labelKey?: MessageKey;
   copiedKey?: MessageKey;
 }
 
 export function CopySentenceButton({
   text,
+  fullscreen = false,
   labelKey = "practice.sentence.copy",
   copiedKey = "practice.sentence.copied",
 }: CopySentenceButtonProps) {
@@ -41,14 +43,16 @@ export function CopySentenceButton({
         onClick={copy}
         title={label}
         aria-label={label}
-        className="btn btn-circle btn-sm btn-ghost max-sm:size-11 pointer-coarse:size-11 text-base-content/60 hover:text-primary"
+        className={fullscreen
+          ? "btn btn-square size-12 rounded-xl border-0 bg-white/10 text-white shadow-none hover:bg-white/20"
+          : "btn btn-circle btn-sm btn-ghost max-sm:size-11 pointer-coarse:size-11 text-base-content/60 hover:text-primary"}
       >
         {status === "copied" ? (
           <Check size={18} className="text-success" />
         ) : status === "failed" ? (
           <CircleAlert size={18} className="text-error" />
         ) : (
-          <Copy size={16} />
+          <Copy size={fullscreen ? 21 : 16} />
         )}
       </button>
       <span

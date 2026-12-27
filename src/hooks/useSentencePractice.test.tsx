@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   deleteSentence: vi.fn(),
   clearSpeechSentences: vi.fn(),
   updateSentenceOrders: vi.fn(),
-  parseAndTranslateSentences: vi.fn(),
+  fillSentenceTranslation: vi.fn(),
   translateWithAI: vi.fn(),
   getWordDefinition: vi.fn(),
 }));
@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./useAuth", () => ({ useAuth: mocks.useAuth }));
 vi.mock("../services/sentencePracticeService", () => ({
   addSentences: mocks.addSentences,
+  fillSentenceTranslation: mocks.fillSentenceTranslation,
   getSpeechSentences: mocks.getSpeechSentences,
   updateSentence: mocks.updateSentence,
   deleteSentence: mocks.deleteSentence,
@@ -29,7 +30,6 @@ vi.mock("../services/sentencePracticeService", () => ({
   updateSentenceOrders: mocks.updateSentenceOrders,
 }));
 vi.mock("../services/aiService", () => ({
-  parseAndTranslateSentences: mocks.parseAndTranslateSentences,
   translateWithAI: mocks.translateWithAI,
   getWordDefinition: mocks.getWordDefinition,
 }));
@@ -81,7 +81,9 @@ describe("useSentencePractice operation ownership", () => {
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    mocks.fillSentenceTranslation.mockResolvedValue(true);
+    mocks.addSentences.mockResolvedValue([{ id: "a-new", order: -1 }]);
     mocks.useAuth.mockReturnValue({ user: { uid: "user-1" } });
     mocks.getSpeechSentences.mockResolvedValue({
       sentences: [],
@@ -146,66 +148,90 @@ describe("useSentencePractice operation ownership", () => {
     expect(current.hasMore).toBe(false);
   });
 
-  it("aborts an in-flight parse when switching speeches without persisting it", async () => {
-    const parsed = deferred<{ english: string; chinese: string }[]>();
-    mocks.parseAndTranslateSentences.mockReturnValue(parsed.promise);
-    mocks.addSentences.mockResolvedValue([{ id: "a-new", order: -1 }]);
-    mocks.getSpeechSentences.mockImplementation((_userId: string, activeSpeechId: string) =>
-      Promise.resolve({
-        sentences:
-          activeSpeechId === "speech-b"
-            ? [sentence("b-1", "speech-b")]
-            : [],
-        hasMore: false,
-        lastDocId: activeSpeechId === "speech-b" ? "b-1" : undefined,
-      }),
-    );
-
+  it("saves one intact passage before translating and releases the dialog while translation is pending", async () => {
+    const saving = deferred<{ id: string; order: number }[]>();
+    const translation = deferred<string>();
+    mocks.addSentences.mockReturnValueOnce(saving.promise);
+    mocks.translateWithAI.mockReturnValueOnce(translation.promise);
+    const english = "One sentence. Another!\nA new line.";
     await renderSpeech("speech-a");
-    let parsePromise!: ReturnType<HookValue["parseAndTranslate"]>;
-    act(() => {
-      parsePromise = current.parseAndTranslate("A sentence.");
-    });
-    const parseSignal = mocks.parseAndTranslateSentences.mock.calls[0]?.[1] as
-      | AbortSignal
-      | undefined;
-    expect(parseSignal?.aborted).toBe(false);
-    await renderSpeech("speech-b");
-    expect(parseSignal?.aborted).toBe(true);
-
+    let result!: ReturnType<HookValue["saveSentence"]>;
+    act(() => { result = current.saveSentence(english); });
+    expect(mocks.addSentences).toHaveBeenCalledWith([
+      { english, chinese: "", userId: "user-1", speechId: "speech-a" },
+    ]);
+    expect(current.isProcessing).toBe(true);
+    expect(mocks.translateWithAI).not.toHaveBeenCalled();
     await act(async () => {
-      parsed.resolve([{ english: "A sentence.", chinese: "A 句子。" }]);
-      await parsePromise;
+      saving.resolve([{ id: "first", order: -1 }]);
+      expect((await result).success).toBe(true);
     });
-
-    expect(mocks.addSentences).not.toHaveBeenCalled();
-    expect(current.sentences.map((item) => item.id)).toEqual(["b-1"]);
     expect(current.isProcessing).toBe(false);
+    expect(current.sentences[0]).toMatchObject({ english, chinese: "" });
+    expect(mocks.translateWithAI).toHaveBeenCalledWith(english, expect.any(AbortSignal));
+
+    mocks.translateWithAI.mockResolvedValueOnce("第二筆");
+    await act(async () => { await current.saveSentence("Next."); });
+    const second = current.sentences[0];
+    expect(second.chinese).toBe("第二筆");
+    await act(async () => translation.resolve("整段翻譯"));
+    expect(mocks.fillSentenceTranslation).toHaveBeenLastCalledWith("first", english, "整段翻譯");
+    expect(current.sentences[0]).toBe(second);
+    expect(current.sentences[1].chinese).toBe("整段翻譯");
   });
 
-  it("does not resurrect an old processing state after an A-B-A switch", async () => {
-    const parsed = deferred<{ english: string; chinese: string }[]>();
-    mocks.parseAndTranslateSentences.mockReturnValue(parsed.promise);
-
+  it("does not translate a failed save and keeps saved English if translation fails", async () => {
+    mocks.addSentences.mockRejectedValueOnce(new Error("offline"));
+    mocks.translateWithAI.mockRejectedValueOnce(new Error("unavailable"));
     await renderSpeech("speech-a");
-    let parsePromise!: ReturnType<HookValue["parseAndTranslate"]>;
-    act(() => {
-      parsePromise = current.parseAndTranslate("A sentence.");
-    });
-    expect(current.isProcessing).toBe(true);
-
-    await renderSpeech("speech-b");
-    expect(current.isProcessing).toBe(false);
-    await renderSpeech("speech-a");
-    expect(current.isProcessing).toBe(false);
-
+    const notify = vi.fn();
     await act(async () => {
-      parsed.resolve([{ english: "A sentence.", chinese: "A 句子。" }]);
-      await parsePromise;
+      expect((await current.saveSentence("Draft.")).success).toBe(false);
     });
+    expect(mocks.translateWithAI).not.toHaveBeenCalled();
+    expect(current.sentences).toEqual([]);
+    await act(async () => {
+      expect((await current.saveSentence("Draft.", notify)).success).toBe(true);
+    });
+    expect(current.sentences[0]).toMatchObject({ english: "Draft.", chinese: "" });
+    expect(notify).toHaveBeenCalledOnce();
+    expect(mocks.fillSentenceTranslation).not.toHaveBeenCalled();
+  });
 
-    expect(mocks.addSentences).not.toHaveBeenCalled();
+  it.each(["switch", "edit", "delete", "clear"])("ignores late translation after %s", async (action) => {
+    const translation = deferred<string>();
+    mocks.translateWithAI.mockReturnValueOnce(translation.promise).mockResolvedValueOnce("新內容");
+    await renderSpeech("speech-a");
+    await act(async () => { await current.saveSentence("Original."); });
+    const signal = mocks.translateWithAI.mock.calls[0][1] as AbortSignal;
+    if (action === "switch") await renderSpeech("speech-b");
+    await act(async () => {
+      if (action === "edit") await current.editSentence("a-new", "Updated.");
+      if (action === "delete") await current.deleteSentence("a-new");
+      if (action === "clear") await current.clearAll();
+    });
+    expect(signal.aborted).toBe(true);
+    await act(async () => translation.resolve("舊內容"));
+    expect(mocks.fillSentenceTranslation).not.toHaveBeenCalled();
+    expect(current.sentences.map((item) => item.chinese)).toEqual(action === "edit" ? ["新內容"] : []);
+  });
+
+  it("does not resurrect an old save after an A-B-A switch", async () => {
+    const saving = deferred<{ id: string; order: number }[]>();
+    mocks.addSentences.mockReturnValueOnce(saving.promise);
+    await renderSpeech("speech-a");
+    let result!: ReturnType<HookValue["saveSentence"]>;
+    act(() => { result = current.saveSentence("A sentence."); });
+    expect(current.isProcessing).toBe(true);
+    await renderSpeech("speech-b");
+    await renderSpeech("speech-a");
     expect(current.isProcessing).toBe(false);
+    await act(async () => {
+      saving.resolve([{ id: "old", order: -1 }]);
+      await result;
+    });
+    expect(current.sentences).toEqual([]);
+    expect(mocks.translateWithAI).not.toHaveBeenCalled();
   });
 
   it("does not clear the new speech when an old speech clear finishes", async () => {
@@ -275,9 +301,7 @@ describe("useSentencePractice operation ownership", () => {
   it("keeps a sentence added while a reorder request is in flight", async () => {
     const reordering = deferred<{ id: string; order: number }[]>();
     mocks.updateSentenceOrders.mockReturnValue(reordering.promise);
-    mocks.parseAndTranslateSentences.mockResolvedValue([
-      { english: "New sentence.", chinese: "新句子。" },
-    ]);
+    mocks.translateWithAI.mockResolvedValue("新句子。");
     mocks.addSentences.mockResolvedValue([{ id: "a-new", order: -1 }]);
     mocks.getSpeechSentences.mockResolvedValue({
       sentences: [
@@ -296,7 +320,7 @@ describe("useSentencePractice operation ownership", () => {
     });
 
     await act(async () => {
-      await current.parseAndTranslate("New sentence.");
+      await current.saveSentence("New sentence.");
     });
     expect(current.sentences.map((item) => item.id)).toEqual([
       "a-new",

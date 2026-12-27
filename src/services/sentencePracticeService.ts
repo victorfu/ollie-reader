@@ -261,6 +261,23 @@ export const getSentence = async (
   return null;
 };
 
+// A delayed translation must not overwrite edits from this or another tab.
+export const fillSentenceTranslation = async (
+  id: string,
+  english: string,
+  chinese: string,
+): Promise<boolean> => {
+  const ref = doc(db, COLLECTION_NAME, id);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) return false;
+    const current = snapshot.data();
+    if (current.english !== english || current.chinese !== "") return false;
+    transaction.update(ref, { chinese, updatedAt: Timestamp.now() });
+    return true;
+  });
+};
+
 export const updateSentence = async (
   sentenceId: string,
   updates: Partial<Pick<PracticeSentence, "english" | "chinese">>,

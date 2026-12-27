@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Plus, Copy, Pencil, Trash2, Check } from "lucide-react";
 import type { Speech } from "../../types/sentencePractice";
 import { ConfirmModal } from "../common/ConfirmModal";
@@ -31,6 +31,7 @@ export const SpeechSwitcher = ({
   onDelete,
 }: SpeechSwitcherProps) => {
   const { t } = useLanguage();
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [savingDefault, setSavingDefault] = useState(false);
   const [defaultFailed, setDefaultFailed] = useState(false);
@@ -54,6 +55,18 @@ export const SpeechSwitcher = ({
     setOpen(false);
     setEditingId(null);
   };
+
+  useEffect(() => {
+    if (!open || deletingId || editingId) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      setOpen(false);
+      trigger.current?.focus();
+    }
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [open, deletingId, editingId]);
 
   const changeDefault = async (id: string | null) => {
     setDefaultFailed(false);
@@ -110,15 +123,16 @@ export const SpeechSwitcher = ({
     <div className="min-w-0 @xl:relative">
       <button
         type="button"
+        ref={trigger}
         aria-expanded={open}
         title={current?.name}
         onClick={() => setOpen((v) => !v)}
-        className="btn btn-sm btn-ghost min-h-11 max-w-full gap-1 px-1 sm:min-h-9 pointer-coarse:min-h-11 normal-case active:scale-[0.98]"
+        className="btn btn-sm btn-ghost flex-nowrap min-h-11 max-w-full gap-1 px-1 sm:min-h-9 pointer-coarse:min-h-11 normal-case active:scale-[0.98]"
       >
         <span className="font-medium truncate max-w-[12rem]">
           {current?.name || <T k="practice.speech.choose" />}
         </span>
-        {current && wordCountLabel(current.id)}
+        {current && <span className="hidden shrink-0 @[23rem]:inline">{wordCountLabel(current.id)}</span>}
         <ChevronDown className="h-4 w-4 shrink-0" />
       </button>
 
@@ -166,18 +180,21 @@ export const SpeechSwitcher = ({
                                 // Safari may end composition before the confirming keydown.
                                 if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                                 if (e.key === "Enter") commitRename();
-                                if (e.key === "Escape") setEditingId(null);
+                                if (e.key === "Escape") {
+                                  setEditingId(null);
+                                  trigger.current?.focus();
+                                }
                               }}
-                              className="input input-xs input-bordered min-w-0 flex-1"
+                              className="input input-sm min-h-11 min-w-0 flex-1"
                             />
                             <button
                               type="button"
                               onClick={commitRename}
-                              className="btn btn-xs btn-ghost"
+                              className="btn btn-ghost btn-square size-11"
                               title={t("practice.speech.confirm")}
                               aria-label={t("practice.speech.confirm")}
                             >
-                              <Check className="h-3.5 w-3.5" />
+                              <Check className="size-4" />
                             </button>
                           </>
                         ) : (
@@ -208,21 +225,21 @@ export const SpeechSwitcher = ({
                             <button
                               type="button"
                               onClick={() => startRename(s)}
-                              className="btn btn-xs btn-ghost opacity-0 group-hover:opacity-100"
+                              className="btn btn-ghost btn-square size-11 pointer-fine:size-8"
                               title={t("practice.speech.rename")}
                               aria-label={t("practice.speech.rename")}
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Pencil className="size-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => setDeletingId(s.id)}
-                              className="btn btn-xs btn-ghost text-error opacity-0 group-hover:opacity-100"
+                              className="btn btn-ghost btn-square size-11 text-base-content/65 hover:text-error pointer-fine:size-8"
                               title={t("practice.speech.deleteVersion")}
                               aria-label={t("practice.speech.deleteVersion")}
                               disabled={savingDefault || speeches.length <= 1}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="size-4" />
                             </button>
                           </>
                         )}
@@ -238,7 +255,7 @@ export const SpeechSwitcher = ({
               <button
                 type="button"
                 onClick={handleCreate}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent-tint hover:text-accent"
+                className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent-tint hover:text-accent"
               >
                 <Plus className="h-4 w-4" />
                 <T k="practice.speech.newBlank" />
@@ -247,7 +264,7 @@ export const SpeechSwitcher = ({
                 <button
                   type="button"
                   onClick={handleDuplicate}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent-tint hover:text-accent"
+                  className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent-tint hover:text-accent"
                 >
                   <Copy className="h-4 w-4" />
                   <T k="practice.speech.duplicate" />

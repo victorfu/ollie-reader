@@ -651,3 +651,37 @@ it("plays a supplied clip once and restores ordinary API reading on the next cal
   expect(mocks.getCache).toHaveBeenCalledOnce();
   expect(MockAudio.instances).toHaveLength(2);
 });
+
+it("retains a paused clip beyond the timeout and ignores stale controls", async () => {
+  await mountProvider();
+  vi.useFakeTimers();
+  const onReady = vi.fn();
+  act(() => { void speech().speakAsync("line", { loadAudio: async () => new Blob(), onReady }); });
+  await flushPromises();
+  const audio = MockAudio.instances[0];
+  audio.currentTime = 4;
+  const setPaused = onReady.mock.calls[0][0];
+  act(() => setPaused(true));
+  act(() => vi.advanceTimersByTime(220_000));
+  expect(audio.currentTime).toBe(4);
+  expect(audio.pause).toHaveBeenCalledOnce();
+  act(() => setPaused(false));
+  expect(audio.play).toHaveBeenCalledTimes(2);
+  act(() => audio.onended?.());
+  act(() => setPaused(false));
+  expect(audio.play).toHaveBeenCalledTimes(2);
+});
+
+it("releases paused browser speech when stopping", async () => {
+  mocks.settings.ttsMode = "browser";
+  await mountProvider();
+  const pause = vi.fn();
+  const resume = vi.fn();
+  Object.assign(window.speechSynthesis, { pause, resume });
+  const onReady = vi.fn();
+  act(() => { void speech().speakAsync("line", { onReady }); });
+  act(() => onReady.mock.calls[0][0](true));
+  expect(pause).toHaveBeenCalledOnce();
+  act(() => speech().stopSpeaking());
+  expect(resume).toHaveBeenCalledOnce();
+});

@@ -127,3 +127,29 @@ it("hides the Chinese translation unless it is switched on", () => {
   act(() => root.render(card(true)));
   expect(container.textContent).toContain("早安。");
 });
+
+it("defers deletion for five seconds, supports undo and cancels on unmount", async () => {
+  const onDelete = vi.fn().mockResolvedValue({ success: true });
+  const render = (id: string) => act(() => root.render(
+    <SentenceCard key={id} sentence={{
+      id, english: "Hello", chinese: "", userId: "u", speechId: "s",
+      createdAt: new Date(), updatedAt: new Date(),
+    }} onPlay={vi.fn()} onEdit={vi.fn()} onDelete={onDelete}
+      isProcessing={false} getWordDefinition={vi.fn()} />,
+  ));
+  const remove = () => act(() => container.querySelector<HTMLButtonElement>('button[aria-label="刪除"]')!.click());
+  render("a");
+  remove();
+  act(() => vi.advanceTimersByTime(4999));
+  expect(onDelete).not.toHaveBeenCalled();
+  act(() => container.querySelector("button")!.click());
+  act(() => vi.advanceTimersByTime(5000));
+  expect(onDelete).not.toHaveBeenCalled();
+  remove();
+  render("b");
+  act(() => vi.advanceTimersByTime(5000));
+  expect(onDelete).not.toHaveBeenCalled();
+  remove();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(onDelete).toHaveBeenCalledExactlyOnceWith("b");
+});

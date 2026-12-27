@@ -1,0 +1,91 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SentencePractice } from "./SentencePractice";
+
+const mocks = vi.hoisted(() => ({
+  id: "a", fullText: vi.fn(), writeText: vi.fn(), reorder: vi.fn(), hasMore: true,
+}));
+vi.mock("../../hooks/useSpeeches", () => ({
+  useSpeeches: () => ({
+    speeches: [{ id: mocks.id, userId: "u", name: "Speech" }],
+    currentSpeechId: mocks.id,
+  }),
+}));
+vi.mock("../../hooks/useSentencePractice", () => ({
+  useSentencePractice: () => ({
+    sentences: ["First", "Last"].map(english => ({
+      english, userId: "u", speechId: mocks.id, id: mocks.id + english,
+    })),
+    hasMore: mocks.hasMore, setSentences: vi.fn(), reorderSentences: mocks.reorder,
+  }),
+}));
+vi.mock("../../hooks/useSpeechState", () => ({ useSpeechState: () => ({}) }));
+vi.mock("../../services/sentencePracticeService", () => ({ getFullSpeechText: mocks.fullText }));
+vi.mock("../../services/speechDemo", () => ({ hasSpeechDemo: async () => false }));
+vi.mock("../../services/translationClient", () => ({ generateTranslationText: vi.fn() }));
+
+let root: Root;
+const host = document.createElement("div");
+const buttons = (name: string) => host.querySelectorAll<HTMLButtonElement>(`button[aria-label="${name}"]`);
+const render = () => act(async () => root.render(<SentencePractice />));
+
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.resetAllMocks();
+  mocks.id = "a";
+  mocks.hasMore = true;
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: mocks.writeText } });
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+it("locks other editors only until cancel or a version change", async () => {
+  await render();
+  act(() => buttons("編輯")[0].click());
+  expect(host.querySelectorAll("li textarea")).toHaveLength(1);
+  expect(buttons("編輯")[0].disabled).toBe(true);
+  expect(buttons("下載 PDF")[0].disabled).toBe(true);
+  mocks.id = "b";
+  await render();
+  expect(host.querySelector("li textarea")).toBeNull();
+  expect(buttons("下載 PDF")[0].disabled).toBe(false);
+  expect(buttons("跟讀練習")[0].disabled).toBe(false);
+});
+
+it("copies the entire paginated script and reports a failed clipboard write", async () => {
+  mocks.fullText.mockResolvedValue("First\nLast\nMore");
+  await render();
+  await act(async () => buttons("複製全部")[0].click());
+  expect(mocks.fullText).toHaveBeenCalledWith("u", "a");
+  expect(mocks.writeText).toHaveBeenCalledWith("First\nLast\nMore");
+  mocks.hasMore = false;
+  mocks.writeText.mockRejectedValueOnce(new Error("denied"));
+  await render();
+  await act(async () => buttons("複製全部")[0].click());
+  expect(mocks.writeText).toHaveBeenLastCalledWith("First\nLast");
+  expect(host.textContent).toContain("無法複製完整講稿");
+});
+
+it("ignores a late full text result from a previous version", async () => {
+  let resolve!: (text: string) => void;
+  mocks.fullText.mockReturnValue(new Promise<string>(done => { resolve = done; }));
+  await render();
+  act(() => buttons("複製全部")[0].click());
+  mocks.id = "b";
+  await render();
+  await act(async () => resolve("old version"));
+  expect(mocks.writeText).not.toHaveBeenCalled();
+});
+
+it("persists a keyboard reorder in the same order as a drag", async () => {
+  mocks.reorder.mockResolvedValue({ success: true });
+  await render();
+  await act(async () => {
+    host.querySelector("[aria-keyshortcuts]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  expect(mocks.reorder.mock.calls[0][0].map((line: { english: string }) => line.english)).toEqual(["Last", "First"]);
+});

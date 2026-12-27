@@ -20,10 +20,10 @@ interface Props {
   previous: Action;
   main: Action;
   next: Action;
-  speed?: ReactNode;
+  extraControl?: ReactNode;
 }
 
-export function SpeechPlaybackDialog({ open, mode, onSwitch, onClose, tools, children, progress, previous, main, next, speed }: Props) {
+export function SpeechPlaybackDialog({ open, mode, onSwitch, onClose, tools, children, progress, previous, main, next, extraControl }: Props) {
   const { t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -33,7 +33,7 @@ export function SpeechPlaybackDialog({ open, mode, onSwitch, onClose, tools, chi
   }, [open]);
 
   return (
-    <dialog ref={ref} aria-label={t("practice.playback.title")}
+    <dialog ref={ref} data-theme="olliedark" aria-label={t("practice.playback.title")}
       onCancel={event => {
         event.preventDefault();
         event.stopPropagation();
@@ -47,7 +47,7 @@ export function SpeechPlaybackDialog({ open, mode, onSwitch, onClose, tools, chi
               <div role="group" aria-label={t("practice.playback.title")} className="flex rounded-xl bg-white/10 p-1">
                 {(["sentence", "speech"] as const).map(value => (
                   <button key={value} type="button" aria-pressed={mode === value}
-                    className="min-h-11 rounded-lg px-2 text-sm font-medium aria-pressed:bg-white aria-pressed:text-slate-950 sm:px-4"
+                    className="min-h-11 min-w-0 rounded-lg px-2 text-sm font-medium aria-pressed:bg-white aria-pressed:text-slate-950 sm:px-4"
                     onClick={mode === value ? undefined : onSwitch}>
                     {t(`practice.playback.${value}`)}
                   </button>
@@ -60,12 +60,12 @@ export function SpeechPlaybackDialog({ open, mode, onSwitch, onClose, tools, chi
               <X size={26} />
             </button>
           </header>
-          <div key={mode} className="grid min-h-0 flex-1 items-center overflow-y-auto text-center text-[clamp(1.5rem,min(5vw,10dvh),4.5rem)] font-semibold leading-snug [overflow-wrap:anywhere]">
+          <div key={mode} data-playback-content className="grid min-h-0 flex-1 items-center overflow-y-auto text-center text-[clamp(1.5rem,min(5vw,10dvh),4.5rem)] font-semibold leading-snug [overflow-wrap:anywhere]">
             {children}
           </div>
           <footer className="shrink-0">
             {progress}
-            <div className="flex items-center justify-center gap-2 sm:gap-5">
+            <div className="relative flex items-center justify-center gap-2 sm:gap-5">
               {[previous, main, next].map(action => (
                 <button key={action === main ? "main" : action.label} type="button"
                   className={action === main ? playButton : skipButton}
@@ -73,7 +73,7 @@ export function SpeechPlaybackDialog({ open, mode, onSwitch, onClose, tools, chi
                   {action.icon}
                 </button>
               ))}
-              {speed}
+              {extraControl}
             </div>
           </footer>
         </div>
@@ -82,5 +82,5 @@ export function SpeechPlaybackDialog({ open, mode, onSwitch, onClose, tools, chi
   );
 }
 
-const skipButton = "flex min-h-14 min-w-14 items-center justify-center gap-1 rounded-xl bg-white/10 disabled:opacity-30 sm:w-24";
+const skipButton = "flex min-h-14 min-w-14 items-center justify-center gap-1 rounded-xl bg-white/10 enabled:hover:bg-white/20 disabled:opacity-30 sm:w-24";
 const playButton = "grid min-h-14 min-w-16 place-items-center rounded-xl bg-yellow-300 text-slate-950 sm:w-32";
