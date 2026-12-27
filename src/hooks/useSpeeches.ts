@@ -9,6 +9,7 @@ import {
   saveDefaultSpeechId,
   watchSpeechWordCounts,
   renameSpeech as renameSpeechService,
+  updateSpeechTitle,
 } from "../services/speechService";
 import type { Speech } from "../types/sentencePractice";
 import { logger } from "../utils/logger";
@@ -117,12 +118,13 @@ export const useSpeeches = () => {
         user.uid,
         sourceSpeechId,
         newName,
+        speeches.find((s) => s.id === sourceSpeechId)?.title,
       );
       setSpeeches((prev) => [...prev, speech]);
       setCurrentSpeechId(speech.id);
       return speech;
     },
-    [user, setCurrentSpeechId],
+    [user, speeches, setCurrentSpeechId],
   );
 
   const rename = useCallback(async (speechId: string, name: string) => {
@@ -130,6 +132,18 @@ export const useSpeeches = () => {
     setSpeeches((prev) =>
       prev.map((s) =>
         s.id === speechId ? { ...s, name, updatedAt: new Date() } : s,
+      ),
+    );
+  }, []);
+
+  const updateTitle = useCallback(async (speechId: string, title: string) => {
+    const trimmed = title.trim();
+    await updateSpeechTitle(speechId, trimmed);
+    setSpeeches((prev) =>
+      prev.map((s) =>
+        s.id === speechId
+          ? { ...s, title: trimmed || undefined, updatedAt: new Date() }
+          : s,
       ),
     );
   }, []);
@@ -162,6 +176,7 @@ export const useSpeeches = () => {
     create,
     duplicate,
     rename,
+    updateTitle,
     remove,
   };
 };

@@ -26,6 +26,7 @@ import { ClickableWords } from "./ClickableWords";
 import { SpeechDemo } from "./SpeechDemo";
 import { SpeechDownload } from "./SpeechDownload";
 import { SpeechSwitcher } from "./SpeechSwitcher";
+import { SpeechTitle } from "./SpeechTitle";
 import { Toast } from "../common/Toast";
 import { ConfirmModal } from "../common/ConfirmModal";
 import type { PracticeSentence } from "../../types/sentencePractice";
@@ -108,6 +109,7 @@ export const SentencePractice = () => {
     create: createSpeech,
     duplicate: duplicateSpeech,
     rename: renameSpeech,
+    updateTitle: updateSpeechTitle,
     remove: removeSpeech,
   } = useSpeeches();
 
@@ -383,6 +385,17 @@ export const SentencePractice = () => {
                   }}
                 />
               </div>
+              {currentSpeech && (
+                <SpeechTitle
+                  key={currentSpeech.id}
+                  speech={currentSpeech}
+                  onSave={(title) => updateSpeechTitle(currentSpeech.id, title)}
+                  onError={() => setToastMessage({
+                    message: <T k="practice.speech.titleFailed" />,
+                    type: "error",
+                  })}
+                />
+              )}
             </div>
             {sentences.length > 0 && (
               <div className="flex flex-wrap gap-2 shrink-0">

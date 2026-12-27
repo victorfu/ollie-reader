@@ -13,6 +13,8 @@ export interface Speech {
   id: string;
   userId: string;
   name: string;
+  /** Shown instead of the version name when set. */
+  title?: string;
   description?: string;
   createdAt: Date;
   updatedAt: Date;

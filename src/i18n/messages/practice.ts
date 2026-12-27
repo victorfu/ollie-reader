@@ -232,6 +232,7 @@ export const practiceZh = {
   "practice.sentence.save": "儲存",
   "practice.sentence.edit": "編輯",
   "practice.sentence.delete": "刪除",
+  "practice.sentence.more": "更多動作",
 
   // Clickable words
   "practice.sentence.lookingUp": "查詢中...",
@@ -284,6 +285,12 @@ export const practiceZh = {
   "practice.speech.deleteMessage": "確定要刪除「{name}」？此版本下的所有句子也會被刪除，且無法復原。",
   "practice.speech.deleteConfirm": "刪除",
   "practice.speech.cancel": "取消",
+  "practice.speech.editTitle": "編輯標題",
+  "practice.speech.copyTitle": "複製標題",
+  "practice.speech.titleCopied": "已複製標題",
+  "practice.speech.setTitle": "設定標題",
+  "practice.speech.titleLabel": "講稿標題",
+  "practice.speech.titleFailed": "標題儲存失敗，請再試一次",
 } as const;
 
 export const practiceEn: Record<keyof typeof practiceZh, string> = {
@@ -516,6 +523,7 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
   "practice.sentence.save": "Save",
   "practice.sentence.edit": "Edit",
   "practice.sentence.delete": "Delete",
+  "practice.sentence.more": "More actions",
 
   // Clickable words
   "practice.sentence.lookingUp": "Looking it up…",
@@ -568,4 +576,10 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
   "practice.speech.deleteMessage": "Delete “{name}”? All the sentences in this version will be deleted too, and this can’t be undone.",
   "practice.speech.deleteConfirm": "Delete",
   "practice.speech.cancel": "Cancel",
+  "practice.speech.editTitle": "Edit title",
+  "practice.speech.copyTitle": "Copy title",
+  "practice.speech.titleCopied": "Title copied",
+  "practice.speech.setTitle": "Set title",
+  "practice.speech.titleLabel": "Speech title",
+  "practice.speech.titleFailed": "Could not save the title. Please try again.",
 };

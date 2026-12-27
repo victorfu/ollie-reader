@@ -9,6 +9,7 @@ import type { Speech } from "../../types/sentencePractice";
 import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
 import { lazyWithReload } from "../../utils/lazyWithReload";
 import { logger } from "../../utils/logger";
+import { speechDisplayTitle } from "../../utils/speechTitle";
 
 const ShadowingPractice = lazyWithReload(() => import("./ShadowingPractice"));
 
@@ -76,7 +77,8 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
   };
 
   const preparing = state?.phase === "preparing";
-  const filename = speech.name.replace(/[<>:"/\\|?*]/g, " ").trim() || "English Speech";
+  const title = speechDisplayTitle(speech);
+  const filename = title.replace(/[<>:"/\\|?*]/g, " ").trim() || "English Speech";
 
   return (
     <section className="mt-4 flex flex-col gap-3 border-t border-border-hairline pt-4 lg:flex-row lg:items-center">
@@ -147,7 +149,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
               <X size={20} />
             </button>
           </div>
-          <p className="mb-4 break-words text-sm text-muted-foreground">{speech.name}</p>
+          <p className="mb-4 break-words text-sm text-muted-foreground">{title}</p>
           {state?.phase === "uploading" && (
             <p role="status" className="flex items-center gap-2 text-sm">
               <span className="loading loading-spinner loading-sm" />
@@ -193,7 +195,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
                 initialCarMode={state.carMode}
                 url={state.url}
                 userId={speech.userId}
-                title={speech.name}
+                title={title}
                 script={state.result.text}
                 recording={state.result.audio}
               />

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { MoreHorizontal } from "lucide-react";
 import type { DragControls } from "framer-motion";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -40,6 +41,18 @@ export const SentenceCard = ({
   const [isEditing, setIsEditing] = useState(false);
   const [editedEnglish, setEditedEnglish] = useState(sentence.english);
   const [isUpdating, setIsUpdating] = useState(false);
+  // Touch screens have no hover, so the actions sit behind one button there.
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!actionsRef.current?.contains(event.target as Node)) setActionsOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [actionsOpen]);
 
   const handleSpeak = () => {
     if (isLoadingSentence) return;
@@ -47,6 +60,7 @@ export const SentenceCard = ({
   };
 
   const handleEdit = () => {
+    setActionsOpen(false);
     setIsEditing(true);
     setEditedEnglish(sentence.english);
     onEditingChange?.(true);
@@ -76,6 +90,7 @@ export const SentenceCard = ({
 
   const handleDelete = async () => {
     if (!sentence.id) return;
+    setActionsOpen(false);
     await onDelete(sentence.id);
   };
 
@@ -90,7 +105,7 @@ export const SentenceCard = ({
 
   return (
     <div
-      className={`surface-card rounded-xl transition-all duration-200 hover:shadow-elevated ${
+      className={`group surface-card rounded-xl transition-all duration-200 hover:shadow-elevated ${
         isCurrentlyPlaying
           ? "ring-2 ring-primary ring-offset-2 ring-offset-base-100"
           : ""
@@ -203,54 +218,78 @@ export const SentenceCard = ({
 
           {/* Action buttons */}
           {!isEditing && (
-            <div className="flex items-center justify-end max-sm:basis-full gap-1 shrink-0">
-              <CopySentenceButton text={sentence.english} />
+            <div
+              ref={actionsRef}
+              className="relative ml-auto flex shrink-0 items-center"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setActionsOpen(false);
+              }}
+            >
               <button
                 type="button"
-                onClick={handleEdit}
-                disabled={isProcessing}
-                className="btn btn-circle btn-sm btn-ghost max-sm:size-11 text-base-content/60 hover:text-primary"
-                title={t("practice.sentence.edit")}
-                aria-label={t("practice.sentence.edit")}
+                aria-expanded={actionsOpen}
+                onClick={() => setActionsOpen((open) => !open)}
+                className="btn btn-circle btn-ghost size-11 text-base-content/60 pointer-fine:hidden"
+                title={t("practice.sentence.more")}
+                aria-label={t("practice.sentence.more")}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                  />
-                </svg>
+                <MoreHorizontal className="h-5 w-5" />
               </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={isProcessing}
-                className="btn btn-circle btn-sm btn-ghost max-sm:size-11 text-base-content/60 hover:text-error"
-                title={t("practice.sentence.delete")}
-                aria-label={t("practice.sentence.delete")}
+              <div
+                role="group"
+                aria-label={t("practice.sentence.more")}
+                className={`flex items-center gap-1 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100 pointer-coarse:absolute pointer-coarse:right-full pointer-coarse:top-0 pointer-coarse:z-20 pointer-coarse:mr-1 pointer-coarse:rounded-xl pointer-coarse:border pointer-coarse:border-border-hairline pointer-coarse:bg-base-100 pointer-coarse:p-1 pointer-coarse:shadow-floating ${
+                  actionsOpen ? "" : "pointer-coarse:hidden"
+                }`}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
+                <CopySentenceButton text={sentence.english} />
+                <button
+                  type="button"
+                  onClick={handleEdit}
+                  disabled={isProcessing}
+                  className="btn btn-circle btn-sm btn-ghost pointer-coarse:size-11 text-base-content/60 hover:text-primary"
+                  title={t("practice.sentence.edit")}
+                  aria-label={t("practice.sentence.edit")}
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                  />
-                </svg>
-              </button>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="h-4 w-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                    />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={isProcessing}
+                  className="btn btn-circle btn-sm btn-ghost pointer-coarse:size-11 text-base-content/60 hover:text-error"
+                  title={t("practice.sentence.delete")}
+                  aria-label={t("practice.sentence.delete")}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="h-4 w-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </button>
+              </div>
             </div>
           )}
         </div>

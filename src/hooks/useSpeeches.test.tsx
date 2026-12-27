@@ -15,6 +15,7 @@ const service = vi.hoisted(() => ({
   renameSpeech: vi.fn(),
   createSpeech: vi.fn(),
   duplicateSpeech: vi.fn(),
+  updateSpeechTitle: vi.fn(),
 }));
 vi.mock("../services/speechService", () => service);
 vi.mock("./useAuth", () => ({ useAuth: () => ({ user: { uid: "reader" } }) }));
@@ -102,5 +103,33 @@ describe("speech version defaults", () => {
     await act(() => current.remove("b"));
     expect(current.defaultSpeechId).toBeNull();
     expect(current.currentSpeechId).toBe("a");
+  });
+
+  it("updates the title of one speech only and clears it when emptied", async () => {
+    await act(async () => root.render(<Probe />));
+    await act(() => current.updateTitle("b", "  My Title "));
+    expect(service.updateSpeechTitle).toHaveBeenCalledWith("b", "My Title");
+    expect(current.speeches.map((s) => s.title)).toEqual([undefined, "My Title", undefined]);
+    await act(() => current.updateTitle("b", " "));
+    expect(service.updateSpeechTitle).toHaveBeenLastCalledWith("b", "");
+    expect(current.speeches.map((s) => s.title)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("keeps the prior title when saving fails", async () => {
+    service.ensureSpeechesAndMigrate.mockResolvedValue([{ id: "a", name: "City", title: "Old" }]);
+    service.updateSpeechTitle.mockRejectedValue(new Error("offline"));
+    await act(async () => root.render(<Probe />));
+    await expect(current.updateTitle("a", "New")).rejects.toThrow("offline");
+    expect(current.speeches[0].title).toBe("Old");
+  });
+
+  it("passes the source title when duplicating", async () => {
+    service.ensureSpeechesAndMigrate.mockResolvedValue([{ id: "a", name: "City", title: "My Title" }]);
+    service.duplicateSpeech.mockResolvedValue({ id: "z", name: "Copy", title: "My Title" });
+    await act(async () => root.render(<Probe />));
+    await act(async () => { await current.duplicate("a", "Copy"); });
+    expect(service.duplicateSpeech).toHaveBeenCalledWith("reader", "a", "Copy", "My Title");
+    expect(current.speeches.map((s) => [s.id, s.title])).toEqual([["a", "My Title"], ["z", "My Title"]]);
+    expect(current.currentSpeechId).toBe("z");
   });
 });

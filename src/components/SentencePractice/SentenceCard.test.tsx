@@ -64,3 +64,43 @@ it("reports denied clipboard access and allows a retry", async () => {
   await act(async () => buttons()[0].click());
   expect(container.textContent).toContain("已複製英文句子");
 });
+
+const more = () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="更多動作"]');
+const actions = (index: number) => more()[index].parentElement!.querySelector('[role="group"]')!;
+
+it("keeps touch actions behind one button until it is opened", async () => {
+  expect(more()).toHaveLength(2);
+  expect(more()[0].getAttribute("aria-expanded")).toBe("false");
+  expect(actions(0).className).toContain("pointer-coarse:hidden");
+  expect(actions(0).querySelectorAll("button")).toHaveLength(3);
+
+  await act(async () => more()[0].click());
+  expect(more()[0].getAttribute("aria-expanded")).toBe("true");
+  expect(actions(0).className).not.toContain("pointer-coarse:hidden");
+  expect(more()[1].getAttribute("aria-expanded")).toBe("false");
+
+  await act(async () => {
+    actions(0).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(more()[0].getAttribute("aria-expanded")).toBe("false");
+});
+
+it("keeps the touch menu open to confirm a copy and closes it on an outside tap", async () => {
+  await act(async () => more()[0].click());
+  await act(async () => buttons()[0].click());
+  expect(more()[0].getAttribute("aria-expanded")).toBe("true");
+  expect(container.textContent).toContain("已複製英文句子");
+  await act(async () => {
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  expect(more()[0].getAttribute("aria-expanded")).toBe("false");
+});
+
+it("reveals mouse actions on hover or keyboard focus only", () => {
+  const card = more()[0].closest(".group")!;
+  expect(card).not.toBeNull();
+  expect(actions(0).className).toContain("pointer-fine:opacity-0");
+  expect(actions(0).className).toContain("pointer-fine:group-hover:opacity-100");
+  expect(actions(0).className).toContain("pointer-fine:focus-within:opacity-100");
+  expect(more()[0].className).toContain("pointer-fine:hidden");
+});

@@ -6,6 +6,7 @@ import { getFullSpeechText } from "../../services/sentencePracticeService";
 import { generateTranslationText } from "../../services/translationClient";
 import { DEFAULT_SPEECH_NAME, type Speech } from "../../types/sentencePractice";
 import { logger } from "../../utils/logger";
+import { speechDisplayTitle } from "../../utils/speechTitle";
 
 function isEnglishTitle(value: string) {
   return /[a-z]/i.test(value) && !/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}&+]/u.test(value);
@@ -70,7 +71,7 @@ export function SpeechDownload({ speech, disabled, onError }: SpeechDownloadProp
       if (controller.signal.aborted) return;
       if (!text.trim()) return onError();
       const [title, { createSpeechPdf }] = await Promise.all([
-        englishTitle(speech.name, controller.signal),
+        englishTitle(speechDisplayTitle(speech), controller.signal),
         import("../../utils/speechPdf"),
       ]);
       if (controller.signal.aborted) return;

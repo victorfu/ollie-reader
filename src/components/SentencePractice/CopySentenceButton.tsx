@@ -1,8 +1,19 @@
 import { useEffect, useState } from "react";
 import { Check, CircleAlert, Copy } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
+import type { MessageKey } from "../../i18n/translate";
 
-export function CopySentenceButton({ text }: { text: string }) {
+interface CopySentenceButtonProps {
+  text: string;
+  labelKey?: MessageKey;
+  copiedKey?: MessageKey;
+}
+
+export function CopySentenceButton({
+  text,
+  labelKey = "practice.sentence.copy",
+  copiedKey = "practice.sentence.copied",
+}: CopySentenceButtonProps) {
   const { t } = useLanguage();
   const [status, setStatus] = useState<"copied" | "failed" | null>(null);
 
@@ -22,7 +33,7 @@ export function CopySentenceButton({ text }: { text: string }) {
     }
   };
 
-  const label = t("practice.sentence.copy");
+  const label = t(labelKey);
   return (
     <div className="relative">
       <button
@@ -30,7 +41,7 @@ export function CopySentenceButton({ text }: { text: string }) {
         onClick={copy}
         title={label}
         aria-label={label}
-        className="btn btn-circle btn-sm btn-ghost max-sm:size-11 text-base-content/60 hover:text-primary"
+        className="btn btn-circle btn-sm btn-ghost max-sm:size-11 pointer-coarse:size-11 text-base-content/60 hover:text-primary"
       >
         {status === "copied" ? (
           <Check size={18} className="text-success" />
@@ -44,7 +55,7 @@ export function CopySentenceButton({ text }: { text: string }) {
         role="status"
         className="pointer-events-none absolute right-0 top-full z-10 w-max max-w-40 rounded-md bg-base-content px-2 py-1 text-xs text-base-100 shadow-sm empty:hidden"
       >
-        {status === "copied" && t("practice.sentence.copied")}
+        {status === "copied" && t(copiedKey)}
         {status === "failed" && t("practice.sentence.copyFailed")}
       </span>
     </div>

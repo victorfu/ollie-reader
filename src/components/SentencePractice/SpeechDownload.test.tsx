@@ -23,10 +23,10 @@ const container = document.createElement("div");
 const onError = vi.fn();
 let root: Root;
 
-async function render(id: string, name = speech.name) {
+async function render(id: string, name = speech.name, title?: string) {
   await act(async () => {
     root.render(
-      <SpeechDownload key={id} speech={{ ...speech, id, name }} disabled={false} onError={onError} />,
+      <SpeechDownload key={id} speech={{ ...speech, id, name, title }} disabled={false} onError={onError} />,
     );
   });
   return container.querySelector("button")!;
@@ -101,4 +101,13 @@ it("reports an empty result without downloading an empty file", async () => {
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   expect(onError).toHaveBeenCalledOnce();
   expect(button.disabled).toBe(false);
+});
+
+it("uses the speech title for the PDF instead of the version name", async () => {
+  vi.mocked(getFullSpeechText).mockResolvedValue("Hello.");
+  vi.mocked(createSpeechPdf).mockResolvedValue(new Blob());
+  const button = await render("t", "2026 市賽", "Why Is Being Nice So Hard?");
+  await act(async () => button.click());
+  expect(generateTranslationText).not.toHaveBeenCalled();
+  expect(vi.mocked(createSpeechPdf).mock.calls[0][0]).toBe("Why Is Being Nice So Hard?");
 });

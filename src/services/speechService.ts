@@ -74,6 +74,7 @@ const toSpeech = (id: string, data: DocumentData): Speech => ({
   id,
   userId: data.userId,
   name: data.name,
+  ...(typeof data.title === "string" && data.title.trim() ? { title: data.title.trim() } : {}),
   description: data.description,
   createdAt: data.createdAt?.toDate() || new Date(),
   updatedAt: data.updatedAt?.toDate() || new Date(),
@@ -93,11 +94,14 @@ export const createSpeech = async (
   userId: string,
   name: string,
   description?: string,
+  title?: string,
 ): Promise<Speech> => {
   const now = Timestamp.now();
+  const titleField = title?.trim() ? { title: title.trim() } : {};
   const ref = await addDoc(collection(db, SPEECH_COLLECTION), {
     userId,
     name,
+    ...titleField,
     description: description ?? "",
     createdAt: now,
     updatedAt: now,
@@ -106,6 +110,7 @@ export const createSpeech = async (
     id: ref.id,
     userId,
     name,
+    ...titleField,
     description: description ?? "",
     createdAt: now.toDate(),
     updatedAt: now.toDate(),
@@ -118,6 +123,17 @@ export const renameSpeech = async (
 ): Promise<void> => {
   await updateDoc(doc(db, SPEECH_COLLECTION, speechId), {
     name,
+    updatedAt: Timestamp.now(),
+  });
+};
+
+// An empty title clears it, so the version name is shown again.
+export const updateSpeechTitle = async (
+  speechId: string,
+  title: string,
+): Promise<void> => {
+  await updateDoc(doc(db, SPEECH_COLLECTION, speechId), {
+    title: title.trim(),
     updatedAt: Timestamp.now(),
   });
 };
@@ -165,8 +181,9 @@ export const duplicateSpeech = async (
   userId: string,
   sourceSpeechId: string,
   newName: string,
+  title?: string,
 ): Promise<Speech> => {
-  const newSpeech = await createSpeech(userId, newName);
+  const newSpeech = await createSpeech(userId, newName, undefined, title);
 
   const sentenceQ = query(
     collection(db, SENTENCE_COLLECTION),
