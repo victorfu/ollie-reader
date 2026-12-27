@@ -419,16 +419,14 @@ export const SentencePractice = () => {
           type="button"
           aria-label={t("practice.sentence.add")}
           aria-haspopup="dialog"
-          title={t("practice.sentence.add")}
           disabled={!currentSpeech || loading}
           onClick={() => {
             setInputError(null);
             setShowInputPanel(true);
           }}
-          className="btn btn-primary fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 h-14 min-w-14 gap-2 rounded-full px-0 shadow-floating sm:right-6 sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom))] xl:px-5"
+          className="btn btn-primary fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full p-0 shadow-floating sm:right-6 sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom))]"
         >
           <Plus size={24} aria-hidden />
-          <span className="hidden xl:inline"><T k="practice.sentence.add" /></span>
         </button>
       )}
 
