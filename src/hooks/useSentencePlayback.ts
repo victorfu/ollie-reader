@@ -11,7 +11,8 @@ interface Playback {
 }
 
 export function useSentencePlayback(speech: Speech | undefined, sentences: PracticeSentence[], style: SpeechStyle) {
-  const { speakAsync, stopSpeaking, isLoadingAudio, isSpeaking } = useSpeechState();
+  const { speakAsync, stopSpeaking, isLoadingAudio, isSpeaking, ttsMode, ttsEngine } = useSpeechState();
+  const useDemoAudio = style !== "natural" || (ttsMode === "api" && ttsEngine === "openai");
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [generating, setGenerating] = useState<Playback | null>(null);
   const scope = JSON.stringify([speech?.userId, speech?.id, style]);
@@ -40,7 +41,7 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
     let cancelled = false;
     let pending = true;
     let timer: number | undefined;
-    const loadAudio = style === "natural" ? undefined : (signal: AbortSignal) =>
+    const loadAudio = !useDemoAudio ? undefined : (signal: AbortSignal) =>
       getPracticeAudio(userId, speechId, english, signal, style, () => {
         if (!cancelled) setGenerating(playback);
       });
@@ -61,7 +62,7 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
       window.clearTimeout(timer);
       if (pending) stopSpeaking();
     };
-  }, [english, userId, speechId, playback, speakAsync, stopSpeaking, style]);
+  }, [english, userId, speechId, playback, speakAsync, stopSpeaking, style, useDemoAudio]);
 
   const phase: "failed" | "generating" | "loading" | "playing" | undefined = playback?.failed ? "failed"
     : isLoadingAudio ? (generating === playback ? "generating" : "loading")

@@ -404,6 +404,7 @@ export const SentencePractice = () => {
             key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
             speech={currentSpeech}
             style={style}
+            hasMore={hasMore}
             sequence={{
               index: isPlayingAll ? currentPlayingIndex : -1,
               sentences, phase, navigate, stop: handlePlayAll, getWordDefinition,

@@ -8,7 +8,7 @@ import { SpeechActionButton } from "./SpeechActionButton";
 import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useSpeechState } from "../../hooks/useSpeechState";
-import { createSpeechDemo, type DemoResult } from "../../services/speechDemo";
+import { createSpeechDemo, hasSpeechDemo, type DemoResult, type DemoStage } from "../../services/speechDemo";
 import type { PracticeSentence, Speech, SpeechStyle } from "../../types/sentencePractice";
 import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
 import { lazyWithReload } from "../../utils/lazyWithReload";
@@ -18,7 +18,7 @@ import { speechDisplayTitle } from "../../utils/speechTitle";
 const ShadowingPractice = lazyWithReload(() => import("./ShadowingPractice"));
 
 type DemoState =
-  | { phase: "preparing"; done: number; total: number }
+  | { phase: "preparing"; stage: DemoStage; done: number; total: number }
   | { phase: "uploading" }
   | { phase: "ready"; fullscreen: boolean; url: string; result: DemoResult; retrying?: boolean }
   | { phase: "failed"; fullscreen: boolean };
@@ -27,6 +27,7 @@ interface SpeechDemoProps {
   speech: Speech;
   style: SpeechStyle;
   disabled: boolean;
+  hasMore?: boolean;
   sequence?: {
     index: number;
     sentences: PracticeSentence[];
@@ -37,7 +38,7 @@ interface SpeechDemoProps {
   };
 }
 
-export function SpeechDemo({ speech, style, disabled, sequence }: SpeechDemoProps) {
+export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: SpeechDemoProps) {
   const { t } = useLanguage();
   const { stopSpeaking } = useSpeechState();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -46,6 +47,33 @@ export function SpeechDemo({ speech, style, disabled, sequence }: SpeechDemoProp
   const request = useRef<AbortController | null>(null);
   const [state, setState] = useState<DemoState | null>(null);
   const [practising, setPractising] = useState(false);
+
+  const [check, setCheck] = useState<{
+    sentences: PracticeSentence[];
+    style: SpeechStyle;
+    found: boolean | null;
+  } | null>(null);
+  const sentences = sequence?.sentences;
+  const checkingEnabled = !!sentences && !disabled && !state && !practising;
+  const available = check?.style === style && check.sentences === sentences ? check.found : undefined;
+
+  useEffect(() => {
+    if (!checkingEnabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(() => {
+      const text = hasMore ? undefined : sentences.map(line => line.english).join("\n");
+      hasSpeechDemo(speech.userId, speech.id, style, signal, text).then(found => {
+        if (!signal.aborted) setCheck({ sentences, style, found });
+      }, () => {
+        if (!signal.aborted) setCheck({ sentences, style, found: null });
+      });
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [checkingEnabled, sentences, hasMore, speech.id, speech.userId, style]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -66,11 +94,12 @@ export function SpeechDemo({ speech, style, disabled, sequence }: SpeechDemoProp
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
-    setState({ phase: "preparing", done: 0, total: 0 });
+    setCheck(null);
+    setState({ phase: "preparing", stage: "loading", done: 0, total: 0 });
     if (!dialog.current?.open) dialog.current?.showModal();
     try {
-      const result = await createSpeechDemo(speech.userId, speech.id, signal, (done, total) => {
-        setState({ phase: "preparing", done, total });
+      const result = await createSpeechDemo(speech.userId, speech.id, signal, (done, total, stage) => {
+        if (!signal.aborted) setState({ phase: "preparing", done, total, stage });
       }, force, () => setState({ phase: "uploading" }), style);
       if (signal.aborted) return;
       const url = URL.createObjectURL(result.audio);
@@ -147,7 +176,9 @@ export function SpeechDemo({ speech, style, disabled, sequence }: SpeechDemoProp
       <div className="ml-auto flex shrink-0 justify-end gap-1">
         <SpeechActionButton
           icon={Play}
-          label={t("practice.demo.start")}
+          label={t(available === true ? "practice.demo.playSaved"
+            : available === false ? "practice.demo.generate"
+            : checkingEnabled && available === undefined ? "practice.demo.loading" : "practice.demo.start")}
           position="top"
           className="btn-neutral"
           disabled={disabled || !!state}
@@ -209,10 +240,10 @@ export function SpeechDemo({ speech, style, disabled, sequence }: SpeechDemoProp
           {preparing && (
             <>
               <p role="status" className="flex items-center gap-2 text-sm">
-                <span className="loading loading-bars loading-md text-muted-foreground" />
-                {!state.total ? t("practice.demo.loading")
-                  : state.done === state.total ? t("practice.demo.encoding")
-                  : t("practice.demo.progress", { current: state.done + 1, total: state.total })}
+                <span className={state.stage === "generating" ? "loading loading-bars loading-md" : "loading loading-spinner loading-sm"} />
+                {state.stage === "generating"
+                  ? t("practice.demo.progress", { current: state.done + 1, total: state.total })
+                  : t(`practice.demo.${state.stage}`)}
               </p>
               <progress className="progress progress-neutral mt-3 w-full"
                 max={state.total || 1} value={state.total ? state.done : undefined} />
@@ -236,7 +267,8 @@ export function SpeechDemo({ speech, style, disabled, sequence }: SpeechDemoProp
           {state?.phase === "ready" && (
             <>
               <p role="status" className="mb-3 text-sm">
-                {state.result.source === "cloud" ? t("practice.demo.cloud")
+                {state.result.source === "local" ? t("practice.demo.local")
+                  : state.result.source === "cloud" ? t("practice.demo.cloud")
                   : state.result.source === "saved" ? t("practice.demo.saved")
                   : t("practice.demo.unsaved")}
               </p>

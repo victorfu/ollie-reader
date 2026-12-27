@@ -1,4 +1,4 @@
-import { createSpeechDemo } from "../../services/speechDemo";
+import { createSpeechDemo, hasSpeechDemo } from "../../services/speechDemo";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { SpeechDemo } from "./SpeechDemo";
 vi.mock("../../hooks/useSpeechState", () => ({
   useSpeechState: () => ({ stopSpeaking: vi.fn() }),
 }));
-vi.mock("../../services/speechDemo", () => ({ createSpeechDemo: vi.fn() }));
+vi.mock("../../services/speechDemo", () => ({ createSpeechDemo: vi.fn(), hasSpeechDemo: vi.fn() }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })
   .IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,6 +27,7 @@ it("names the demo after the speech title instead of the version name", async ()
     dialog.showModal = vi.fn();
     vi.mocked(createSpeechDemo).mockReturnValueOnce(new Promise(() => {}));
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="開始示範"]')!.click());
+    expect(vi.mocked(createSpeechDemo).mock.calls[0][4]).toBe(false);
     expect(vi.mocked(createSpeechDemo).mock.calls[0][6]).toBe("dramatic");
   } finally {
     act(() => root.unmount());
@@ -77,5 +78,41 @@ it("switches between sentences and the full script without regenerating or repla
     vi.unstubAllGlobals();
     Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
     Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  }
+});
+
+it("checks the selected style without generating and only forces after confirmation", async () => {
+  vi.useFakeTimers();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const speech = { id: "s", userId: "u", name: "Sample", createdAt: new Date(), updatedAt: new Date() };
+  const sentences = [{ ...speech, speechId: "s", english: "Hello.", chinese: "" }];
+  const sequence = { index: -1, sentences, phase: undefined, navigate: vi.fn(), stop: vi.fn(), getWordDefinition: vi.fn() };
+  const render = async (style: "natural" | "dramatic", hasMore: boolean) => {
+    act(() => root.render(<SpeechDemo speech={speech} style={style} sequence={sequence} hasMore={hasMore} disabled={false} />));
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+  };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.mocked(hasSpeechDemo).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  vi.mocked(createSpeechDemo).mockReset().mockReturnValue(new Promise(() => {}));
+  try {
+    await render("natural", false);
+    expect(container.querySelector('button[aria-label="播放已有示範"]')).not.toBeNull();
+    expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", "natural", expect.any(AbortSignal), "Hello.");
+    await render("dramatic", true);
+    expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", "dramatic", expect.any(AbortSignal), undefined);
+    expect(container.querySelector('button[aria-label="產生新示範"]')).not.toBeNull();
+    const force = container.querySelector<HTMLButtonElement>('button[aria-label="強制重新產生"]')!;
+    container.querySelector("dialog")!.showModal = vi.fn();
+    act(() => force.click());
+    expect(createSpeechDemo).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("再次計費"));
+    act(() => force.click());
+    expect(createSpeechDemo).toHaveBeenCalledOnce();
+    expect(vi.mocked(createSpeechDemo).mock.calls[0][4]).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    confirm.mockRestore();
+    vi.useRealTimers();
   }
 });

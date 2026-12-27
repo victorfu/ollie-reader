@@ -5,6 +5,7 @@ import { useSentencePlayback } from "./useSentencePlayback";
 import { useSpeechStyle } from "./useSpeechStyle";
 
 const mocks = vi.hoisted(() => ({
+  ttsMode: "browser", ttsEngine: "openai",
   speakAsync: vi.fn(), stopSpeaking: vi.fn(), getPracticeAudio: vi.fn(),
 }));
 vi.mock("./useSpeechState", () => ({ useSpeechState: () => ({ ...mocks, isLoadingAudio: true }) }));
@@ -35,6 +36,8 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();
   vi.resetAllMocks();
+  mocks.ttsMode = "browser";
+  mocks.ttsEngine = "openai";
   mocks.speakAsync.mockImplementation(() => new Promise(() => {}));
   root = createRoot(document.createElement("div"));
   render();
@@ -109,4 +112,23 @@ it("uses a legacy demo preference only when no reading preference was saved", ()
   render();
   render("u", "other");
   expect(reading[0]).toBe("natural");
+});
+
+it.each([
+  ["api", "openai", true],
+  ["api", "edge", false],
+  ["browser", "openai", false],
+])("routes natural %s/%s to shared clips only for the OpenAI engine", (mode, engine, shared) => {
+  mocks.ttsMode = mode;
+  mocks.ttsEngine = engine;
+  render();
+  act(() => player.toggleLine(0));
+  const { loadAudio } = mocks.speakAsync.mock.calls[0][1];
+  if (shared) {
+    const signal = new AbortController().signal;
+    loadAudio(signal);
+    expect(mocks.getPracticeAudio).toHaveBeenCalledWith("u", "s", "Same words", signal, "natural", expect.any(Function));
+  } else {
+    expect(loadAudio).toBeUndefined();
+  }
 });

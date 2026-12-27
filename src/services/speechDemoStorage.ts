@@ -1,3 +1,4 @@
+import { removeLocalDemos } from "./speechDemoCache";
 import type { SpeechStyle } from "../types/sentencePractice";
 import { supabase, STORAGE_BUCKET } from "../utils/supabaseClient";
 
@@ -24,7 +25,7 @@ export async function demoPath(userId: string, speechId: string, text: string, s
   return `${demoFolder(userId, speechId)}/${hash}.mp3`;
 }
 
-export async function readDemo(path: string, signal: AbortSignal) {
+export async function hasDemo(path: string, signal: AbortSignal) {
   const storage = supabase.storage.from(STORAGE_BUCKET);
   const split = path.lastIndexOf("/");
   const name = path.slice(split + 1);
@@ -33,7 +34,14 @@ export async function readDemo(path: string, signal: AbortSignal) {
   const listing = await storage.list(path.slice(0, split), { search: name }, { signal });
   signal.throwIfAborted();
   if (listing.error) throw listing.error;
-  if (!listing.data.some(file => file.name === name)) return null;
+  return listing.data.some(file => file.name === name);
+}
+
+export async function readDemo(path: string, signal: AbortSignal, onDownload?: () => void) {
+  if (!await hasDemo(path, signal)) return null;
+  signal.throwIfAborted();
+  onDownload?.();
+  const storage = supabase.storage.from(STORAGE_BUCKET);
 
   const { data, error } = await storage.download(
     path, { cacheNonce: crypto.randomUUID() }, { signal, cache: "no-store" },
@@ -55,6 +63,7 @@ export async function saveDemo(path: string, audio: Blob, force: boolean) {
 export async function deleteSpeechDemos(userId: string, speechId: string) {
   const storage = supabase.storage.from(STORAGE_BUCKET);
   const folder = demoFolder(userId, speechId);
+  await removeLocalDemos(folder);
   for (;;) {
     const { data, error } = await storage.list(folder, { limit: 100 });
     if (error) throw error;
