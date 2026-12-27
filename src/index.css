@@ -502,6 +502,12 @@
   }
 }
 
+/* Skip a flash of the loading label on quick speech cache hits. */
+@keyframes speech-status {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

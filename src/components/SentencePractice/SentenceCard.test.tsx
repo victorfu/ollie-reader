@@ -28,6 +28,7 @@ beforeEach(() => {
             id: String(index), english, chinese: "翻譯", userId: "u", speechId: "s",
             createdAt: new Date(), updatedAt: new Date(),
           }}
+          onPlay={vi.fn()}
           onEdit={vi.fn()}
           onDelete={vi.fn()}
           isProcessing={false}

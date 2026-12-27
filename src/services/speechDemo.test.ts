@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createSpeechDemo, getSentenceDemo, speechExcerpts } from "./speechDemo";
+import { createSpeechDemo, getPracticeAudio, getSentenceDemo, speechExcerpts } from "./speechDemo";
 
 const mocks = vi.hoisted(() => ({
-  readDemo: vi.fn(), saveDemo: vi.fn(), demoPath: vi.fn(), DEMO_PROFILE: "competition:marin:v1",
+  readDemo: vi.fn(), saveDemo: vi.fn(), demoPath: vi.fn(), DEMO_PROFILE: { natural: "natural:marin:v1", competition: "competition:marin:v2", dramatic: "dramatic:marin:v1" },
   getFullSpeechText: vi.fn(), apiFetch: vi.fn(),
   ttsCache: { get: vi.fn(), set: vi.fn(), getCacheKey: vi.fn() },
 }));
@@ -150,7 +150,7 @@ it("returns a stored sentence demo without calling the speech API", async () => 
   mocks.readDemo.mockResolvedValue(audio);
   const { signal } = new AbortController();
   expect(await sentenceDemo(sentence, signal)).toBe(audio);
-  expect(mocks.demoPath).toHaveBeenCalledWith("u", "s", sentence);
+  expect(mocks.demoPath).toHaveBeenCalledWith("u", "s", sentence, "competition");
   expect(mocks.readDemo).toHaveBeenCalledWith("demo.mp3", signal);
   expect(mocks.apiFetch).not.toHaveBeenCalled();
   expect(mocks.saveDemo).not.toHaveBeenCalled();
@@ -195,4 +195,36 @@ it("propagates abort from a sentence demo without synthesizing", async () => {
   await expect(sentenceDemo(sentence, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
   expect(mocks.apiFetch).not.toHaveBeenCalled();
   expect(mocks.saveDemo).not.toHaveBeenCalled();
+});
+
+it("uses the same dramatic profile for each segment and the sentence demo", async () => {
+  mocks.apiFetch.mockImplementation(wavResponse);
+  const signal = new AbortController().signal;
+  await createSpeechDemo("u", "s", signal, vi.fn(), true, undefined, "dramatic");
+  await getSentenceDemo("u", "s", sentence, signal, "dramatic");
+  expect(mocks.demoPath.mock.calls.map(call => call[3])).toEqual(["dramatic", "dramatic"]);
+  expect(mocks.apiFetch.mock.calls.length).toBeGreaterThan(2);
+  for (const [, options] of mocks.apiFetch.mock.calls) expect(JSON.parse(options.body).style).toBe("dramatic");
+  for (const call of mocks.ttsCache.getCacheKey.mock.calls) expect(call[3]).toBe("dramatic:marin:v1:u");
+});
+
+it("uses the unstyled endpoint for a natural demo", async () => {
+  mocks.apiFetch.mockImplementation(wavResponse);
+  await getSentenceDemo("u", "s", sentence, new AbortController().signal, "natural");
+  expect(JSON.parse(mocks.apiFetch.mock.calls[0][1].body)).toEqual({ text: sentence });
+});
+
+it("only indicates generation after both cloud and local cache misses", async () => {
+  const generating = vi.fn();
+  const play = () => getPracticeAudio("u", "s", sentence, new AbortController().signal, "dramatic", generating);
+  mocks.readDemo.mockResolvedValueOnce(new Blob(["mp3"]));
+  await play();
+  mocks.ttsCache.get.mockResolvedValueOnce(new Blob(["wav"]));
+  await play();
+  expect(generating).not.toHaveBeenCalled();
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+  mocks.apiFetch.mockImplementation(wavResponse);
+  await play();
+  expect(generating).toHaveBeenCalledOnce();
+  expect(mocks.apiFetch).toHaveBeenCalledOnce();
 });

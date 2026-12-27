@@ -1,11 +1,15 @@
 import { Suspense, useEffect, useRef, useState } from "react";
-import { CarFront, Download, Mic, MicVocal, Play, RefreshCw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Square, Download, Mic, MicVocal, Play, RefreshCw, X } from "lucide-react";
+import { SpeechPlaybackDialog } from "./SpeechPlaybackDialog";
+import { CopySentenceButton } from "./CopySentenceButton";
+import { ClickableWords } from "./ClickableWords";
+import { PlaybackStatus, type PlaybackPhase } from "./PlaybackStatus";
 import { SpeechActionButton } from "./SpeechActionButton";
 import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, type DemoResult } from "../../services/speechDemo";
-import type { Speech } from "../../types/sentencePractice";
+import type { PracticeSentence, Speech, SpeechStyle } from "../../types/sentencePractice";
 import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
 import { lazyWithReload } from "../../utils/lazyWithReload";
 import { logger } from "../../utils/logger";
@@ -16,13 +20,29 @@ const ShadowingPractice = lazyWithReload(() => import("./ShadowingPractice"));
 type DemoState =
   | { phase: "preparing"; done: number; total: number }
   | { phase: "uploading" }
-  | { phase: "ready"; carMode: boolean; url: string; result: DemoResult; retrying?: boolean }
-  | { phase: "failed"; carMode: boolean };
+  | { phase: "ready"; fullscreen: boolean; url: string; result: DemoResult; retrying?: boolean }
+  | { phase: "failed"; fullscreen: boolean };
 
-export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boolean }) {
+interface SpeechDemoProps {
+  speech: Speech;
+  style: SpeechStyle;
+  disabled: boolean;
+  sequence?: {
+    index: number;
+    sentences: PracticeSentence[];
+    phase: PlaybackPhase;
+    navigate(index: number): void;
+    stop(): void;
+    getWordDefinition(word: string, signal?: AbortSignal): Promise<string | null>;
+  };
+}
+
+export function SpeechDemo({ speech, style, disabled, sequence }: SpeechDemoProps) {
   const { t } = useLanguage();
   const { stopSpeaking } = useSpeechState();
   const dialog = useRef<HTMLDialogElement>(null);
+  const resumeIndex = useRef(0);
+  const resumeSpeech = useRef<(() => void) | null>(null);
   const request = useRef<AbortController | null>(null);
   const [state, setState] = useState<DemoState | null>(null);
   const [practising, setPractising] = useState(false);
@@ -30,14 +50,16 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
   useEffect(() => () => request.current?.abort(), []);
 
   const close = () => {
+    resumeIndex.current = 0;
+    resumeSpeech.current = null;
     request.current?.abort();
     dialog.current?.close();
     setState(null);
   };
 
-  const start = async (mode: "play" | "car" | "force" = "play") => {
+  const start = async (mode: "play" | "fullscreen" | "force" = "play") => {
     const force = mode === "force";
-    const carMode = mode === "car";
+    const fullscreen = mode === "fullscreen";
     if (force && !window.confirm(t("practice.demo.confirm"))) return;
     stopSpeaking();
     request.current?.abort();
@@ -49,15 +71,15 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
     try {
       const result = await createSpeechDemo(speech.userId, speech.id, signal, (done, total) => {
         setState({ phase: "preparing", done, total });
-      }, force, () => setState({ phase: "uploading" }));
+      }, force, () => setState({ phase: "uploading" }), style);
       if (signal.aborted) return;
       const url = URL.createObjectURL(result.audio);
       signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-      setState({ phase: "ready", carMode, url, result });
+      setState({ phase: "ready", fullscreen, url, result });
     } catch (error) {
       if (signal.aborted) return;
       logger.error("Speech demo failed", error);
-      setState({ phase: "failed", carMode });
+      setState({ phase: "failed", fullscreen });
     }
   };
 
@@ -76,40 +98,66 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
     }
   };
 
+  const line = sequence?.sentences[sequence.index];
+  const stopSequence = () => {
+    sequence?.stop();
+    if (state?.phase === "ready") close();
+  };
+  const sentenceView = sequence && line ? (
+    <SpeechPlaybackDialog open mode="sentence" onClose={stopSequence}
+      onSwitch={() => {
+        resumeIndex.current = sequence.index;
+        sequence.stop();
+        if (state?.phase === "ready" && resumeSpeech.current) {
+          resumeSpeech.current();
+        } else {
+          void start("fullscreen");
+        }
+      }}
+      tools={<CopySentenceButton key={line.id} text={line.english} />}
+      progress={
+        <div className="flex min-h-11 items-center justify-between tabular-nums">
+          <span>{sequence.index + 1} / {sequence.sentences.length}</span>
+          <PlaybackStatus phase={sequence.phase} />
+        </div>
+      }
+      previous={{ label: t("practice.sentence.prev"), icon: <ChevronLeft size={30} />,
+        disabled: sequence.index === 0, run: () => sequence.navigate(sequence.index - 1) }}
+      main={{ label: t("practice.sentence.stopPlaying"), run: stopSequence,
+        icon: <Square size={26} fill="currentColor" /> }}
+      next={{ label: t("practice.sentence.next"), icon: <ChevronRight size={30} />,
+        disabled: sequence.index >= sequence.sentences.length - 1, run: () => sequence.navigate(sequence.index + 1) }}>
+      <div key={line.id} lang="en">
+        <ClickableWords text={line.english} getWordDefinition={sequence.getWordDefinition} />
+      </div>
+    </SpeechPlaybackDialog>
+  ) : null;
   const preparing = state?.phase === "preparing";
   const title = speechDisplayTitle(speech);
   const filename = title.replace(/[<>:"/\\|?*]/g, " ").trim() || "English Speech";
 
   return (
-    <section className="mt-4 flex flex-col gap-3 border-t border-border-hairline pt-4 lg:flex-row lg:items-center">
-      <div className="min-w-0 flex-1">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <MicVocal size={18} className="text-primary" />
+    <section className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-border-hairline pt-2">
+      <div className="shrink-0">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          <MicVocal size={18} className="text-muted-foreground" />
           {t("practice.demo.title")}
         </h2>
       </div>
-      <div className="flex shrink-0 justify-end gap-2">
+      <div className="ml-auto flex shrink-0 justify-end gap-1">
         <SpeechActionButton
           icon={Play}
           label={t("practice.demo.start")}
           position="top"
-          className="btn-primary"
+          className="btn-neutral"
           disabled={disabled || !!state}
           onClick={() => start()}
-        />
-        <SpeechActionButton
-          icon={CarFront}
-          label={t("practice.demo.car")}
-          position="top"
-          className="btn-outline btn-primary"
-          disabled={disabled || !!state}
-          onClick={() => start("car")}
         />
         <SpeechActionButton
           icon={Mic}
           label={t("practice.shadow.open")}
           position="top"
-          className="btn-outline btn-primary"
+          className="btn-outline"
           disabled={disabled || !!state}
           onClick={() => {
             stopSpeaking();
@@ -126,13 +174,14 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
           onClick={() => start("force")}
         />
       </div>
+      {state?.phase !== "ready" && sentenceView}
       {practising && (
         <Suspense fallback={(
           <div className="fixed inset-0 z-50 grid place-items-center bg-background">
             <span className="loading loading-spinner loading-lg" />
           </div>
         )}>
-          <ShadowingPractice speech={speech} onClose={() => setPractising(false)} />
+          <ShadowingPractice style={style} speech={speech} onClose={() => setPractising(false)} />
         </Suspense>
       )}
       <dialog
@@ -150,21 +199,22 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
             </button>
           </div>
           <p className="mb-4 break-words text-sm text-muted-foreground">{title}</p>
+          <div className="mb-3 text-sm font-medium text-muted-foreground">{t(`practice.style.${style}`)}</div>
           {state?.phase === "uploading" && (
             <p role="status" className="flex items-center gap-2 text-sm">
-              <span className="loading loading-spinner loading-sm" />
+              <span className="loading loading-bars loading-md text-muted-foreground" />
               {t("practice.demo.uploading")}
             </p>
           )}
           {preparing && (
             <>
               <p role="status" className="flex items-center gap-2 text-sm">
-                <span className="loading loading-spinner loading-sm" />
+                <span className="loading loading-bars loading-md text-muted-foreground" />
                 {!state.total ? t("practice.demo.loading")
                   : state.done === state.total ? t("practice.demo.encoding")
                   : t("practice.demo.progress", { current: state.done + 1, total: state.total })}
               </p>
-              <progress className="progress progress-primary mt-3 w-full"
+              <progress className="progress progress-neutral mt-3 w-full"
                 max={state.total || 1} value={state.total ? state.done : undefined} />
               <div className="modal-action">
                 <button type="button" className="btn min-h-11" onClick={close}>
@@ -177,7 +227,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
             <>
               <p role="alert" className="text-error">{t("practice.demo.failed")}</p>
               <div className="modal-action">
-                <button type="button" className="btn btn-primary min-h-11" onClick={() => start(state.carMode ? "car" : "play")}>
+                <button type="button" className="btn btn-neutral min-h-11" onClick={() => start(state.fullscreen ? "fullscreen" : "play")}>
                   {t("practice.demo.retry")}
                 </button>
               </div>
@@ -192,7 +242,12 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
               </p>
               <SpeechDemoPlayer
                 key={state.url}
-                initialCarMode={state.carMode}
+                initialFullscreen={state.fullscreen}
+                sentenceView={sentenceView}
+                onSentences={sequence ? resume => {
+                  resumeSpeech.current = resume;
+                  sequence.navigate(Math.min(resumeIndex.current, sequence.sentences.length - 1));
+                } : undefined}
                 url={state.url}
                 userId={speech.userId}
                 script={state.result.text}
@@ -205,7 +260,7 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
                   </button>
                 )}
                 <Tooltip content={t("practice.demo.download")} position="left">
-                  <a className="btn btn-primary btn-square size-11" href={state.url}
+                  <a className="btn btn-neutral btn-square size-11" href={state.url}
                     download={`${filename}.mp3`} aria-label={t("practice.demo.download")}>
                     <Download size={20} aria-hidden />
                   </a>

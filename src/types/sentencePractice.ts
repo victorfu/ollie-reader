@@ -1,3 +1,5 @@
+export type SpeechStyle = "natural" | "competition" | "dramatic";
+
 export interface PracticeSentence {
   id?: string;
   english: string;

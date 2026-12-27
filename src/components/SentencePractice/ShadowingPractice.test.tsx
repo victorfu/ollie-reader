@@ -546,7 +546,7 @@ it("opens from the speech page after stopping other speech", async () => {
   const stopSpeaking = vi.fn();
   const context = { stopSpeaking } as unknown as SpeechContextType;
   const render = (disabled: boolean) => act(() => root.render(
-    <SpeechContext value={context}><SpeechDemo speech={speech} disabled={disabled} /></SpeechContext>,
+    <SpeechContext value={context}><SpeechDemo style="dramatic" speech={speech} disabled={disabled} /></SpeechContext>,
   ));
   render(true);
   expect(button("跟讀練習").disabled).toBe(true);
@@ -555,6 +555,7 @@ it("opens from the speech page after stopping other speech", async () => {
   await click("跟讀練習");
   await vi.waitFor(() => act(async () => expect(text()).toContain(first.english)));
   expect(stopSpeaking).toHaveBeenCalledTimes(1);
+  expect(mocks.getSentenceDemo.mock.calls.at(-1)?.[4]).toBe("dramatic");
   await click("結束練習");
   expect(text()).not.toContain(first.english);
 });

@@ -54,8 +54,8 @@ export function SpeechTitle({ speech, onSave, onError }: SpeechTitleProps) {
   if (draft === null) {
     const title = speechDisplayTitle(speech);
     return (
-      <div className="mt-3 flex items-start gap-1">
-        <h2 className="min-w-0 py-2 text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+      <div className="flex min-w-0 items-start">
+        <h2 className="min-w-0 py-2 text-lg leading-7 font-semibold tracking-tight [overflow-wrap:anywhere]">
           {title}
         </h2>
         <button
@@ -80,7 +80,7 @@ export function SpeechTitle({ speech, onSave, onError }: SpeechTitleProps) {
   }
 
   return (
-    <div className="mt-3 flex items-center gap-1">
+    <div className="flex min-w-0 flex-1 items-center gap-1">
       <input
         autoFocus
         type="text"

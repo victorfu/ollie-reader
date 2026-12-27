@@ -617,3 +617,37 @@ describe("SpeechProvider system-voice error reporting", () => {
     await expect(playback).resolves.toBeUndefined();
   });
 });
+
+it("aborts a one-off audio source when ordinary browser reading starts", async () => {
+  mocks.settings.ttsMode = "browser";
+  await mountProvider();
+  let release!: (blob: Blob) => void;
+  const pending = new Promise<Blob>(resolve => { release = resolve; });
+  const loadAudio = vi.fn<(signal: AbortSignal) => Promise<Blob>>(() => pending);
+  act(() => { void speech().speakAsync("script", { loadAudio }); });
+  expect(speech().isLoadingAudio).toBe(true);
+  act(() => speech().speak("reader"));
+  expect(loadAudio.mock.calls[0][0].aborted).toBe(true);
+  release(new Blob(["late"]));
+  await flushPromises();
+  expect(MockAudio.instances).toHaveLength(0);
+  expect(spokenUtterances.map(item => item.text)).toEqual(["reader"]);
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
+});
+
+it("plays a supplied clip once and restores ordinary API reading on the next call", async () => {
+  const clip = new Blob(["styled"]);
+  const regular = new Blob(["ordinary"]);
+  mocks.getCache.mockResolvedValue(regular);
+  await mountProvider();
+  act(() => { void speech().speakAsync("line", { loadAudio: async () => clip }); });
+  await flushPromises();
+  expect(mocks.createObjectURL).toHaveBeenLastCalledWith(clip);
+  expect(mocks.getCache).not.toHaveBeenCalled();
+  act(() => MockAudio.instances[0].onended?.());
+  act(() => { void speech().speakAsync("line"); });
+  await flushPromises();
+  expect(mocks.createObjectURL).toHaveBeenLastCalledWith(regular);
+  expect(mocks.getCache).toHaveBeenCalledOnce();
+  expect(MockAudio.instances).toHaveLength(2);
+});

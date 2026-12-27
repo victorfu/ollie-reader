@@ -46,3 +46,13 @@ it("reserves overwrite for explicit regeneration and cleans only this version's 
   await deleteSpeechDemos("u", "s");
   expect(storage.remove).toHaveBeenCalledExactlyOnceWith([path]);
 });
+
+it("preserves the original competition path and keeps all three styles separate", async () => {
+  const path = await demoPath("u", "s", "Hello");
+  const bytes = new TextEncoder().encode(JSON.stringify(["competition:marin:v2", "Hello"]));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  expect(path).toContain(Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""));
+  expect(await demoPath("u", "s", "Hello", "competition")).toBe(path);
+  expect(new Set([path, await demoPath("u", "s", "Hello", "dramatic"),
+    await demoPath("u", "s", "Hello", "natural")]).size).toBe(3);
+});

@@ -78,7 +78,7 @@ it("allows repetition, bounded skipping and restart on the same recording", () =
   expect(host.querySelector("audio")).toBe(audio);
 });
 
-it("shares playback, speed and synchronized captions across the car dialog", async () => {
+it("shares playback, speed and synchronized captions across the full-screen player", async () => {
   const audio = mount();
   const dialog = host.querySelector("dialog")!;
   dialog.showModal = () => { dialog.open = true; };
@@ -88,13 +88,13 @@ it("shares playback, speed and synchronized captions across the car dialog", asy
   audio.currentTime = 7;
   act(() => audio.dispatchEvent(new Event("timeupdate")));
   expect(current()).toBe("Good");
-  const car = button("車用模式");
+  const car = button("播放模式");
   expect(car.textContent).toBe("");
-  expect(car.parentElement?.dataset.tip).toBe("車用模式");
+  expect(car.parentElement?.dataset.tip).toBe("播放模式");
   act(() => car.click());
   expect(dialog.open).toBe(true);
   expect(dialog.querySelector('[aria-current="true"]')?.textContent).toBe("Good");
-  // The car screen shows only the English script, without the caption notice.
+  // The full-screen player shows only the English script, without the caption notice.
   expect(dialog.textContent).not.toContain("字幕");
   const select = dialog.querySelector("select")!;
   act(() => {
@@ -114,13 +114,13 @@ it("shares playback, speed and synchronized captions across the car dialog", asy
   expect(host.querySelector('[lang="en"]')).toBeNull();
 });
 
-it("keeps the car captions moving when word highlighting is off", () => {
+it("keeps the full-screen captions moving when word highlighting is off", () => {
   const audio = mount();
   const dialog = host.querySelector("dialog")!;
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event("close")); };
   const line = () => dialog.querySelector('[lang="en"]')?.textContent;
-  act(() => button("車用模式").click());
+  act(() => button("播放模式").click());
   const highlight = dialog.querySelector<HTMLButtonElement>('[aria-label="標示目前的字"]')!;
   expect(highlight.getAttribute("aria-pressed")).toBe("true");
   act(() => highlight.click());
@@ -134,12 +134,12 @@ it("keeps the car captions moving when word highlighting is off", () => {
   expect(host.querySelector('[aria-current="true"]')?.textContent).toBe("Good");
 });
 
-it("shows the car captions even when the page captions are off", () => {
+it("shows the full-screen captions even when the page captions are off", () => {
   mount();
   const dialog = host.querySelector("dialog")!;
   dialog.showModal = () => { dialog.open = true; };
   act(() => host.querySelector<HTMLInputElement>('[role="switch"]')!.click());
   expect(host.querySelector('[lang="en"]')).toBeNull();
-  act(() => button("車用模式").click());
+  act(() => button("播放模式").click());
   expect(dialog.querySelector('[lang="en"]')?.textContent).toBe("Hello everyone.");
 });

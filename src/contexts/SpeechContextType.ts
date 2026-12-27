@@ -7,6 +7,8 @@ export interface SpeakOptions {
    * silently, so callers can offer a retry. Off by default.
    */
   reportErrors?: boolean;
+  /** Override the source for this playback only, retaining shared stop/abort handling. */
+  loadAudio?: (signal: AbortSignal) => Promise<Blob>;
 }
 
 export interface SpeechContextType {

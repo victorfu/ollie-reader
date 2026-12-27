@@ -28,6 +28,9 @@ describe("SentenceInput", () => {
   let root: Root;
 
   beforeEach(() => {
+    // jsdom lacks the native dialog lifecycle.
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -36,6 +39,33 @@ describe("SentenceInput", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  });
+
+  it("focuses the modal editor, preserves drafts and blocks dismissal during processing", () => {
+    const onClose = vi.fn();
+    const render = (isOpen: boolean, isProcessing = false) => act(() => root.render(
+      <SentenceInput isOpen={isOpen} isProcessing={isProcessing} onClose={onClose}
+        onSubmit={vi.fn()} error="Try again" />,
+    ));
+    render(true);
+    const dialog = container.querySelector("dialog")!;
+    const textarea = container.querySelector("textarea")!;
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(textarea);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("Try again");
+    act(() => enterText(textarea, "Draft"));
+    render(true, true);
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    expect(onClose).not.toHaveBeenCalled();
+    render(true);
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    expect(onClose).toHaveBeenCalledOnce();
+    render(false);
+    expect(dialog.open).toBe(false);
+    render(true);
+    expect(textarea.value).toBe("Draft");
   });
 
   it("keeps the submitted text and panel open when processing fails", async () => {

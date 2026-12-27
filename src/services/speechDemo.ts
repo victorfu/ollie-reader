@@ -1,3 +1,4 @@
+import type { SpeechStyle } from "../types/sentencePractice";
 import { API_BASE_URL } from "../constants/api";
 import { apiFetch } from "../utils/apiUtil";
 import { getFullSpeechText } from "./sentencePracticeService";
@@ -43,17 +44,21 @@ export function speechExcerpts(text: string): string[] {
   return excerpts;
 }
 
-async function synthesize(userId: string, text: string, signal: AbortSignal, force: boolean) {
-  const key = ttsCache.getCacheKey(text, 1, "openai", `${DEMO_PROFILE}:${userId}`);
+async function synthesize(
+  userId: string, text: string, signal: AbortSignal, force: boolean, style: SpeechStyle,
+  onGenerate?: () => void,
+) {
+  const key = ttsCache.getCacheKey(text, 1, "openai", `${DEMO_PROFILE[style]}:${userId}`);
   const cached = force ? null : await ttsCache.get(key);
   signal.throwIfAborted();
   if (cached) return cached;
+  onGenerate?.();
   const response = await apiFetch(`${API_BASE_URL}/api/openai/speech`, {
     method: "POST",
     includeAuthToken: true,
     includeAppCheckToken: true,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, style: "competition" }),
+    body: JSON.stringify(style === "natural" ? { text } : { text, style }),
     signal,
   });
   if (!response.ok) {
@@ -105,13 +110,14 @@ export async function createSpeechDemo(
   progress: (done: number, total: number) => void,
   force = false,
   uploading?: () => void,
+  style: SpeechStyle = "competition",
 ): Promise<DemoResult> {
   signal.throwIfAborted();
   const text = await getFullSpeechText(userId, speechId);
   signal.throwIfAborted();
   const excerpts = speechExcerpts(text);
   if (!excerpts.length) throw new Error("Empty speech");
-  const path = await demoPath(userId, speechId, text);
+  const path = await demoPath(userId, speechId, text, style);
   signal.throwIfAborted();
   if (!force) {
     const audio = await readDemo(path, signal);
@@ -122,7 +128,7 @@ export async function createSpeechDemo(
   progress(0, excerpts.length);
   for (const excerpt of excerpts) {
     signal.throwIfAborted();
-    parts.push(await synthesize(userId, excerpt, signal, force));
+    parts.push(await synthesize(userId, excerpt, signal, force, style));
     signal.throwIfAborted();
     progress(parts.length, excerpts.length);
   }
@@ -146,17 +152,31 @@ export async function getSentenceDemo(
   speechId: string,
   text: string,
   signal: AbortSignal,
+  style: SpeechStyle = "competition",
 ): Promise<Blob> {
   signal.throwIfAborted();
   if (text.length > SHADOWING_MAX_CHARS) throw new Error("Sentence is too long");
-  const path = await demoPath(userId, speechId, text);
+  return getPracticeAudio(userId, speechId, text, signal, style);
+}
+
+// Regular practice can contain longer lines than the recording exercise allows.
+export async function getPracticeAudio(
+  userId: string, speechId: string, text: string, signal: AbortSignal, style: SpeechStyle,
+  onGenerate?: () => void,
+): Promise<Blob> {
+  signal.throwIfAborted();
+  const path = await demoPath(userId, speechId, text, style);
   signal.throwIfAborted();
   const stored = await readDemo(path, signal);
   signal.throwIfAborted();
   if (stored) return stored;
-  const wav = await synthesize(userId, text, signal, false);
+  const parts: Blob[] = [];
+  for (const excerpt of speechExcerpts(text)) {
+    signal.throwIfAborted();
+    parts.push(await synthesize(userId, excerpt, signal, false, style, onGenerate));
+  }
   signal.throwIfAborted();
-  const audio = await encodeMp3([wav], signal);
+  const audio = await encodeMp3(parts, signal);
   signal.throwIfAborted();
   try {
     await saveDemo(path, audio, false);

@@ -107,13 +107,13 @@ export const SpeechSwitcher = ({
   };
 
   return (
-    <div className="min-w-0 sm:relative">
+    <div className="relative min-w-0">
       <button
         type="button"
         aria-expanded={open}
         title={current?.name}
         onClick={() => setOpen((v) => !v)}
-        className="btn btn-sm btn-ghost max-w-full gap-1 normal-case active:scale-[0.98]"
+        className="btn btn-sm btn-ghost min-h-11 max-w-full gap-1 px-1 sm:min-h-9 pointer-coarse:min-h-11 normal-case active:scale-[0.98]"
       >
         <span className="font-medium truncate max-w-[12rem]">
           {current?.name || <T k="practice.speech.choose" />}
@@ -130,7 +130,7 @@ export const SpeechSwitcher = ({
             className="fixed inset-0 z-40"
             onClick={close}
           />
-          <div className="absolute top-full left-0 z-50 mt-1 w-96 max-w-full rounded-xl border border-border-hairline bg-base-100 shadow-floating sm:max-w-none">
+          <div className="absolute top-full right-0 z-50 mt-1 w-96 max-w-[100cqw] rounded-xl border border-border-hairline bg-base-100 shadow-floating @xl:right-auto @xl:left-0">
             <div className="p-1">
               <div className="flex items-center gap-2 px-1 py-2 text-xs font-semibold text-muted-foreground">
                 <span className="w-12 text-center"><T k="practice.speech.default" /></span>

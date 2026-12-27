@@ -219,6 +219,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       generation: number,
       onEnd?: () => void,
       onError?: (err: Error) => void,
+      usePlaybackRate = ttsEngine === "openai",
     ): Promise<void> => {
       if (!isCurrentOperation(generation)) return;
 
@@ -227,7 +228,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       setIsLoadingAudio(false);
 
       const audio = new Audio(audioUrl);
-      if (ttsEngine === "openai") audio.playbackRate = speechRate;
+      if (usePlaybackRate) audio.playbackRate = speechRate;
       currentAudioRef.current = audio;
       setIsSpeaking(true);
 
@@ -364,11 +365,13 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       setSpeakingText(text);
       const generation = speechGenerationRef.current;
 
-      if (ttsMode === "api") {
+      if (options?.loadAudio || ttsMode === "api") {
         return new Promise((resolve, reject) => {
           const timeoutId = window.setTimeout(() => {
-            if (isCurrentOperation(generation)) stopSpeaking();
-          }, ttsEngine === "openai" ? 210_000 : SPEECH_TIMEOUT_MS);
+            if (!isCurrentOperation(generation)) return;
+            if (options?.loadAudio) settleAsyncSpeech(generation, new Error(SPEECH_PLAYBACK_FAILED));
+            stopSpeaking();
+          }, options?.loadAudio || ttsEngine === "openai" ? 210_000 : SPEECH_TIMEOUT_MS);
           pendingAsyncRef.current = {
             generation,
             timeoutId,
@@ -384,12 +387,9 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
               setIsLoadingAudio(true);
               setIsSpeaking(false);
 
-              const blob = await fetchTTSBlob(
-                text,
-                speechRate,
-                ttsEngine,
-                controller.signal,
-              );
+              const blob = options?.loadAudio
+                ? await options.loadAudio(controller.signal)
+                : await fetchTTSBlob(text, speechRate, ttsEngine, controller.signal);
               if (!isCurrentOperation(generation)) return;
               if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
 
@@ -402,6 +402,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
                 (err) => {
                   settleAsyncSpeech(generation, err);
                 },
+                options?.loadAudio ? true : undefined,
               );
             } catch (err) {
               if (!isCurrentOperation(generation)) return;

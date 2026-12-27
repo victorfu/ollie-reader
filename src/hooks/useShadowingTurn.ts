@@ -1,3 +1,4 @@
+import type { SpeechStyle } from "../types/sentencePractice";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAudioRecorder } from "./useAudioRecorder";
 import { useLanguage } from "./useLanguage";
@@ -88,6 +89,7 @@ export function useShadowingTurn(
   userId: string,
   speechId: string,
   sentence: PracticeSentence | null,
+  style: SpeechStyle = "competition",
 ): ShadowingTurn {
   const { t } = useLanguage();
   const {
@@ -116,7 +118,7 @@ export function useShadowingTurn(
     const controller = new AbortController();
     demoRequest.current = controller;
     const { signal } = controller;
-    return getSentenceDemo(userId, speechId, text, signal).then((audio) => {
+    return getSentenceDemo(userId, speechId, text, signal, style).then((audio) => {
       if (signal.aborted) return null;
       const url = URL.createObjectURL(audio);
       signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
@@ -129,7 +131,7 @@ export function useShadowingTurn(
       update({ demoStatus: "failed" });
       return null;
     });
-  }, [userId, speechId, text, update]);
+  }, [userId, speechId, text, update, style]);
 
   useEffect(() => {
     demoClip.current = loadDemo();

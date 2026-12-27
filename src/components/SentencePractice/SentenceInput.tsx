@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
 
@@ -6,6 +6,7 @@ interface SentenceInputProps {
   onSubmit: (text: string) => Promise<boolean>;
   isProcessing: boolean;
   isOpen: boolean;
+  error?: ReactNode;
   onClose: () => void;
 }
 
@@ -13,19 +14,22 @@ export const SentenceInput = ({
   onSubmit,
   isProcessing,
   isOpen,
+  error,
   onClose,
 }: SentenceInputProps) => {
   const { t } = useLanguage();
   const [text, setText] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const latestTextRef = useRef("");
   const submitRequestIdRef = useRef(0);
 
-  // Focus textarea when opened
   useEffect(() => {
-    if (isOpen && textareaRef.current) {
-      textareaRef.current.focus();
-    }
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    dialog.showModal();
+    textareaRef.current?.focus();
+    return () => dialog.close();
   }, [isOpen]);
 
   const handleSubmit = async () => {
@@ -53,17 +57,19 @@ export const SentenceInput = ({
       e.preventDefault();
       handleSubmit();
     }
-    // Close on Escape
-    if (e.key === "Escape" && !isProcessing) {
-      onClose();
-    }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="surface-card rounded-2xl mb-6">
-      <div className="p-4 sm:p-5 md:p-6">
+    <dialog
+      ref={dialogRef}
+      aria-label={t("practice.sentence.add")}
+      className="modal modal-bottom sm:modal-middle"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!isProcessing) onClose();
+      }}
+    >
+      <div className="modal-box max-h-[90dvh] w-full max-w-xl bg-base-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <svg
@@ -86,7 +92,7 @@ export const SentenceInput = ({
             type="button"
             onClick={onClose}
             disabled={isProcessing}
-            className="btn btn-ghost btn-sm btn-circle active:scale-[0.98]"
+            className="btn btn-ghost size-11 btn-circle active:scale-[0.98]"
             title={t("practice.sentence.close")}
             aria-label={t("practice.sentence.close")}
           >
@@ -119,9 +125,11 @@ export const SentenceInput = ({
           }}
           onKeyDown={handleKeyDown}
           placeholder={t("practice.sentence.inputPlaceholder")}
-          className="textarea textarea-bordered w-full h-32 text-base"
+          aria-label={t("practice.sentence.inputTitle")}
+          className="textarea h-40 w-full text-base focus:border-transparent focus:shadow-none focus:outline-primary focus:-outline-offset-2"
           disabled={isProcessing}
         />
+        {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
         <div className="flex flex-wrap gap-2 justify-between items-center mt-3">
           <span className="text-xs text-muted-foreground">
             <T k="practice.sentence.inputShortcuts" />
@@ -130,7 +138,7 @@ export const SentenceInput = ({
             type="button"
             onClick={handleSubmit}
             disabled={!text.trim() || isProcessing}
-            className="btn btn-primary active:scale-[0.98]"
+            className="btn btn-primary min-h-11 active:scale-[0.98]"
           >
             {isProcessing ? (
               <>
@@ -159,6 +167,6 @@ export const SentenceInput = ({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };
