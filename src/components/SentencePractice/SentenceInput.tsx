@@ -7,6 +7,7 @@ interface SentenceInputProps {
   onSubmit: (text: string) => Promise<boolean>;
   isProcessing: boolean;
   isOpen: boolean;
+  afterText?: string;
   error?: ReactNode;
   onClose: () => void;
 }
@@ -15,6 +16,7 @@ export const SentenceInput = ({
   onSubmit,
   isProcessing,
   isOpen,
+  afterText,
   error,
   onClose,
 }: SentenceInputProps) => {
@@ -63,7 +65,7 @@ export const SentenceInput = ({
   return (
     <dialog
       ref={dialogRef}
-      aria-label={t("practice.sentence.add")}
+      aria-label={t(afterText ? "practice.sentence.insertAfter" : "practice.sentence.add")}
       className="modal modal-bottom sm:modal-middle"
       onCancel={(event) => {
         event.preventDefault();
@@ -87,7 +89,7 @@ export const SentenceInput = ({
                 d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
               />
             </svg>
-            <T k="practice.sentence.inputTitle" />
+            <T k={afterText ? "practice.sentence.insertAfter" : "practice.sentence.inputTitle"} />
           </h2>
           <button
             type="button"
@@ -116,6 +118,11 @@ export const SentenceInput = ({
         <p className="text-sm text-muted-foreground mb-2">
           <T k="practice.sentence.inputHint" />
         </p>
+        {afterText && (
+          <blockquote lang="en" className="mb-3 line-clamp-2 rounded-lg bg-base-200 px-3 py-2 text-sm [overflow-wrap:anywhere]">
+            {afterText}
+          </blockquote>
+        )}
         <textarea
           ref={textareaRef}
           value={text}

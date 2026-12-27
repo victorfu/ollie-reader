@@ -9,6 +9,7 @@ import { useAuth } from "./useAuth";
 import { useLanguage } from "./useLanguage";
 import {
   addSentences,
+  insertSentenceAfter,
   fillSentenceTranslation,
   getSpeechSentences,
   updateSentence,
@@ -284,7 +285,7 @@ export const useSentencePractice = (speechId: string | null) => {
   );
 
   const saveSentence = useCallback(
-    async (text: string, onTranslationFailure?: () => void) => {
+    async (text: string, onTranslationFailure?: () => void, afterId?: string) => {
       if (!userId) return { success: false, message: tRef.current("practice.sentence.msg.notSignedIn") };
       if (!speechId || !ownerKey) {
         return { success: false, message: tRef.current("practice.sentence.msg.chooseVersion") };
@@ -300,17 +301,28 @@ export const useSentencePractice = (speechId: string | null) => {
 
       try {
         const entry = { english, chinese: "", userId, speechId };
-        const [saved] = await addSentences([entry]);
+        const inserted = afterId ? await insertSentenceAfter(entry, afterId) : null;
+        const saved = afterId ? inserted : (await addSentences([entry]))[0];
         if (controller.signal.aborted || !isActiveOwner(ownerKey)) {
           return { success: false, message: tRef.current("practice.sentence.msg.cancelled") };
         }
-        if (!saved) throw new Error(tRef.current("practice.sentence.msg.incompleteAdd"));
+        if (!saved) throw new Error(tRef.current(afterId
+          ? "practice.sentence.insertFailed" : "practice.sentence.msg.incompleteAdd"));
 
         const now = new Date();
-        const sentence = { ...entry, ...saved, createdAt: now, updatedAt: now };
-        setSentences((current) =>
-          current.some((item) => item.id === saved.id) ? current : [sentence, ...current],
-        );
+        const sentence = { ...entry, id: saved.id, order: saved.order, createdAt: now, updatedAt: now };
+        setViewState(previous => {
+          if (previous.ownerKey !== ownerKey || previous.sentences.some(item => item.id === saved.id)) return previous;
+          const rows = previous.sentences.map(item => {
+            const order = item.id ? inserted?.adjusted.get(item.id) : undefined;
+            return order === undefined ? item : { ...item, order };
+          });
+          const index = afterId ? rows.findIndex(item => item.id === afterId) : -1;
+          const position = afterId && index < 0
+            ? rows.findIndex(item => (item.order ?? Infinity) > saved.order) : index + 1;
+          rows.splice(position < 0 ? rows.length : position, 0, sentence);
+          return { ...previous, sentences: rows, lastDocId: rows.at(-1)?.id };
+        });
         // Each saved entry translates independently of the modal and later saves.
         void translateSavedSentence(saved.id, english, onTranslationFailure);
         return { success: true, message: tRef.current("practice.sentence.msg.added") };
@@ -325,7 +337,7 @@ export const useSentencePractice = (speechId: string | null) => {
         }
       }
     },
-    [isActiveOwner, ownerKey, setOwnedError, setSentences, speechId, translateSavedSentence, userId],
+    [isActiveOwner, ownerKey, setOwnedError, speechId, translateSavedSentence, userId],
   );
 
   const translateSingle = useCallback(

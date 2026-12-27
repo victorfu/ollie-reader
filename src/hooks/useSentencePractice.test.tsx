@@ -9,6 +9,7 @@ import type { PracticeSentence } from "../types/sentencePractice";
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
   addSentences: vi.fn(),
+  insertSentenceAfter: vi.fn(),
   getSpeechSentences: vi.fn(),
   updateSentence: vi.fn(),
   deleteSentence: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./useAuth", () => ({ useAuth: mocks.useAuth }));
 vi.mock("../services/sentencePracticeService", () => ({
   addSentences: mocks.addSentences,
+  insertSentenceAfter: mocks.insertSentenceAfter,
   fillSentenceTranslation: mocks.fillSentenceTranslation,
   getSpeechSentences: mocks.getSpeechSentences,
   updateSentence: mocks.updateSentence,
@@ -99,6 +101,35 @@ describe("useSentencePractice operation ownership", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+  });
+
+  it("inserts immediately below the selected row and pages from an inserted last row", async () => {
+    mocks.getSpeechSentences.mockResolvedValueOnce({
+      sentences: [sentence("a", "s"), sentence("b", "s", 1)], hasMore: true, lastDocId: "b",
+    }).mockResolvedValueOnce({ sentences: [sentence("c", "s", 2)], hasMore: false, lastDocId: "c" });
+    mocks.insertSentenceAfter.mockResolvedValueOnce({ id: "x", order: 0.5, adjusted: new Map() })
+      .mockResolvedValueOnce({ id: "y", order: 1.5, adjusted: new Map() });
+    mocks.translateWithAI.mockResolvedValue("譯文");
+    await renderSpeech("s");
+    await act(async () => { await current.saveSentence("Middle", undefined, "a"); });
+    expect(current.sentences.map(line => line.id)).toEqual(["a", "x", "b"]);
+    expect(current.sentences[1].chinese).toBe("譯文");
+    await act(async () => { await current.saveSentence("Boundary", undefined, "b"); });
+    await act(async () => { await current.loadMore(); });
+    expect(mocks.getSpeechSentences).toHaveBeenLastCalledWith("user-1", "s", { cursor: "y" });
+    expect(current.sentences.map(line => line.id)).toEqual(["a", "x", "b", "y", "c"]);
+    expect(mocks.addSentences).not.toHaveBeenCalled();
+  });
+
+  it("does not silently prepend if insertion fails", async () => {
+    await renderSpeech("s");
+    mocks.insertSentenceAfter.mockResolvedValue(null);
+    await act(async () => {
+      expect((await current.saveSentence("Draft", undefined, "gone")).success).toBe(false);
+    });
+    expect(mocks.addSentences).not.toHaveBeenCalled();
+    expect(mocks.translateWithAI).not.toHaveBeenCalled();
+    expect(current.sentences).toHaveLength(0);
   });
 
   it("does not append an old speech load-more response after switching", async () => {

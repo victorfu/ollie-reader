@@ -29,6 +29,7 @@ vi.mock("../utils/firebaseUtil", () => ({ db: mockDb }));
 
 import {
   addSentences,
+  insertSentenceAfter,
   fillSentenceTranslation,
   getAllSpeechSentences,
   getFullSpeechText,
@@ -163,6 +164,51 @@ describe("sentence practice ordering", () => {
         { orderBy: ["order", "asc"] },
       ],
     });
+  });
+
+  it.each([
+    [0, 1, 0.5],
+    [-3, -2, -2.5],
+    [1, 1.5, 1.25],
+    [4, undefined, 5],
+    [5, 5, 6],
+  ])("inserts between %s and %s using the server successor", async (left, right, expected) => {
+    const entry = { userId: "u", speechId: "s", english: "New", chinese: "" };
+    const anchor = speechSnapshot({ ...entry, order: left });
+    const next = { ...speechSnapshot({ ...entry, order: right }), ref: { path: "sentencePractice/b" }, id: "b" };
+    const get = vi.fn(async ({ path }: { path: string }) => {
+      if (path === "speeches/s") return speechSnapshot({ userId: "u" });
+      return path === "sentencePractice/a" ? anchor : next;
+    });
+    const set = vi.fn();
+    const update = vi.fn();
+    firestoreMocks.startAfter.mockImplementation(value => ({ after: value }));
+    firestoreMocks.getDocsFromServer.mockResolvedValue({ docs: [] })
+      .mockResolvedValueOnce({ docs: right === undefined ? [] : [next] });
+    firestoreMocks.runTransaction.mockImplementationOnce((_db, run) => run({ get, set, update }));
+    const result = await insertSentenceAfter(entry, "a");
+    expect(firestoreMocks.startAfter).toHaveBeenCalledWith(anchor);
+    expect(result).toMatchObject({ id: "new-1", order: expected });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ id: "new-1" }),
+      { ...entry, order: expected, createdAt: timestamp, updatedAt: timestamp });
+    expect(update).toHaveBeenCalledWith({ kind: "document", path: "speeches/s" }, { updatedAt: timestamp });
+    if (left === right) {
+      expect(result?.adjusted.get("b")).toBe(7);
+      expect(update).toHaveBeenCalledWith(next.ref, { order: 7, updatedAt: timestamp });
+    } else {
+      expect(update).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("does not create a sentence when its anchor is gone or belongs to another version", async () => {
+    for (const data of [undefined, { userId: "u", speechId: "other", order: 0 }]) {
+      const get = vi.fn().mockResolvedValueOnce(speechSnapshot({ userId: "u" }))
+        .mockResolvedValueOnce({ data: () => data });
+      const set = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce((_db, run) => run({ get, set }));
+      expect(await insertSentenceAfter({ userId: "u", speechId: "s", english: "New", chinese: "" }, "a")).toBeNull();
+      expect(set).not.toHaveBeenCalled();
+    }
   });
 
   it("reserves disjoint top-order ranges for concurrent tabs", async () => {

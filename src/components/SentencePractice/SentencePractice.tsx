@@ -47,6 +47,8 @@ interface ReorderableSentenceCardProps {
   isCurrentlyPlaying: boolean;
   phase: PlaybackPhase;
   onPlay: () => void;
+  onPlayFrom: () => void;
+  onInsertAfter: () => void;
   isEditing: boolean;
   editLocked: boolean;
   onMove: (delta: number) => void;
@@ -69,6 +71,8 @@ const ReorderableSentenceCard = forwardRef<
       isCurrentlyPlaying,
       phase,
       onPlay,
+      onPlayFrom,
+      onInsertAfter,
       isEditing,
       editLocked,
       onMove,
@@ -100,6 +104,8 @@ const ReorderableSentenceCard = forwardRef<
             isCurrentlyPlaying={isCurrentlyPlaying}
             phase={phase}
             onPlay={onPlay}
+            onPlayFrom={onPlayFrom}
+            onInsertAfter={onInsertAfter}
             isEditing={isEditing}
             editLocked={editLocked}
             onMove={onMove}
@@ -158,7 +164,14 @@ export const SentencePractice = () => {
     null,
   );
   const [inputError, setInputError] = useState<ReactNode>(null);
-  const [showInputPanel, setShowInputPanel] = useState(false);
+  const [inputTarget, setInputTarget] = useState<{ owner: string; afterId?: string } | null>(null);
+  const owner = JSON.stringify([currentSpeech?.userId, currentSpeechId]);
+  if (inputTarget && inputTarget.owner !== owner) setInputTarget(null);
+
+  function openInput(afterId?: string) {
+    setInputError(null);
+    setInputTarget({ owner, afterId });
+  }
   const reorderDraftsRef = useRef<Map<string, PracticeSentence[]>>(new Map());
 
   // Only a sentence still in this version can own the editor.
@@ -172,7 +185,7 @@ export const SentencePractice = () => {
 
   const {
     index: currentPlayingIndex, all: isPlayingAll, phase, paused,
-    togglePause, onLookupChange, toggleLine, toggleAll: handlePlayAll, navigate,
+    togglePause, onLookupChange, toggleLine, playFrom, toggleAll: handlePlayAll, navigate,
   } = useSentencePlayback(currentSpeech, sentences, style);
 
   const prefetchedPage = useRef<string | null>(null);
@@ -236,7 +249,7 @@ export const SentencePractice = () => {
         message: <T k="practice.sentence.msg.addedNoTranslation" />,
         type: "info",
       });
-    });
+    }, inputTarget?.afterId);
 
     if (result.success) {
       setToastMessage({
@@ -458,10 +471,7 @@ export const SentencePractice = () => {
           aria-label={t("practice.sentence.add")}
           aria-haspopup="dialog"
           disabled={!currentSpeech || loading}
-          onClick={() => {
-            setInputError(null);
-            setShowInputPanel(true);
-          }}
+          onClick={() => openInput()}
           className="btn btn-primary fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full p-0 shadow-floating sm:right-6 sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom))]"
         >
           <Plus size={24} aria-hidden />
@@ -469,12 +479,13 @@ export const SentencePractice = () => {
       )}
 
       <SentenceInput
-        key={JSON.stringify([currentSpeech?.userId, currentSpeechId])}
+        key={owner}
+        afterText={sentences.find(line => line.id === inputTarget?.afterId)?.english}
         error={inputError}
         onSubmit={handleSubmit}
         isProcessing={isProcessing}
-        isOpen={showInputPanel}
-        onClose={() => setShowInputPanel(false)}
+        isOpen={inputTarget !== null}
+        onClose={() => setInputTarget(null)}
       />
 
       {/* Sentence List */}
@@ -527,6 +538,8 @@ export const SentencePractice = () => {
                   isCurrentlyPlaying={currentPlayingIndex === index && phase !== "failed"}
                   phase={currentPlayingIndex === index ? phase : undefined}
                   onPlay={() => toggleLine(index)}
+                  onPlayFrom={() => playFrom(index)}
+                  onInsertAfter={() => openInput(sentence.id)}
                   isEditing={editingSentenceId === sentence.id}
                   editLocked={editingSentenceId !== null}
                   onMove={delta => moveSentence(index, delta)}

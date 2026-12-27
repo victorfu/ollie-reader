@@ -339,3 +339,21 @@ it("ignores single-line and browser speech and picks up a next page arriving dur
   expect(mocks.getPracticeAudio.mock.calls[0][2]).toBe("Second");
   expect(mocks.speakAsync).toHaveBeenCalledTimes(3);
 });
+
+it("plays immediately from a chosen row and continues with its prefetched successor", async () => {
+  texts = ["Skip", "Begin", "Continue"];
+  mocks.ttsMode = "api";
+  mocks.getPracticeAudio.mockResolvedValue(new Blob(["next"]));
+  let finish!: () => void;
+  mocks.speakAsync.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  render();
+  act(() => player.playFrom(1));
+  expect(player.all).toBe(true);
+  expect(player.index).toBe(1);
+  expect(mocks.speakAsync.mock.calls[0][0]).toBe("Begin");
+  ready();
+  expect(mocks.getPracticeAudio.mock.calls[0][2]).toBe("Continue");
+  await act(async () => finish());
+  act(() => vi.advanceTimersByTime(500));
+  expect(mocks.speakAsync.mock.calls.map(call => call[0])).toEqual(["Begin", "Continue"]);
+});

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SentencePractice } from "./SentencePractice";
 
 const mocks = vi.hoisted(() => ({
+  save: vi.fn(), speakAsync: vi.fn(), stopSpeaking: vi.fn(),
   id: "a", fullText: vi.fn(), writeText: vi.fn(), reorder: vi.fn(), hasMore: true,
 }));
 vi.mock("../../hooks/useSpeeches", () => ({
@@ -17,10 +18,10 @@ vi.mock("../../hooks/useSentencePractice", () => ({
     sentences: ["First", "Last"].map(english => ({
       english, userId: "u", speechId: mocks.id, id: mocks.id + english,
     })),
-    hasMore: mocks.hasMore, setSentences: vi.fn(), reorderSentences: mocks.reorder,
+    saveSentence: mocks.save, hasMore: mocks.hasMore, setSentences: vi.fn(), reorderSentences: mocks.reorder,
   }),
 }));
-vi.mock("../../hooks/useSpeechState", () => ({ useSpeechState: () => ({}) }));
+vi.mock("../../hooks/useSpeechState", () => ({ useSpeechState: () => ({ speakAsync: mocks.speakAsync, stopSpeaking: mocks.stopSpeaking }) }));
 vi.mock("../../services/sentencePracticeService", () => ({ getFullSpeechText: mocks.fullText }));
 vi.mock("../../services/speechDemo", () => ({ hasSpeechDemo: async () => false }));
 vi.mock("../../services/translationClient", () => ({ generateTranslationText: vi.fn() }));
@@ -35,12 +36,16 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.id = "a";
   mocks.hasMore = true;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: mocks.writeText } });
   root = createRoot(host);
 });
 afterEach(() => {
   act(() => root.unmount());
   Reflect.deleteProperty(navigator, "clipboard");
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
 });
 
 it("locks other editors only until cancel or a version change", async () => {
@@ -88,4 +93,36 @@ it("persists a keyboard reorder in the same order as a drag", async () => {
     host.querySelector("[aria-keyshortcuts]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
   expect(mocks.reorder.mock.calls[0][0].map((line: { english: string }) => line.english)).toEqual(["Last", "First"]);
+});
+
+it("passes the selected anchor only for insertion, preserving the floating add action", async () => {
+  mocks.save.mockResolvedValue({ success: true });
+  await render();
+  const submit = async () => {
+    const textarea = host.querySelector<HTMLTextAreaElement>("dialog[open] textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Hello");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    });
+  };
+  act(() => buttons("在下方新增句子")[1].click());
+  expect(host.querySelector("dialog[open] blockquote")?.textContent).toBe("Last");
+  await submit();
+  expect(mocks.save).toHaveBeenCalledWith("Hello", expect.any(Function), "aLast");
+  act(() => buttons("新增句子")[0].click());
+  expect(host.querySelector("dialog[open] blockquote")).toBeNull();
+  await submit();
+  expect(mocks.save).toHaveBeenLastCalledWith("Hello", expect.any(Function), undefined);
+});
+
+it("enters the sequential player at the selected row without playing the first", async () => {
+  mocks.hasMore = false;
+  mocks.speakAsync.mockReturnValue(new Promise(() => {}));
+  await render();
+  act(() => buttons("從這句開始播放")[1].click());
+  expect(mocks.speakAsync).toHaveBeenCalledExactlyOnceWith("Last", expect.any(Object));
+  expect(host.querySelector("dialog[open]")?.textContent).toContain("2 / 2");
 });

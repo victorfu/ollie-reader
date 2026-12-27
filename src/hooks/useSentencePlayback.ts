@@ -158,6 +158,7 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
     : isSpeaking ? "playing" : undefined;
   return {
     index, all, phase, paused, togglePause: () => togglePause(), onLookupChange,
+    playFrom: (position: number) => play(position, true),
     toggleAll: () => all ? setPlayback(null) : play(0, true),
     toggleLine: (position: number) => position === index && playback?.stage !== "failed"
       ? setPlayback(null) : play(position, false),

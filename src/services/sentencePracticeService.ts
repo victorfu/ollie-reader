@@ -115,7 +115,7 @@ export const addSentences = async (
       typeof storedFloor === "number" && Number.isSafeInteger(storedFloor)
         ? storedFloor
         : null;
-    const initialFloor = observedMinOrder ?? 0;
+    const initialFloor = Math.floor(observedMinOrder ?? 0);
     const currentFloor =
       safeStoredFloor === null
         ? initialFloor
@@ -197,6 +197,65 @@ export const getAllSpeechSentences = async (
   const snapshot = await getDocsFromServer(orderedSpeechQuery(userId, speechId));
   return snapshot.docs.map((d) => convertToPracticeSentence(d.id, d.data()));
 };
+
+// Read the actual successor even when the anchor is the last visible row of a page.
+// Updating the parent serializes concurrent inserts, so a retry sees the new neighbor.
+export async function insertSentenceAfter(
+  entry: Pick<PracticeSentence, "userId" | "speechId" | "english" | "chinese">,
+  afterId: string,
+) {
+  const { userId, speechId } = entry;
+  const speechRef = doc(db, SPEECH_COLLECTION_NAME, speechId);
+  const anchorRef = doc(db, COLLECTION_NAME, afterId);
+  const ref = doc(collection(db, COLLECTION_NAME));
+  return runTransaction(db, async transaction => {
+    const [speech, anchor] = await Promise.all([transaction.get(speechRef), transaction.get(anchorRef)]);
+    const data = anchor.data();
+    if (speech.data()?.userId !== userId || data?.userId !== userId ||
+        data.speechId !== speechId || !Number.isFinite(data.order)) return null;
+
+    const following = query(orderedSpeechQuery(userId, speechId), startAfter(anchor));
+    const left: number = data.order;
+    const now = Timestamp.now();
+    const adjusted = new Map<string, number>();
+    // Normally one read finds a midpoint. For ties or exhausted precision,
+    // redistribute just the crowded neighbors up to the first usable gap.
+    let cursor = following;
+    const crowded: QueryDocumentSnapshot[] = [];
+    let step = 1;
+    while (true) {
+      const [next] = (await getDocsFromServer(query(cursor, limit(1)))).docs;
+      if (!next) break;
+      const neighbor = (await transaction.get(next.ref)).data();
+      if (neighbor?.userId !== userId || neighbor.speechId !== speechId ||
+          neighbor.order !== next.data().order || !Number.isFinite(neighbor.order)) return null;
+      const gap = (neighbor.order - left) / (crowded.length + 2);
+      if (left + gap > left && left + gap * (crowded.length + 1) < neighbor.order) {
+        step = gap;
+        break;
+      }
+      // Leave space in the same atomic write for the speech and the new row.
+      if (crowded.length >= 498) return null;
+      crowded.push(next);
+      cursor = query(orderedSpeechQuery(userId, speechId), startAfter(next));
+    }
+    const order = left + step;
+    if (!Number.isFinite(order) || order <= left) return null;
+    let previous = order;
+    for (const [index, row] of crowded.entries()) {
+      const position = left + step * (index + 2);
+      if (position <= previous) return null;
+      adjusted.set(row.id, position);
+      previous = position;
+    }
+    for (const row of crowded) {
+      transaction.update(row.ref, { order: adjusted.get(row.id)!, updatedAt: now });
+    }
+    transaction.update(speechRef, { updatedAt: now });
+    transaction.set(ref, { ...entry, order, createdAt: now, updatedAt: now });
+    return { id: ref.id, order, adjusted };
+  });
+}
 
 // Get all sentences for a speech with pagination
 export const getSpeechSentences = async (

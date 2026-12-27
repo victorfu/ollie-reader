@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { MoreHorizontal, RotateCcw, Square, Volume2 } from "lucide-react";
+import { CirclePlay, ListPlus, MoreHorizontal, RotateCcw, Square, Volume2 } from "lucide-react";
 import type { DragControls } from "framer-motion";
 import { PlaybackStatus, type PlaybackPhase } from "./PlaybackStatus";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -23,6 +23,8 @@ interface SentenceCardProps {
   isCurrentlyPlaying?: boolean;
   phase?: PlaybackPhase;
   onPlay: () => void;
+  onPlayFrom?: () => void;
+  onInsertAfter?: () => void;
   isEditing?: boolean;
   editLocked?: boolean;
   onMove?: (delta: number) => void;
@@ -40,6 +42,8 @@ export const SentenceCard = ({
   isCurrentlyPlaying = false,
   phase,
   onPlay,
+  onPlayFrom,
+  onInsertAfter,
   isEditing = false,
   editLocked,
   onMove,
@@ -51,8 +55,8 @@ export const SentenceCard = ({
   const [deletion, setDeletion] = useState<"pending" | "saving" | null>(null);
   const [editedEnglish, setEditedEnglish] = useState(sentence.english);
   const [isUpdating, setIsUpdating] = useState(false);
-  // Touch screens have no hover, so the actions sit behind one button there.
-  const [actionsOpen, setActionsOpen] = useState(false);
+  // Keep sentence text readable on narrow windows as well as touch screens.
+  const [actionsOpen, setActionsOpen] = useState<false | "above" | "below">(false);
   const actionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -247,9 +251,13 @@ export const SentenceCard = ({
           >
             <button
               type="button"
-              aria-expanded={actionsOpen}
-              onClick={() => setActionsOpen((open) => !open)}
-              className="btn btn-circle btn-ghost size-11 text-base-content/60 pointer-fine:hidden"
+              aria-expanded={!!actionsOpen}
+              onClick={event => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const above = window.innerHeight - rect.top < 164 && rect.bottom > 164;
+                setActionsOpen(actionsOpen ? false : above ? "above" : "below");
+              }}
+              className="btn btn-circle btn-ghost size-11 text-base-content/60 sm:pointer-fine:hidden"
               title={t("practice.sentence.more")}
               aria-label={t("practice.sentence.more")}
             >
@@ -258,16 +266,34 @@ export const SentenceCard = ({
             <div
               role="group"
               aria-label={t("practice.sentence.more")}
-              className={`flex items-center gap-1 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100 pointer-coarse:absolute pointer-coarse:right-full pointer-coarse:top-0 pointer-coarse:z-20 pointer-coarse:mr-1 pointer-coarse:rounded-xl pointer-coarse:border pointer-coarse:border-border-hairline pointer-coarse:bg-base-100 pointer-coarse:p-1 pointer-coarse:shadow-floating ${
-                actionsOpen ? "" : "pointer-coarse:hidden"
+              className={`flex items-center gap-1 transition-opacity sm:pointer-fine:opacity-0 sm:pointer-fine:group-hover:opacity-100 sm:pointer-fine:focus-within:opacity-100 sentence-menu:absolute sentence-menu:right-full sentence-menu:z-20 sentence-menu:w-44 sentence-menu:flex-wrap sentence-menu:justify-center sentence-menu:mr-1 sentence-menu:rounded-xl sentence-menu:border sentence-menu:border-border-hairline sentence-menu:bg-base-100 sentence-menu:p-1 sentence-menu:shadow-floating ${
+                actionsOpen === "above" ? "sentence-menu:bottom-0" : actionsOpen ? "sentence-menu:top-0" : "sentence-menu:hidden"
               }`}
             >
+              {onPlayFrom && (
+                <button type="button"
+                  className="btn btn-circle btn-sm btn-ghost text-primary sentence-menu:h-11 sentence-menu:w-full sentence-menu:justify-start sentence-menu:rounded-lg sentence-menu:px-3"
+                  aria-label={t("practice.sentence.playFrom")} title={t("practice.sentence.playFrom")}
+                  onClick={() => { setActionsOpen(false); onPlayFrom(); }}>
+                  <CirclePlay size={18} aria-hidden />
+                  <span className="hidden sentence-menu:inline">{t("practice.sentence.playFrom")}</span>
+                </button>
+              )}
+              {onInsertAfter && (
+                <button type="button" aria-haspopup="dialog" disabled={isProcessing || !sentence.id}
+                  className="btn btn-circle btn-sm btn-ghost text-base-content/75 hover:text-primary sentence-menu:h-11 sentence-menu:w-full sentence-menu:justify-start sentence-menu:rounded-lg sentence-menu:px-3"
+                  aria-label={t("practice.sentence.insertAfter")} title={t("practice.sentence.insertAfter")}
+                  onClick={() => { setActionsOpen(false); onInsertAfter(); }}>
+                  <ListPlus size={18} aria-hidden />
+                  <span className="hidden sentence-menu:inline">{t("practice.sentence.insertAfter")}</span>
+                </button>
+              )}
               <CopySentenceButton text={sentence.english} />
               <button
                 type="button"
                 onClick={handleEdit}
                 disabled={isProcessing || editLocked}
-                className="btn btn-circle btn-sm btn-ghost pointer-coarse:size-11 text-base-content/60 hover:text-primary"
+                className="btn btn-circle btn-sm btn-ghost sentence-menu:size-11 text-base-content/60 hover:text-primary"
                 title={t("practice.sentence.edit")}
                 aria-label={t("practice.sentence.edit")}
               >
@@ -293,7 +319,7 @@ export const SentenceCard = ({
                   setDeletion("pending");
                 }}
                 disabled={isProcessing}
-                className="btn btn-circle btn-sm btn-ghost pointer-coarse:size-11 text-base-content/60 hover:text-error"
+                className="btn btn-circle btn-sm btn-ghost sentence-menu:size-11 text-base-content/60 hover:text-error"
                 title={t("practice.sentence.delete")}
                 aria-label={t("practice.sentence.delete")}
               >

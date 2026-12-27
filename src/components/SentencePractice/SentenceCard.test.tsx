@@ -72,12 +72,12 @@ const actions = (index: number) => more()[index].parentElement!.querySelector('[
 it("keeps touch actions behind one button until it is opened", async () => {
   expect(more()).toHaveLength(2);
   expect(more()[0].getAttribute("aria-expanded")).toBe("false");
-  expect(actions(0).className).toContain("pointer-coarse:hidden");
+  expect(actions(0).className).toContain("sentence-menu:hidden");
   expect(actions(0).querySelectorAll("button")).toHaveLength(3);
 
   await act(async () => more()[0].click());
   expect(more()[0].getAttribute("aria-expanded")).toBe("true");
-  expect(actions(0).className).not.toContain("pointer-coarse:hidden");
+  expect(actions(0).className).not.toContain("sentence-menu:hidden");
   expect(more()[1].getAttribute("aria-expanded")).toBe("false");
 
   await act(async () => {
