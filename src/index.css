@@ -519,6 +519,14 @@
   }
 }
 
+/* Keep focus inside compact fields, including those with a Tailwind ring. */
+:where(input.input, textarea.textarea, select.select):focus {
+  border-color: transparent;
+  box-shadow: none;
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
 /* Chrome 135+ customizable select(DaisyUI 5.5 對 .select 自動 opt-in):
    DaisyUI 的 ::picker(select) 用 background-color: inherit,
    玻璃(半透明)觸發器會讓整個彈出清單跟著透明。

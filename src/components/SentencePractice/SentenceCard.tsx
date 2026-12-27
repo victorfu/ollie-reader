@@ -158,7 +158,7 @@ export const SentenceCard = ({
                 value={editedEnglish}
                 onChange={(e) => setEditedEnglish(e.target.value)}
                 onKeyDown={handleKeyDown}
-                className="textarea w-full text-base focus:border-transparent focus:shadow-none focus:outline-primary focus:-outline-offset-2"
+                className="textarea w-full text-base"
                 rows={2}
                 autoFocus
                 disabled={isUpdating}

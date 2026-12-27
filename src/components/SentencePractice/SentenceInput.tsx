@@ -126,7 +126,7 @@ export const SentenceInput = ({
           onKeyDown={handleKeyDown}
           placeholder={t("practice.sentence.inputPlaceholder")}
           aria-label={t("practice.sentence.inputTitle")}
-          className="textarea h-40 w-full text-base focus:border-transparent focus:shadow-none focus:outline-primary focus:-outline-offset-2"
+          className="textarea h-40 w-full text-base"
           disabled={isProcessing}
         />
         {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
