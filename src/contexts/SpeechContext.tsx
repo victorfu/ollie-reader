@@ -6,16 +6,14 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
-import type { TTSEngine, TTSMode } from "../types/pdf";
+import type { TTSMode } from "../types/pdf";
 import {
   SpeechContext,
   type SpeakOptions,
   type SpeechContextType,
 } from "./SpeechContextType";
-import { API_BASE_URL, ETTS_API_BASE_URL, ETTS_PATH } from "../constants/api";
+import { fetchTTSBlob } from "../services/ttsAudio";
 import { useSettings } from "../hooks/useSettings";
-import { ttsCache } from "../services/ttsCache";
-import { apiFetch } from "../utils/apiUtil";
 import { isAbortError } from "../utils/errorUtils";
 
 interface SpeechProviderProps {
@@ -31,83 +29,6 @@ interface PendingAsyncSpeech {
   browserPaused?: boolean;
   resolve: () => void;
   reject: (error: Error) => void;
-}
-
-/**
- * Fetch TTS audio blob from API or cache
- */
-async function fetchTTSBlob(
-  text: string,
-  speechRate: number,
-  engine: TTSEngine,
-  signal: AbortSignal,
-): Promise<Blob> {
-  const openai = engine === "openai";
-  // OpenAI audio is always synthesized at natural speed. Adjust it locally.
-  const cacheKey = openai
-    ? ttsCache.getCacheKey(text.trim(), 1, engine, "gpt-realtime-2.1-mini:marin:v1")
-    : ttsCache.getCacheKey(text, speechRate, "edge");
-
-  const pendingRequest = ttsCache.getPendingRequest(cacheKey);
-  if (pendingRequest) {
-    try {
-      const blob = await pendingRequest;
-      signal?.throwIfAborted();
-      return blob;
-    } catch (error) {
-      // A same-key request may belong to the operation that was just stopped.
-      // The latest caller must retry instead of inheriting that AbortError.
-      if (signal?.aborted || !isAbortError(error)) throw error;
-    }
-  }
-
-  const cachedBlob = await ttsCache.get(cacheKey);
-  signal?.throwIfAborted();
-  if (cachedBlob) {
-    return cachedBlob;
-  }
-
-  const fetchPromise = (async () => {
-    const options = {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal,
-      body: JSON.stringify(openai ? { text: text.trim() } : { text, speed: speechRate }),
-    };
-    const response = openai
-      ? await apiFetch(`${API_BASE_URL}/api/openai/speech`, {
-          ...options, includeAuthToken: true, includeAppCheckToken: true,
-        })
-      : await apiFetch(`${ETTS_API_BASE_URL}${ETTS_PATH}`, options);
-
-    if (!response.ok) {
-      let message = `TTS API 錯誤: ${response.status}`;
-      try {
-        const body: unknown = await response.json();
-        if (body && typeof body === "object" && "detail" in body &&
-          typeof body.detail === "string" && body.detail.trim()) {
-          message = body.detail;
-        }
-      } catch (error) {
-        if (isAbortError(error)) throw error;
-      }
-      signal?.throwIfAborted();
-      throw new Error(message);
-    }
-
-    const blob = await response.blob();
-    signal.throwIfAborted();
-    if (openai && (blob.type !== "audio/wav" || blob.size <= 44)) {
-      throw new Error("OpenAI 語音格式錯誤");
-    }
-    await ttsCache.set(cacheKey, blob);
-    signal?.throwIfAborted();
-    return blob;
-  })();
-
-  ttsCache.setPendingRequest(cacheKey, fetchPromise);
-
-  return fetchPromise;
 }
 
 export const SpeechProvider = ({ children }: SpeechProviderProps) => {
@@ -368,7 +289,8 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       const generation = speechGenerationRef.current;
 
       const useAudio = options?.loadAudio || ttsMode === "api";
-      const timeout = options?.loadAudio || (useAudio && ttsEngine === "openai") ? 210_000 : SPEECH_TIMEOUT_MS;
+      const usesLocalRate = options?.loadAudio ? !options.rateAlreadyApplied : ttsEngine === "openai";
+      const timeout = useAudio && usesLocalRate ? 210_000 : SPEECH_TIMEOUT_MS;
       const startTimeout = () => window.setTimeout(() => {
         if (!isCurrentOperation(generation)) return;
         if (options?.loadAudio) settleAsyncSpeech(generation, new Error(SPEECH_PLAYBACK_FAILED));
@@ -424,7 +346,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
                 (err) => {
                   settleAsyncSpeech(generation, err);
                 },
-                options?.loadAudio ? true : undefined,
+                usesLocalRate,
               );
               if (isCurrentOperation(generation) && currentAudioRef.current) ready(currentAudioRef.current);
             } catch (err) {

@@ -1,7 +1,14 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { fetchTTSBlob } from "../services/ttsAudio";
 import { getPracticeAudio } from "../services/speechDemo";
 import type { PracticeSentence, Speech, SpeechStyle } from "../types/sentencePractice";
 import { useSpeechState } from "./useSpeechState";
+
+interface Prefetch {
+  key: string;
+  controller: AbortController;
+  audio: Promise<Blob | null>;
+}
 
 interface Playback {
   id: string;
@@ -11,9 +18,11 @@ interface Playback {
 }
 
 export function useSentencePlayback(speech: Speech | undefined, sentences: PracticeSentence[], style: SpeechStyle) {
-  const { speakAsync, stopSpeaking, isLoadingAudio, isSpeaking, ttsMode, ttsEngine } = useSpeechState();
+  const { speakAsync, stopSpeaking, isLoadingAudio, isSpeaking, ttsMode, ttsEngine, speechRate } = useSpeechState();
   const useDemoAudio = style !== "natural" || (ttsMode === "api" && ttsEngine === "openai");
   const [playback, setPlayback] = useState<Playback | null>(null);
+  const [ready, setReady] = useState<Playback | null>(null);
+  const prefetched = useRef<Prefetch | null>(null);
   const [pauseReason, setPauseReason] = useState<"manual" | "lookup" | null>(null);
   const paused = pauseReason !== null;
   const control = useRef<((paused: boolean) => void) | null>(null);
@@ -67,19 +76,64 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
     if (open ? !paused : pauseReason === "lookup") togglePause("lookup");
   }
 
+  // Keep one clip across the sentence gap and manual next-button debounce.
+  // Use values rather than array identity so loading more pages doesn't restart it.
+  const next = all ? sentences[index + 1] : undefined;
+  const nextText = next?.english;
+  const source = useDemoAudio ? "demo" : ttsMode === "api" ? `edge:${speechRate}` : null;
+  const key = all && source !== null ? JSON.stringify([scope, source, line.id, english]) : null;
+  const nextKey = key && next?.id && nextText && next.userId === userId && next.speechId === speechId
+    ? JSON.stringify([scope, source, next.id, nextText]) : null;
+
+  useEffect(() => () => prefetched.current?.controller.abort(), []);
+
+  useEffect(() => {
+    const slot = prefetched.current;
+    if (slot) {
+      if (slot.key === key) return; // The foreground request will take ownership.
+      if (slot.key === nextKey && playback?.stage !== "navigating") return;
+      slot.controller.abort();
+      prefetched.current = null;
+    }
+    if (!nextKey || !nextText || !userId || !speechId || paused || ready !== playback) return;
+
+    const controller = new AbortController();
+    const audio = useDemoAudio
+      ? getPracticeAudio(userId, speechId, nextText, controller.signal, style)
+      : fetchTTSBlob(nextText, speechRate, "edge", controller.signal, userId);
+    // A speculative failure must not interrupt this sentence. Retry on demand.
+    prefetched.current = { key: nextKey, controller, audio: audio.catch(() => null) };
+  }, [key, nextKey, nextText, userId, speechId, paused, playback, ready, useDemoAudio, style, speechRate]);
+
   // One owner for both single and sequential playback, including pending synthesis.
   useEffect(() => {
     if (!playback || playback.stage || !english || !userId || !speechId) return;
     let cancelled = false;
     let pending = true;
     const onReady = (setAudioPaused: (paused: boolean) => void) => {
-      if (!cancelled) control.current = setAudioPaused;
+      if (cancelled) return;
+      control.current = setAudioPaused;
+      if (playback.all) setReady(playback);
     };
-    const loadAudio = !useDemoAudio ? undefined : (signal: AbortSignal) =>
-      getPracticeAudio(userId, speechId, english, signal, style, () => {
+    const slot = prefetched.current?.key === key ? prefetched.current : null;
+    if (slot) prefetched.current = null;
+    const loadAudio = !useDemoAudio && !key ? undefined : async (signal: AbortSignal) => {
+      if (slot) {
+        const abort = () => slot.controller.abort();
+        signal.addEventListener("abort", abort, { once: true });
+        const audio = await slot.audio;
+        signal.removeEventListener("abort", abort);
+        signal.throwIfAborted();
+        if (audio) return audio;
+      }
+      if (!useDemoAudio) return fetchTTSBlob(english, speechRate, "edge", signal, userId);
+      return getPracticeAudio(userId, speechId, english, signal, style, () => {
         if (!cancelled) setGenerating(playback);
       });
-    speakAsync(english, { reportErrors: true, loadAudio, onReady }).then(() => {
+    };
+    speakAsync(english, {
+      reportErrors: true, loadAudio, onReady, rateAlreadyApplied: !!loadAudio && !useDemoAudio,
+    }).then(() => {
       pending = false;
       if (cancelled) return;
       if (playback.all) {
@@ -96,7 +150,7 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
       control.current = null;
       if (pending) stopSpeaking();
     };
-  }, [english, userId, speechId, playback, speakAsync, stopSpeaking, style, useDemoAudio]);
+  }, [english, userId, speechId, playback, speakAsync, stopSpeaking, style, useDemoAudio, key, speechRate]);
 
   const phase: "failed" | "generating" | "loading" | "playing" | undefined = playback?.stage === "failed" ? "failed"
     : paused || playback?.stage ? undefined
