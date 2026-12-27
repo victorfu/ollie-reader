@@ -282,7 +282,12 @@ export const SentencePractice = () => {
   const handleEdit = async (id: string, newEnglish: string) => {
     const result = await editSentence(id, newEnglish);
 
-    if (result.success) {
+    if (result.success && result.translationFailed) {
+      setToastMessage({
+        message: <T k="practice.sentence.msg.updatedNoTranslation" />,
+        type: "info",
+      });
+    } else if (result.success) {
       setToastMessage({
         message: <T k="practice.sentence.updated" />,
         type: "success",

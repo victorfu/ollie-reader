@@ -379,7 +379,7 @@ export const useSentencePractice = (speechId: string | null) => {
     async (
       sentenceId: string,
       newEnglish: string,
-    ): Promise<{ success: boolean; message?: string }> => {
+    ): Promise<{ success: boolean; message?: string; translationFailed?: boolean }> => {
       if (!userId || !speechId || !ownerKey) {
         return { success: false, message: tRef.current("practice.sentence.msg.notSignedIn") };
       }
@@ -390,49 +390,52 @@ export const useSentencePractice = (speechId: string | null) => {
       aiOperationControllerRef.current = controller;
       setProcessingOwnerKey(operationOwnerKey);
 
-      try {
-        const newChinese = await translateSingle(
-          newEnglish,
-          controller.signal,
+      const applyUpdates = async (
+        updates: Partial<Pick<PracticeSentence, "english" | "chinese">>,
+      ) => {
+        await updateSentence(sentenceId, updates);
+        if (!isActiveOwner(operationOwnerKey)) return;
+        setViewState((previous) =>
+          previous.ownerKey === operationOwnerKey
+            ? {
+                ...previous,
+                sentences: previous.sentences.map((sentence) =>
+                  sentence.id === sentenceId
+                    ? { ...sentence, ...updates, updatedAt: new Date() }
+                    : sentence,
+                ),
+              }
+            : previous,
         );
-        if (controller.signal.aborted) {
-          return { success: false, message: tRef.current("practice.sentence.msg.cancelled") };
-        }
-        if (!newChinese) return { success: false, message: tRef.current("practice.sentence.msg.translateFailed") };
+      };
 
-        await updateSentence(sentenceId, {
-          english: newEnglish,
-          chinese: newChinese,
-        });
-
-        if (isActiveOwner(operationOwnerKey)) {
-          setViewState((previous) =>
-            previous.ownerKey === operationOwnerKey
-              ? {
-                  ...previous,
-                  sentences: previous.sentences.map((sentence) =>
-                    sentence.id === sentenceId
-                      ? {
-                          ...sentence,
-                          english: newEnglish,
-                          chinese: newChinese,
-                          updatedAt: new Date(),
-                        }
-                      : sentence,
-                  ),
-                }
-              : previous,
-          );
+      try {
+        // The wording is saved on its own first, so a translation outage
+        // never blocks or discards the edit.
+        try {
+          await applyUpdates({ english: newEnglish });
+        } catch (err) {
+          console.error("Failed to edit sentence:", err);
+          const message = err instanceof Error ? err.message : tRef.current("practice.sentence.updateFailed");
+          return { success: false, message };
         }
 
-        return { success: true, message: tRef.current("practice.sentence.msg.updated") };
-      } catch (err) {
-        if (controller.signal.aborted) {
-          return { success: false, message: tRef.current("practice.sentence.msg.cancelled") };
+        try {
+          const newChinese = await translateSingle(newEnglish, controller.signal);
+          if (newChinese && !controller.signal.aborted) {
+            await applyUpdates({ chinese: newChinese });
+            return { success: true, message: tRef.current("practice.sentence.msg.updated") };
+          }
+        } catch (err) {
+          if (!controller.signal.aborted) {
+            console.error("Failed to translate edited sentence:", err);
+          }
         }
-        console.error("Failed to edit sentence:", err);
-        const message = err instanceof Error ? err.message : tRef.current("practice.sentence.updateFailed");
-        return { success: false, message };
+        return {
+          success: true,
+          translationFailed: true,
+          message: tRef.current("practice.sentence.msg.updatedNoTranslation"),
+        };
       } finally {
         if (aiOperationControllerRef.current === controller) {
           aiOperationControllerRef.current = null;

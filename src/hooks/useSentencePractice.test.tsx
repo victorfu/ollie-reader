@@ -318,4 +318,72 @@ describe("useSentencePractice operation ownership", () => {
       "a-1",
     ]);
   });
+
+  describe("editSentence", () => {
+    const loadOne = async () => {
+      mocks.getSpeechSentences.mockResolvedValue({
+        sentences: [sentence("a-1", "speech-a")],
+        hasMore: false,
+        lastDocId: "a-1",
+      });
+      mocks.updateSentence.mockResolvedValue(undefined);
+      await renderSpeech("speech-a");
+    };
+
+    const edit = async () => {
+      let result!: Awaited<ReturnType<HookValue["editSentence"]>>;
+      await act(async () => {
+        result = await current.editSentence("a-1", "New English");
+      });
+      return result;
+    };
+
+    it("saves the English before translating and then stores the translation", async () => {
+      await loadOne();
+      const translating = deferred<string | null>();
+      mocks.translateWithAI.mockReturnValue(translating.promise);
+
+      let editPromise!: ReturnType<HookValue["editSentence"]>;
+      await act(async () => {
+        editPromise = current.editSentence("a-1", "New English");
+      });
+      expect(mocks.updateSentence).toHaveBeenCalledExactlyOnceWith("a-1", { english: "New English" });
+      expect(current.sentences[0]).toMatchObject({ english: "New English", chinese: "a-1 Chinese" });
+
+      let result!: Awaited<typeof editPromise>;
+      await act(async () => {
+        translating.resolve("新的中文");
+        result = await editPromise;
+      });
+      expect(result).toMatchObject({ success: true });
+      expect(result.translationFailed).toBeFalsy();
+      expect(mocks.updateSentence).toHaveBeenLastCalledWith("a-1", { chinese: "新的中文" });
+      expect(current.sentences[0]).toMatchObject({ english: "New English", chinese: "新的中文" });
+    });
+
+    it.each([
+      ["throws", () => mocks.translateWithAI.mockRejectedValue(new Error("伺服器錯誤，請稍後再試"))],
+      ["returns nothing", () => mocks.translateWithAI.mockResolvedValue(null)],
+    ])("keeps the saved English when translation %s", async (_name, failTranslation) => {
+      await loadOne();
+      failTranslation();
+
+      const result = await edit();
+
+      expect(result).toMatchObject({ success: true, translationFailed: true });
+      expect(mocks.updateSentence).toHaveBeenCalledExactlyOnceWith("a-1", { english: "New English" });
+      expect(current.sentences[0]).toMatchObject({ english: "New English", chinese: "a-1 Chinese" });
+    });
+
+    it("reports a failure without translating when the save fails", async () => {
+      await loadOne();
+      mocks.updateSentence.mockRejectedValue(new Error("offline"));
+
+      const result = await edit();
+
+      expect(result).toMatchObject({ success: false, message: "offline" });
+      expect(mocks.translateWithAI).not.toHaveBeenCalled();
+      expect(current.sentences[0]).toMatchObject({ english: "a-1 English" });
+    });
+  });
 });
