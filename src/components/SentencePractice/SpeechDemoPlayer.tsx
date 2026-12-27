@@ -26,13 +26,12 @@ const rateLabel = (percent: number) => `${percent / 100}×`;
 interface SpeechDemoPlayerProps {
   url: string;
   userId: string;
-  title: string;
   recording: Blob;
   script: string;
   initialCarMode?: boolean;
 }
 
-export function SpeechDemoPlayer({ url, userId, title, recording, script, initialCarMode = false }: SpeechDemoPlayerProps) {
+export function SpeechDemoPlayer({ url, userId, recording, script, initialCarMode = false }: SpeechDemoPlayerProps) {
   const { t } = useLanguage();
   const key = `ollie:speechDemoSpeed:${userId}`;
   const audio = useRef<HTMLAudioElement>(null);
@@ -156,7 +155,7 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script, initia
         {carMode && (
           <div className="flex h-full min-h-0 flex-col gap-1 p-3 sm:px-6">
             <header className="flex shrink-0 items-center gap-3">
-              <span className="min-w-0 flex-1 truncate text-sm text-slate-300">{title}</span>
+              <span className="flex-1" />
               <button type="button" aria-pressed={highlightWord}
                 aria-label={t("practice.demo.highlight")}
                 className="grid size-12 place-items-center rounded-xl bg-white/10 aria-pressed:text-yellow-300"
@@ -169,10 +168,9 @@ export function SpeechDemoPlayer({ url, userId, title, recording, script, initia
               {captionLine(highlightWord ? captions.active : -1)}
             </div>
             <footer className="shrink-0">
-              <div className="flex flex-wrap justify-center gap-x-3 text-center text-xs text-slate-300">
-                {captionStatus && <span>{captionStatus}</span>}
-                {failed && <span role="alert">{t("practice.demo.playFailed")}</span>}
-              </div>
+              {failed && (
+                <p role="alert" className="text-center text-xs text-slate-300">{t("practice.demo.playFailed")}</p>
+              )}
               <div className="flex items-center gap-3 text-base tabular-nums">
                 <span>{formatTime(time)}</span>
                 <input type="range" aria-label={t("listening.player.progress")} min={0} max={duration}

@@ -13,7 +13,7 @@ const button = (name: string) =>
 
 const recording = new Blob(["test"]);
 function mount(userId = "reader") {
-  act(() => root.render(<SpeechDemoPlayer key={userId} url="blob:demo" userId={userId} title="Practice" recording={recording} script="Hello everyone. Good morning." />));
+  act(() => root.render(<SpeechDemoPlayer key={userId} url="blob:demo" userId={userId} recording={recording} script="Hello everyone. Good morning." />));
   const audio = host.querySelector("audio")!;
   Object.defineProperty(audio, "duration", { value: 12 });
   act(() => audio.dispatchEvent(new Event("durationchange")));
@@ -94,6 +94,8 @@ it("shares playback, speed and synchronized captions across the car dialog", asy
   act(() => car.click());
   expect(dialog.open).toBe(true);
   expect(dialog.querySelector('[aria-current="true"]')?.textContent).toBe("Good");
+  // The car screen shows only the English script, without the caption notice.
+  expect(dialog.textContent).not.toContain("字幕");
   const select = dialog.querySelector("select")!;
   act(() => {
     select.value = "70";

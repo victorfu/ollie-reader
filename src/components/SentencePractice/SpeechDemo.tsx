@@ -195,7 +195,6 @@ export function SpeechDemo({ speech, disabled }: { speech: Speech; disabled: boo
                 initialCarMode={state.carMode}
                 url={state.url}
                 userId={speech.userId}
-                title={title}
                 script={state.result.text}
                 recording={state.result.audio}
               />
