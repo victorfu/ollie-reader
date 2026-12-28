@@ -201,3 +201,32 @@ it('does not count a frozen audio clock after source completion', async () => {
   expect(f.sheet.rows).toHaveLength(1)
   expect(f.sheet.exportCsv(false)).toContain(',incomplete,')
 })
+
+it.each([
+  ['t1', 'NaN'], ['t2', 'Infinity'], ['t3', '-Infinity'], ['t4', 'invalid'], ['t5', ' '],
+  ['format', '-1'], ['stale', '1.5'], ['extra', 'NaN'],
+])('rejects invalid %s values in a complete CSV', (column, value) => {
+  const sheet = run(false)
+  sheet.update({ kind: 'end' })
+  const lines = sheet.exportCsv(false).split('\n')
+  const fields = lines[1]!.split(',')
+  fields[lines[0]!.split(',').indexOf(column)] = value
+  lines[1] = fields.join(',')
+  incomplete(lines.join('\n'))
+})
+
+it('keeps the playback clock origin across samples for a delayed VAD event', async () => {
+  const f = await audioFixture()
+  await f.finishAudio()
+  await f.finishWindow()
+  expect(f.sheet.rows).toHaveLength(2)
+  f.sheet.update({ kind: 'previous', turn: 1, audioStartMs: 0 })
+  f.sheet.update({ kind: 'format', turn: 1 })
+  f.sheet.update({ kind: 'previous', turn: 2, audioStartMs: 6000 })
+  f.sheet.update({ kind: 'stale', turn: 2 })
+  expect(f.sheet.rows[0]?.format).toBe(1)
+  expect(f.sheet.rows[1]?.format).toBeUndefined()
+  expect(f.sheet.rows[1]?.stale).toBe(1)
+  f.controller.abort()
+  await f.result
+})

@@ -6,7 +6,8 @@ export type Stamp = { t1?: number; t2?: number; t3?: number; t4?: number; t5?: n
 export type Update =
   | { kind: 'cards'; turn: number; cards: Cards; stamp: Stamp }
   | { kind: 'timing'; turn: number; stamp: { t1: number } | { t2: number } }
-  | { kind: 'previous' | 'stale'; turn?: number }
+  | { kind: 'previous'; turn: number; audioStartMs?: number }
+  | { kind: 'stale'; turn?: number }
   | { kind: 'format'; turn: number }
   | { kind: 'thinking' | 'ready' | 'failed' }
   | { kind: 'usage'; totals: Totals; unsettled: boolean }
@@ -14,6 +15,7 @@ export type Update =
 export interface RealtimeEvent {
   type: string
   item_id?: string
+  audio_start_ms?: number
   response_id?: string
   response?: { id: string; status?: string; usage?: Usage }
   delta?: string
@@ -40,7 +42,7 @@ export function turns(model: string, emit: (update: Update) => void, now = clock
     if (type === 'error') return emit({ kind: 'failed' })
     if (type === 'input_audio_buffer.speech_started' && item && !started.has(item)) {
       started.set(item, ++epoch)
-      emit({ kind: 'previous', turn: epoch })
+      emit({ kind: 'previous', turn: epoch, audioStartMs: event.audio_start_ms })
     }
     if (type === 'input_audio_buffer.speech_stopped' && item) {
       const turn = started.get(item)

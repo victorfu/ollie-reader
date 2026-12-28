@@ -218,3 +218,45 @@ it('records the first nonempty late delta and its format once for an interrupted
   expect(sheet.rows[0]).toEqual({ index: 0, t0: 1000, t1: 1200, t2: 5250, format: 1, stale: 3 })
   expect(sheet.rows[1]).toMatchObject({ t1: 5100, t2: 5400, r1: 'Yes.' })
 })
+
+it('binds a late speech_started to the audio that produced it, even after the next sample was queued', () => {
+  const sheet = createScoreSheet()
+  let time = 0
+  const send = turns('mock', e => {
+    sheet.update(e)
+    if (e.kind === 'cards') sheet.paint(e.turn, e.cards, time + 20)
+  }, () => time)
+  function answer(id: string, audio_start_ms: number, text: string) {
+    send({ type: 'input_audio_buffer.speech_started', item_id: id, audio_start_ms })
+    send({ type: 'input_audio_buffer.speech_stopped', item_id: id })
+    send({ type: 'response.created', response: { id } })
+    send({ type: 'response.output_text.delta', response_id: id, delta: 'R1|' + text + '\n' })
+    send({ type: 'response.done', response: { id, status: 'completed' } })
+  }
+  sheet.update({ kind: 'sample', index: 0, t0: 1000, audio: { startMs: 100, endMs: 1000 } })
+  sheet.update({ kind: 'sample', index: 1, t0: 7000, audio: { startMs: 5800, endMs: 7000 } })
+  time = 5710
+  answer('late', 0, 'First.')
+  time = 7400
+  answer('current', 5500, 'Second.')
+  expect(sheet.rows[0]).toMatchObject({ r1: 'First.', t4: 5730 })
+  expect(sheet.rows[1]).toMatchObject({ r1: 'Second.', t4: 7420 })
+  expect(summarize(sheet.rows)).toMatchObject({ early: 0, missed: 0, falseTriggers: 0, timeouts: 1 })
+})
+
+it.each([undefined, NaN, -1, 3000])('rejects a live run with an unassignable speech start %s', audioStartMs => {
+  const sheet = createScoreSheet()
+  for (let i = 0; i < 5; i++) {
+    const t0 = i * 6000 + 1000
+    sheet.update({ kind: 'sample', index: i, t0, audio: { startMs: t0 - 900, endMs: t0 } })
+  }
+  sheet.update({ kind: 'previous', turn: 1, audioStartMs })
+  sheet.update({ kind: 'format', turn: 1 })
+  sheet.update({ kind: 'end' })
+  expect(sheet.rows.every(row => row.format == null)).toBe(true)
+  expect(sheet.exportCsv(false)).toContain(',incomplete,')
+  sheet.reset()
+  for (let i = 0; i < 5; i++) sheet.update({ kind: 'sample', index: i, t0: i * 6000 + 1000 })
+  sheet.update({ kind: 'end' })
+  expect(sheet.exportCsv(false)).toContain(',complete,')
+})

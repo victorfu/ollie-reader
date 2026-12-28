@@ -2,8 +2,10 @@ import type { Secret } from './api'
 import type { Target } from './policy'
 import type { Update } from './turns'
 
-export type Notice = Update | { kind: 'error'; reason: string } |
-  { kind: 'sample'; index: number; t0: number } | { kind: 'end' }
+export type PlaybackEvent =
+  | { kind: 'sample'; index: number; t0: number; audio?: { startMs: number; endMs: number } }
+  | { kind: 'end' }
+export type Notice = Update | { kind: 'error'; reason: string } | PlaybackEvent
 export type Phase = 'idle' | 'starting' | 'listening' | 'responding' | 'stopping' | 'error'
 
 export class Lesson {

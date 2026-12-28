@@ -41,6 +41,8 @@ export function csv(rows: Row[], complete = false) {
 
 export function createScoreSheet() {
   const rows: Row[] = []
+  const playback: { row: Row; startMs: number; endMs: number }[] = []
+  let reliable = true
   let status: 'active' | 'stopped' | 'ended' = 'active'
   const byTurn = new Map<number, { row: Row; timed?: boolean; scored?: boolean; cards?: WeakMap<Cards, Stamp> }>()
   return {
@@ -48,12 +50,14 @@ export function createScoreSheet() {
     exportCsv(full: boolean) {
       // The last sample is announced before playback. Only the subsequent
       // end event confirms that its full response window actually elapsed.
-      const complete = status === 'ended' && matchesRun(rows, full)
+      const complete = status === 'ended' && reliable && matchesRun(rows, full)
       const all = sequence(full).map((index, i) => rows[i] ?? { index, t0: 0 })
       return csv(all, complete)
     },
     reset() {
       status = 'active'
+      reliable = true
+      playback.length = 0
       rows.length = 0
       byTurn.clear()
     },
@@ -69,13 +73,27 @@ export function createScoreSheet() {
         return
       }
       if (e.kind === 'sample') {
-        rows.push({ index: e.index, t0: e.t0 })
+        const row = { index: e.index, t0: e.t0 }
+        rows.push(row)
+        if (e.audio) playback.push({ row, ...e.audio })
+        return
       }
       if (!('turn' in e) || e.turn == null) return
-      // Bind at speech_started, before the next sample can be queued.
       if (e.kind === 'previous') {
-        const row = rows.at(-1)
-        if (row) byTurn.set(e.turn, { row })
+        // Only the synchronous mock replay has no audio timeline. Live
+        // speech_started can arrive after another sample has been scheduled.
+        const start = e.audioStartMs
+        let row = rows.at(-1)
+        if (playback.length) {
+          // Server VAD includes up to 300 ms of prefix. Allow 250 ms
+          // clock/transport skew, much less than the 4.8 s between samples.
+          const matches = start != null && Number.isSafeInteger(start) && start >= 0
+            ? playback.filter(p => start >= p.startMs - 300 - 250 && start <= p.endMs + 250)
+            : []
+          row = matches.length === 1 ? matches[0]!.row : undefined
+        }
+        if (!row) reliable = false
+        else byTurn.set(e.turn, { row })
         return
       }
       const entry = byTurn.get(e.turn)

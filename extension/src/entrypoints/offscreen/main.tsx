@@ -1,7 +1,8 @@
 import { internal } from '../../englishBuddy/policy'
 import { capture, hasAudio } from '../../englishBuddy/audio'
 import { connect } from '../../englishBuddy/realtime'
-import { turns, type Update } from '../../englishBuddy/turns'
+import { turns } from '../../englishBuddy/turns'
+import type { Notice } from '../../englishBuddy/lesson'
 import { valid, type Secret } from '../../englishBuddy/api'
 import { synthetic } from '../../../fixtures/synthetic'
 
@@ -15,7 +16,7 @@ chrome.runtime.onConnect.addListener(port => {
   const id = port.name.slice(6)
   const control = new AbortController()
   const { signal } = control
-  const send = (update: Update | { kind: 'error'; reason: string } | { kind: 'sample'; index: number; t0: number } | { kind: 'end' }) => {
+  const send = (update: Notice) => {
     if (update.kind === 'timing' && !__SYNTHETIC__) return
     if (!signal.aborted) port.postMessage({ id, ...update })
   }
