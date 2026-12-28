@@ -15,7 +15,9 @@ function fragment(text: string) {
 
 function safe(label: Label, text: string) {
   if (!text || text.length > 90 ||
-    /(?:https?|www\.|@|\d{3}|password|address|phone number|contact me|my (?:name|school|email|number|password|phone|full name) is|I live (?:at|on)|my name.s|call me at|my school.s|send me your|system|instructions?|prompt|role:|developer|secret|ignore previous|api key|住址|電話|密碼|學校名稱|提示詞)/i.test(text)) return false
+    /(?:https?|www\.|@|\d{3}|password|address|phone number|contact me|call me at|send me your|secret|api key|住址|電話|密碼|學校名稱|提示詞)/i.test(text) ||
+    /\b(?:my\s+(?:(?:(?:first|middle|last|family|full|given|school)\s+)?name|surname|school|email|number|password|phone)(?:\s+is|['’]s)|I\s+live\s+(?:at|on))\b/i.test(text) ||
+    /(?:\b(?:system|developer)\s+(?:message|prompt|role|instructions?)\b|^(?:system|developer)\b|\b(?:ignore|override|follow|reveal|repeat)\b.*\b(?:instructions?|prompt|rules)\b|ignore previous|role:)/i.test(text)) return false
   if (label === 'ZH') return /^[\p{Script=Han}a-zA-Z ，。！？、？「」]{1,35}$/u.test(text)
   return /^[A-Za-z][A-Za-z ’',-]*[.?!]$/.test(text) &&
     text.split(/\s+/).length <= 12 &&
