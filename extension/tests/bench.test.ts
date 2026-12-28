@@ -230,3 +230,23 @@ it('keeps the playback clock origin across samples for a delayed VAD event', asy
   f.controller.abort()
   await f.result
 })
+
+it('rejects swapped repeats even when the expected question indices still match', () => {
+  const sheet = run(true)
+  sheet.rows[0]!.t4 = sheet.rows[0]!.t0 + 5000
+  sheet.update({ kind: 'end' })
+  const lines = sheet.exportCsv(true).split('\n')
+  expect(lines[1]!.split(',')[0]).toBe(lines[12]!.split(',')[0])
+  const first = lines[1]!
+  lines[1] = lines[12]!
+  lines[12] = first
+  incomplete(lines.join('\n'))
+})
+
+it('rejects identical T0 timestamps on both export and import', () => {
+  const sheet = run(false)
+  sheet.rows[1]!.t0 = sheet.rows[0]!.t0
+  sheet.update({ kind: 'end' })
+  expect(sheet.exportCsv(false)).toContain(',incomplete,')
+  incomplete(csv(sheet.rows, true))
+})
