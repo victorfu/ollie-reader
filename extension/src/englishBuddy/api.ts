@@ -15,6 +15,7 @@ export async function mint(user: Login, current: () => boolean, signal: AbortSig
   for (const refresh of [false, true]) {
     check()
     const token = await user.getIdToken(refresh).catch(error => {
+      check()
       if (/user-disabled|user-token-expired|invalid-user-token|requires-recent-login/.test(String(error))) throw Error('login')
       throw Error('network')
     })

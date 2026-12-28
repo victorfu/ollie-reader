@@ -9,11 +9,6 @@ import { replay } from '../fixtures/replay'
 import { turns } from '../src/englishBuddy/turns'
 import { m } from '../src/i18n/messages/buddy'
 
-vi.mock('../src/englishBuddy/auth', () => ({
-  authAdapter: () => ({ ready: Promise.resolve(), watch: () => () => {}, current: () => ({ uid: 'test' }) }),
-}))
-vi.mock('../src/englishBuddy/api', () => ({ mint: async () => ({ clientSecret: 'ek_test' }) }))
-
 let root: Root
 vi.mock('react-dom/client', async importOriginal => {
   const { createRoot } = await importOriginal<typeof import('react-dom/client')>()
@@ -39,9 +34,10 @@ const status = () => document.querySelector('[role="status"]')?.textContent
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 async function mount() {
+  const mint = vi.fn().mockResolvedValue({ secret: { clientSecret: 'ek_test' } })
   const retry = vi.fn<() => Promise<boolean>>()
   let target = { id: 'old', pending: false, allowed: true, win: 1, tab: 2 }
-  let sync: () => Promise<void>
+  let sync: (changes?: Record<string, unknown>) => Promise<void>
   let receive: (message: unknown) => void
   const port = {
     onDisconnect: { addListener: vi.fn() },
@@ -56,18 +52,25 @@ async function mount() {
     } },
     runtime: {
       connect: () => port,
-      sendMessage: async ({ op }: { op: string }) => op === 'retry' ? retry() : true,
+      sendMessage: async ({ op }: { op: string }) => op === 'retry' ? retry() : op === 'mint' ? mint() : true,
     },
   })
   await act(async () => { await import('../src/entrypoints/sidepanel/main') })
   const accept = turns(rates.model, event => receive({ id: target.id, ...event }))
   return {
-    port, retry,
+    port, retry, mint,
     accept,
-    async start() {
-      target = { ...target, id: 'new', pending: true }
+    async start(ready = true) {
+      target = { ...target, id: 'new', win: 1, pending: true }
       await act(async () => { await sync() })
-      act(() => receive({ id: target.id, kind: 'ready' }))
+      if (ready) act(() => receive({ id: target.id, kind: 'ready' }))
+    },
+    async leave() {
+      target = { ...target, pending: false, win: 2 }
+      await act(async () => { await sync({ target: {} }) })
+    },
+    async changeAccount(reason?: string) {
+      await act(async () => { await sync({ buddyAuthRevision: { newValue: { reason } } }) })
     },
     speak(index: number, id: string) { act(() => replay(index, id, accept)) },
   }
@@ -231,4 +234,22 @@ it('cancels the old second frame when the next run reuses the same turn', async 
   await tick(16)
   expect(f.paint).toHaveBeenCalledOnce()
   expect(f.sheet.rows[0]!.r1).toBe('New.')
+})
+
+it.each(['target-first', 'auth-first'])('retains the re-login hint when Firebase expires during mint (%s)', async order => {
+  const f = await mount()
+  const pending = Promise.withResolvers<{ error: string }>()
+  f.mint.mockReturnValueOnce(pending.promise)
+  await f.start(false)
+  expect(status()).toBe(m.starting)
+  if (order === 'target-first') await f.leave()
+  await f.changeAccount('login')
+  if (order === 'auth-first') await f.leave()
+  await act(async () => pending.resolve({ error: 'network' }))
+  expect(status()).toBe(m.error)
+  expect(document.querySelector('[role=alert]')?.textContent).toBe(m.login)
+  expect(f.port.postMessage).not.toHaveBeenCalled()
+  await f.changeAccount()
+  expect(status()).toBe(m.idle)
+  expect(document.querySelector('[role=alert]')?.textContent).not.toBe(m.login)
 })

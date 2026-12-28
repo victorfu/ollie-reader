@@ -11,28 +11,21 @@ beforeEach(() => { vi.useFakeTimers(); secret.expiresAt = Math.floor(Date.now() 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 function fixture() {
-  let uid: string | undefined = 'A'
-  let notify: (uid?: string) => void
   let disconnect: () => void
   let update: (e: unknown) => void
-  const auth = {
-    ready: Promise.resolve(), current: () => uid ? { uid, getIdToken: vi.fn() } : null,
-    watch(fn: typeof notify) { notify = fn; return vi.fn() },
-  }
   const port = { disconnect: vi.fn(), postMessage: vi.fn(),
     onDisconnect: { addListener(fn: typeof disconnect) { disconnect = fn } },
     onMessage: { addListener(fn: typeof update) { update = fn } } }
   const deps = {
-    auth, worker: vi.fn().mockResolvedValue(true), mint: vi.fn().mockResolvedValue(secret),
+    worker: vi.fn().mockResolvedValue(true), mint: vi.fn().mockResolvedValue(secret),
     open: vi.fn().mockReturnValue(port), state: vi.fn(), update: vi.fn(), reset: vi.fn(),
   }
-  return { deps, port, lesson: new Lesson(deps), change(next?: string) { uid = next; notify(uid) },
+  return { deps, port, lesson: new Lesson(deps),
     disconnect: () => disconnect(), send: (e: unknown) => update(e) }
 }
-it.each(['auth', 'worker', 'mint', 'capture', 'ready'])('Stop during %s is idempotent and discards late work', async stage => {
+it.each(['worker', 'mint', 'capture', 'ready'])('Stop during %s is idempotent and discards late work', async stage => {
   const f = fixture()
   const gate = Promise.withResolvers<void>()
-  if (stage === 'auth') f.deps.auth.ready = gate.promise
   if (stage === 'worker') f.deps.worker.mockReturnValueOnce(gate.promise.then(() => true))
   if (stage === 'mint') f.deps.mint.mockReturnValueOnce(gate.promise.then(() => secret))
   const pending = f.lesson.start(target)
@@ -42,7 +35,7 @@ it.each(['auth', 'worker', 'mint', 'capture', 'ready'])('Stop during %s is idemp
   f.lesson.stop()
   gate.resolve()
   await pending
-  if (stage === 'auth' || stage === 'worker') expect(f.deps.mint).not.toHaveBeenCalled()
+  if (stage === 'worker') expect(f.deps.mint).not.toHaveBeenCalled()
   if (stage === 'ready' || stage === 'capture') {
     expect(f.port.disconnect).toHaveBeenCalledOnce()
     f.send({ id: target.id, kind: 'ready' })
@@ -50,16 +43,16 @@ it.each(['auth', 'worker', 'mint', 'capture', 'ready'])('Stop during %s is idemp
   expect(f.deps.state).toHaveBeenLastCalledWith('idle', undefined)
   expect(f.deps.worker.mock.calls.filter(c => c[0] === 'stop')).toHaveLength(1)
 })
-it.each(['B', undefined])('invalidates late secret on switch/logout %s', async uid => {
+it('invalidates a late secret when the worker reports an account change', async () => {
   const f = fixture()
   const gate = Promise.withResolvers<typeof secret>()
   f.deps.mint.mockReturnValue(gate.promise)
   const start = f.lesson.start(target)
   await next()
-  f.change(uid)
+  f.lesson.invalidate()
   gate.resolve(secret)
   await start
-  expect(f.deps.mint.mock.calls[0]![2].aborted).toBe(true)
+  expect(f.deps.worker).toHaveBeenCalledWith('stop', target.id)
   expect(f.deps.open).not.toHaveBeenCalled()
 })
 it('deduplicates clicks, ignores a stale port, stops on revocation and does not auto-login', async () => {
@@ -69,10 +62,11 @@ it('deduplicates clicks, ignores a stale port, stops on revocation and does not 
   expect(f.port.postMessage).toHaveBeenCalledExactlyOnceWith({ op: 'start', id: target.id, secret })
   f.send({ id: 'other', kind: 'ready' })
   expect(f.deps.state).toHaveBeenCalledOnce()
-  f.change()
+  f.lesson.invalidate()
   expect(f.port.disconnect).toHaveBeenCalledOnce()
+  f.deps.mint.mockRejectedValueOnce(Error('login'))
   await f.lesson.start(target)
-  expect(f.deps.mint).toHaveBeenCalledOnce()
+  expect(f.deps.open).toHaveBeenCalledOnce()
   expect(f.deps.state).toHaveBeenLastCalledWith('error', 'login')
 })
 it('releases on disconnect, panel close and startup timeout', async () => {
@@ -80,7 +74,7 @@ it('releases on disconnect, panel close and startup timeout', async () => {
     const f = fixture()
     await f.lesson.start(target)
     if (mode === 'timeout') await vi.advanceTimersByTimeAsync(35001)
-    if (mode === 'close') f.lesson.dispose()
+    if (mode === 'close') f.lesson.stop()
     if (mode === 'disconnect') f.disconnect()
     expect(f.port.disconnect).toHaveBeenCalledOnce()
   }
@@ -104,7 +98,7 @@ it('never mints on a rejected prepare or a user change during preparation', asyn
   const start = f.lesson.start(target)
   await next()
   expect(f.deps.mint).not.toHaveBeenCalled()
-  f.change('B')
+  f.lesson.invalidate()
   prepared.resolve(true)
   await start
   expect(f.deps.mint).not.toHaveBeenCalled()

@@ -1,14 +1,12 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
-import { authAdapter } from '../../englishBuddy/auth'
+import { authFailure, requestSecret } from '../../englishBuddy/authClient'
 import { Lesson } from '../../englishBuddy/lesson'
-import { mint } from '../../englishBuddy/api'
 import { Panel, useView } from '../../englishBuddy/Panel'
 import type { Target } from '../../englishBuddy/policy'
 import { m } from '../../i18n/messages/buddy'
 import { createScoreSheet } from '../../../fixtures/metrics'
 
-const auth = authAdapter()
 async function worker(op: string, id: string): Promise<boolean> {
   const windowId = op === 'prepare' ? (await chrome.windows.getCurrent()).id : undefined
   return chrome.runtime.sendMessage({ op, id, windowId })
@@ -27,7 +25,7 @@ function SidePanel() {
   }
   useEffect(() => {
     const session = new Lesson({
-      auth, worker, mint,
+      worker, mint: requestSecret,
       open: id => chrome.runtime.connect({ name: 'buddy:' + id }),
       state(phase, reason) {
         if (phase === 'stopping') sheet?.stop()
@@ -46,17 +44,24 @@ function SidePanel() {
     lesson.current = session
     let disposed = false
     let revision = 0
-    async function sync() {
+    let authError: string | undefined
+    async function sync(changes?: Record<string, chrome.storage.StorageChange>) {
+      if (disposed) return
+      if (changes?.buddyAuthRevision) {
+        authError = authFailure(changes.buddyAuthRevision)
+        session.invalidate()
+      }
+      if (changes && !changes.target && !changes.buddyAuthRevision) return
       const seq = ++revision
       const win = await chrome.windows.getCurrent()
       const data = await chrome.storage.session.get('target')
       if (disposed || seq !== revision) return
       const t = data.target as Target | undefined
-      if (!t || t.win !== win.id) {
+      if (authError || !t || t.win !== win.id) {
         clearRetry()
         choose(undefined)
         session.stop()
-        ui.reset()
+        ui.state(authError ? 'error' : 'idle', authError)
         return
       }
       if (retryTarget.current && retryTarget.current !== t.id) clearRetry()
@@ -64,7 +69,7 @@ function SidePanel() {
       if (__SYNTHETIC__ && !__ARMED__) return ui.state('error', 'disabled')
       if (t.pending) void session.start(t)
     }
-    function close() { disposed = true; retryTarget.current = undefined; session.dispose() }
+    function close() { disposed = true; retryTarget.current = undefined; session.stop() }
     chrome.storage.session.onChanged.addListener(sync)
     window.addEventListener('pagehide', close)
     void sync()

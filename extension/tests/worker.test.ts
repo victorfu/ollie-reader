@@ -1,6 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Target } from '../src/englishBuddy/policy'
 
+const { issue, initialize, account, notify } = vi.hoisted(() => ({
+  issue: vi.fn(), initialize: vi.fn(), account: vi.fn(async () => 'signed in'), notify: vi.fn(),
+}))
+vi.mock('../src/englishBuddy/auth', () => ({
+  notifyAuthChange: notify,
+  authAdapter: (invalidate: () => Promise<void>) => {
+    initialize()
+    return { account, logout: invalidate, issue }
+  },
+}))
+
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
 it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted messages and tab changes', async () => {
@@ -54,6 +65,7 @@ it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted 
     const reply = vi.fn()
     fire(chrome.runtime.onMessage, { op, id, windowId }, { id: sender, documentId: 'panel', url: chrome.runtime.getURL(page) }, reply)
     await drain
+    await new Promise(resolve => setImmediate(resolve))
     return reply.mock.calls[0]?.[0]
   }
   await start()
@@ -79,6 +91,16 @@ it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted 
   expect(await message('prepare', 'sidepanel.html')).toBe(true)
   expect(await message('prepare', 'sidepanel.html')).toBe(false)
   expect(await message('retry', 'sidepanel.html')).toBe(false)
+  expect(await message('mint', 'options.html')).toBeUndefined()
+  expect(await message('mint', 'offscreen.html')).toBeUndefined()
+  expect(await message('login', 'sidepanel.html')).toBeUndefined()
+  expect(await message('mint', 'sidepanel.html', 'stale')).toEqual({ error: 'gesture' })
+  expect(issue).not.toHaveBeenCalled()
+  expect(await message('account', 'options.html')).toEqual({ account: 'signed in' })
+  expect(await message('account', 'options.html')).toEqual({ account: 'signed in' })
+  issue.mockResolvedValueOnce({ clientSecret: 'ek_test' })
+  expect(await message('mint', 'sidepanel.html')).toEqual({ secret: { clientSecret: 'ek_test' } })
+  expect(initialize).toHaveBeenCalledOnce()
   await start()
   fire(chrome.action.onClicked, tab)
   await drain
@@ -114,6 +136,18 @@ it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted 
   expect(await message('stop', 'offscreen.html', lost)).toBe(false)
   expect(offscreen).toBe(true)
   expect(await message('capture', 'offscreen.html')).toBe('once')
+  // A suspended worker can wake with a live offscreen connection but no
+  // Firebase session. No options page or mint request should be necessary.
+  account.mockResolvedValueOnce('')
+  await start()
+  await new Promise(resolve => setImmediate(resolve))
+  await drain
+  expect(offscreen).toBe(false)
+  expect(target).toBeUndefined()
+  expect(notify).toHaveBeenCalledExactlyOnceWith('login')
+  fire(chrome.action.onClicked, tab)
+  await drain
+  expect(await message('prepare', 'sidepanel.html')).toBe(true)
   expect(await message('stop', 'offscreen.html')).toBe(true)
   fire(chrome.action.onClicked, tab)
   await drain
@@ -128,9 +162,15 @@ it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted 
   expect(offscreen).toBe(false)
   panel.documentId = 'panel'
   expect(await message('prepare', 'sidepanel.html')).toBe(true)
-  panel.documentId = 'replacement'
   const beforeRetry = target!.id
+  const abandoned = Promise.withResolvers<void>()
+  issue.mockReturnValueOnce(abandoned.promise)
+  await message('mint', 'sidepanel.html')
+  const oldSignal = issue.mock.calls.at(-1)![0]
+  panel.documentId = 'replacement'
   expect(await message('retry', 'sidepanel.html')).toBe(true)
+  expect(oldSignal.aborted).toBe(true)
+  abandoned.resolve()
   expect(target!.id).not.toBe(beforeRetry)
   expect(await message('stop', 'offscreen.html', beforeRetry)).toBe(false)
   expect(offscreen).toBe(false)
@@ -141,7 +181,16 @@ it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted 
     expect(await message('prepare', 'sidepanel.html')).toBe(true)
     if (action === 'close') fire(chrome.sidePanel.onClosed, { windowId: 3 })
     if (action === 'switch') fire(chrome.tabs.onActivated, { tabId: 15, windowId: 3 })
-    if (action === 'logout') await message('invalidate', 'options.html')
+    if (action === 'logout') {
+      const pending = Promise.withResolvers<void>()
+      issue.mockReturnValueOnce(pending.promise)
+      await message('mint', 'sidepanel.html')
+      const signal = issue.mock.calls.at(-1)![0]
+      expect(signal.aborted).toBe(false)
+      await message('logout', 'options.html')
+      expect(signal.aborted).toBe(true)
+      pending.resolve()
+    }
     if (action === 'removed') fire(chrome.tabs.onRemoved, 14)
     if (action === 'permission') fire(chrome.permissions.onRemoved)
     await drain

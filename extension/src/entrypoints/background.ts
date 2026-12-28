@@ -1,8 +1,15 @@
 import { allowedPage, internal, stopFor, type Target } from '../englishBuddy/policy'
+import { authAdapter, notifyAuthChange } from '../englishBuddy/auth'
+import type { AccountAction, AccountReply, IssueReply } from '../englishBuddy/authClient'
 
 export default defineBackground(() => {
   const test = __SYNTHETIC__ ? __API__ + '/api/version' : undefined
   const locked = <T>(fn: () => Promise<T>) => navigator.locks.request('buddy-session', fn)
+  let owner: ReturnType<typeof authAdapter>
+  function auth() {
+    return owner ??= authAdapter(() => cancelIf(() => true))
+  }
+  let issuing: AbortController | undefined
   async function read(): Promise<Target | undefined> {
     return (await chrome.storage.session.get('target')).target as Target | undefined
   }
@@ -20,7 +27,12 @@ export default defineBackground(() => {
     })
     return panels.length > 0
   }
+  function abortIssue() {
+    issuing?.abort()
+    issuing = undefined
+  }
   async function clear() {
+    abortIssue()
     await chrome.storage.session.remove('target')
     if (await exists()) await chrome.offscreen.closeDocument()
   }
@@ -30,6 +42,25 @@ export default defineBackground(() => {
       if (target && matches(target)) await clear()
     })
   }
+  // Offscreen capture can outlive this worker. Check the restored account
+  // on wake without blocking message registration or stopping a newer run.
+  async function reconcileLesson() {
+    const saved = await read()
+    if (!saved?.claimed || !saved.panelDocumentId) return
+    let reason: 'login' | 'persistence' = 'login'
+    try {
+      if (await auth()?.account()) return
+    } catch {
+      reason = 'persistence'
+    }
+    await locked(async () => {
+      const active = await read()
+      if (active?.id !== saved.id || !active.claimed || !active.panelDocumentId) return
+      await clear()
+      await notifyAuthChange(reason)
+    })
+  }
+  void reconcileLesson()
   chrome.action.onClicked.addListener(tab => {
     if (tab.id == null || tab.incognito) return
     const win = tab.windowId
@@ -65,6 +96,7 @@ export default defineBackground(() => {
     const target = await read()
     if (!target || target.id !== id) return false
     if (op === 'stop') {
+      abortIssue()
       await chrome.storage.session.set({ target: { ...target, pending: false, panelDocumentId: undefined } })
       if (await exists()) await chrome.offscreen.closeDocument()
       return true
@@ -77,6 +109,7 @@ export default defineBackground(() => {
         if (await hasPanel(target.win, target.panelDocumentId)) return false
         await chrome.offscreen.closeDocument()
       }
+      abortIssue()
       await chrome.storage.session.set({ target: { ...target, pending: true, claimed: false, panelDocumentId: undefined, id: crypto.randomUUID() } })
       return true
     }
@@ -99,9 +132,47 @@ export default defineBackground(() => {
     return false
   }
 
+  async function account(op: AccountAction): Promise<AccountReply> {
+    const session = auth()
+    if (!session) return { error: 'config' }
+    if (op !== 'account') await session[op]()
+    return { account: await session.account() }
+  }
+
+  async function issue(id: string, documentId?: string): Promise<IssueReply> {
+    // Release the session lock before waiting on Firebase or the API so
+    // navigation, logout and Stop can always cancel the request.
+    const controller = await locked(async () => {
+      const target = await read()
+      if (!target?.allowed || target.id !== id || target.pending || target.claimed ||
+          !documentId || target.panelDocumentId !== documentId || issuing || !await hasPanel(target.win, documentId)) return
+      issuing = new AbortController()
+      return issuing
+    })
+    if (!controller) return { error: 'gesture' }
+    try {
+      const session = auth()
+      if (!session) return { error: 'config' }
+      const secret = await session.issue(controller.signal)
+      controller.signal.throwIfAborted()
+      return { secret }
+    } finally {
+      if (issuing === controller) issuing = undefined
+    }
+  }
+
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-    if (internal(sender, 'options.html') && msg?.op === 'invalidate') {
-      void cancelIf(() => true).then(() => reply(true), () => reply(false))
+    const fail = (e: unknown) => {
+      const code = e instanceof Error ? e.message : ''
+      reply({ error: ['login', 'denied', 'limit', 'disabled', 'expired', 'model', 'config', 'restricted', 'cancelled', 'cache', 'persistence'].includes(code)
+        ? code : 'network' })
+    }
+    if (internal(sender, 'options.html') && ['account', 'login', 'logout', 'retryClear'].includes(msg?.op)) {
+      void account(msg.op).then(reply, fail)
+      return true
+    }
+    if (internal(sender, 'sidepanel.html') && msg?.op === 'mint' && typeof msg.id === 'string') {
+      void issue(msg.id, sender.documentId).then(reply, fail)
       return true
     }
     if (typeof msg?.id !== 'string' || !(
