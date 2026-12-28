@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   removeCachedAuthToken: vi.fn(), invalidate: vi.fn(), getManifest: vi.fn(), initialize: vi.fn(),
 }))
 vi.mock('firebase/app', () => ({ initializeApp: vi.fn(), deleteApp: mock.deleteApp }))
+vi.mock('../src/englishBuddy/committedAccount', () => ({ verifyCommittedAccount: vi.fn() }))
 vi.mock('firebase/auth/web-extension', () => ({
   GoogleAuthProvider: { credential: mock.credential }, indexedDBLocalPersistence: 'indexed', inMemoryPersistence: 'memory', updateCurrentUser: mock.publish,
   initializeAuth: mock.initialize, onAuthStateChanged: vi.fn(), setPersistence: vi.fn(),

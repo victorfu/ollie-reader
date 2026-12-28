@@ -256,3 +256,61 @@ it.each([false, true])('rejects a memory-only login after IndexedDB failed durin
   await restored.login()
   expect(await restored.account()).toBe('new')
 })
+
+it.each(['login', 'logout', 'reauthorize'] as const)('does not publish %s when the IndexedDB transaction aborts after request success', async action => {
+  const config = { apiKey: crypto.randomUUID(), projectId: 'demo-local' }
+  const local = localStorageArea()
+  const set = vi.fn()
+  vi.stubGlobal('chrome', { storage: { local, session: { set } } })
+  vi.stubGlobal('__API__', 'https://api.invalid')
+  const api = vi.fn()
+  let uid = 'old'
+  let version = 1
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('accounts:signUp')) {
+      return Response.json({ localId: uid, idToken: uid, refreshToken: `test-version-${version}`, expiresIn: '3600' })
+    }
+    if (url.includes('accounts:lookup')) {
+      return Response.json({ users: [{ localId: JSON.parse(String(init.body)).idToken }] })
+    }
+    return api()
+  })
+  const provider = { invalidate: async () => {}, clear: async () => {}, authorize: async () => signInAnonymously }
+  const auth = initializeBuddyAuth(config)
+  const session = authSession(auth, provider)
+  await session.login()
+  expect(await session.account()).toBe('old')
+  if (action !== 'reauthorize') uid = 'new'
+  version++
+
+  // Abort the write at commit time. Also abort the fallback deletion so the
+  // previous record remains present on disk when the worker restarts.
+  const { put, delete: remove } = IDBObjectStore.prototype
+  const aborted = new Set<string>()
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+    const request = put.call(this, value, key)
+    request.addEventListener('success', () => { aborted.add('put'); this.transaction.abort() })
+    return request
+  })
+  vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
+    const request = remove.call(this, key)
+    request.addEventListener('success', () => { aborted.add('delete'); this.transaction.abort() })
+    return request
+  })
+  await expect(action === 'logout' ? session.logout() : session.login()).rejects.toThrow('persistence')
+  vi.restoreAllMocks()
+  expect(aborted.has(action === 'logout' ? 'delete' : 'put')).toBe(true)
+  expect(set).toHaveBeenLastCalledWith({ buddyAuthRevision: expect.objectContaining({ reason: 'persistence' }) })
+  expect(await session.account()).toBe('')
+  await expect(session.issue(new AbortController().signal)).rejects.toThrow('login')
+  await deleteApp(auth.app)
+
+  const restored = initializeBuddyAuth(config)
+  const next = authSession(restored, provider)
+  expect(await next.account()).toBe('')
+  expect(restored.currentUser?.uid).toBe('old')
+  await expect(next.issue(new AbortController().signal)).rejects.toThrow('login')
+  expect(api).not.toHaveBeenCalled()
+  await next.login()
+  expect(await next.account()).toBe(uid)
+})
