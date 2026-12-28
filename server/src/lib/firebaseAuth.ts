@@ -11,7 +11,10 @@ export function firebaseAdminApp() {
   }, name);
 }
 
-export async function verifyFirebaseToken(request: Request): Promise<DecodedIdToken> {
+export async function verifyFirebaseToken(
+  request: Request,
+  { invalidTokenStatus = 403 }: { invalidTokenStatus?: 401 | 403 } = {},
+): Promise<DecodedIdToken> {
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") || "");
   if (!match) throw new ApiError("Missing authorization header", 401);
   // Signature verification only needs the project ID and Google's public certificates.
@@ -20,6 +23,6 @@ export async function verifyFirebaseToken(request: Request): Promise<DecodedIdTo
   try {
     return await getAuth(app).verifyIdToken(match[1]);
   } catch {
-    throw new ApiError("Invalid Firebase token", 403);
+    throw new ApiError("Invalid Firebase token", invalidTokenStatus);
   }
 }

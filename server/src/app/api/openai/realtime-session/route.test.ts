@@ -44,7 +44,7 @@ it("validates the body locally", async () => {
   expect((await post({ ...input, pageCount: 0 })).status).toBe(400);
   expect((await post({ ...input, pageCount: 41 })).status).toBe(400);
   expect((await post({ ...input, pageCount: 1.5 })).status).toBe(400);
-  const { pageTexts: _omit, ...noTexts } = input;
+  const noTexts = { ...input, pageTexts: undefined };
   expect((await post(noTexts)).status).toBe(400);
   expect((await post({ ...input, pageTexts: [] })).status).toBe(400);
   expect((await post({ ...input, pageTexts: [1] })).status).toBe(400);
@@ -53,11 +53,12 @@ it("validates the body locally", async () => {
   expect(upstream).not.toHaveBeenCalled();
 });
 it("mints a client secret and returns only the secret", async () => {
-  upstream.mockResolvedValue(Response.json({ value: "ek_abc", expires_at: 123, session: { instructions: "secret card" } }));
+  const expiresAt = Math.floor(Date.now() / 1000) + 60;
+  upstream.mockResolvedValue(Response.json({ value: "ek_abc", expires_at: expiresAt, session: { instructions: "secret card" } }));
   const result = await post(input);
   expect(result.status).toBe(200);
   const text = await result.text();
-  expect(JSON.parse(text)).toEqual({ clientSecret: "ek_abc", expiresAt: 123, model: "gpt-realtime-2.1" });
+  expect(JSON.parse(text)).toEqual({ clientSecret: "ek_abc", expiresAt, model: "gpt-realtime-2.1" });
   expect(text).not.toContain("sk-secret-key");
   const [url, init] = upstream.mock.calls[0];
   expect(url).toBe("https://api.openai.com/v1/realtime/client_secrets");
@@ -77,10 +78,28 @@ it("maps upstream failures without echoing them", async () => {
   expect(await r.text()).not.toContain("sk-leak");
   upstream.mockResolvedValue(Response.json({ expires_at: 1 }));
   expect((await post(input)).status).toBe(502);
+  upstream.mockResolvedValue(Response.json({ value: "ek_stale", expires_at: 1 }));
+  expect((await post(input)).status).toBe(502);
   upstream.mockRejectedValue(new Error("net"));
   expect((await post(input)).status).toBe(502);
 });
 it("answers preflight with the App Check header", async () => {
   const res = await OPTIONS(new Request("http://localhost/x", { method: "OPTIONS", headers: { Origin: "http://localhost:5173", "Access-Control-Request-Method": "POST" } }));
   expect(res.status).toBeLessThan(300);
+});
+
+it("keeps no-store and cancellation/deadline on the teacher route", async () => {
+  vi.useFakeTimers();
+  try {
+    upstream.mockImplementation(() => new Promise(() => {}));
+    const slow = post(input);
+    await vi.advanceTimersByTimeAsync(25001);
+    const response = await slow;
+    expect(response.status).toBe(504);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(upstream.mock.calls[0][1].signal.aborted).toBe(true);
+    const controller = new AbortController();
+    controller.abort();
+    expect((await POST(new Request("http://localhost", { method: "POST", signal: controller.signal }))).status).toBe(499);
+  } finally { vi.useRealTimers(); }
 });

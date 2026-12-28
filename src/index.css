@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source not "../extension";
 /* exclude: DaisyUI's `glass` utility would win the cascade (utilities layer)
    over our Liquid Glass `.glass` component below — over dark modal overlays it
    renders as a transparent dark slab in light theme. */
