@@ -172,3 +172,29 @@ it.each(['My first name is Jane.', 'My last name is Smith.', 'My family name is 
   expect(lines.invalid).toBe(true)
   expect(lines.cards).toEqual({})
 })
+
+it.each([
+  ['My school is big.', true], ['My school is fun.', true], ['My name is short.', true],
+  ["My school's very big and fun.", true], ['I go to school by bus.', true],
+  ['I go to a primary school.', true], ['I go to the park after school.', true],
+  ['I go to bed early on school nights.', true], ['I go to school by school bus.', true],
+  ['I study at home on school nights.', true], ['I go to kindergarten.', true],
+  ['I go to college.', true], ['I go to the school library.', true],
+  ['I attend a small school.', true], ['I go to a public elementary school.', true],
+  ['My name is Long.', false], ['I go to a school called Park Primary.', false],
+  ['My English name is Jane.', false], ['My nickname is Kitty.', false],
+  ['I go to Park Primary School.', false], ['I attend Park Primary.', false],
+  ['I study at Park Elementary School.', false], ['My nickname’s Kitty.', false],
+  ['My school is Big Pine School.', false], ['My school is fun, my name is Jane.', false],
+] as const)('filters personal details without losing ordinary descriptions: %s', (text, allowed) => {
+  const events: Update[] = []
+  const send = turns(rates.model, e => events.push(e))
+  send({ type: 'input_audio_buffer.speech_started', item_id: 'q' })
+  send({ type: 'input_audio_buffer.speech_stopped', item_id: 'q' })
+  send({ type: 'response.created', response: { id: 'r' } })
+  send({ type: 'response.output_text.delta', response_id: 'r', delta: 'R1|' + text + '\nR2|Yes.\n' })
+  send({ type: 'response.done', response: { id: 'r', status: 'completed' } })
+  const cards = events.filter(e => e.kind === 'cards').map(e => e.cards)
+  expect(cards).toEqual(allowed ? [{ R1: text, R2: 'Yes.' }] : [])
+  expect(events.some(e => e.kind === 'format')).toBe(!allowed)
+})
