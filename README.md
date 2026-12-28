@@ -2,9 +2,13 @@
 
 Ollie Reader 是給英語學習者使用的 Web 應用程式。閱讀 PDF 時可以選字查義、聽發音、保留原句，再到生詞本搜尋，或到單字練習完成作業。也支援 Podcast、字幕、口說課程、演講跟讀、試題與遊戲。
 
+## English Buddy
+
+[Chrome 擴充功能與家長設定](extension/README.md)提供 NativeCamp 課堂的英文接話建議。Chrome 142 以上，在擴充功能選項獨立登入，無須開啟 Reader Web。從專案根目錄執行 `npm ci --prefix extension` 安裝相依套件。真課預設關閉，先核對兒童隱私、平台與老師同意，再依序更新 API、載入擴充功能。Firebase Hosting 只發布 Web 的 `dist/`。
+
 ## 本機開發
 
-使用 Node.js 24 和 npm，在專案根目錄執行。Web 與 API 各有自己的 lockfile。
+使用 Node.js 24 和 npm，在專案根目錄執行。Web、API 與 Chrome 擴充功能各有自己的 lockfile。
 
 ```sh
 npm ci

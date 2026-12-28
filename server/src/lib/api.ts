@@ -5,10 +5,10 @@ export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 
-export async function apiResponse(request: Request, handler: (headers: Headers) => Promise<Response>, method: "GET" | "POST" = "GET"): Promise<Response> {
+export async function apiResponse(request: Request, handler: (headers: Headers) => Promise<Response>, method: "GET" | "POST" = "GET", policy = corsHeaders): Promise<Response> {
   let headers = new Headers({ "Cache-Control": "no-store", Vary: "Origin" });
   try {
-    const cors = corsHeaders(request, method);
+    const cors = policy(request, method);
     headers = cors.headers;
     if (!cors.allowed) throw new ApiError("不允許的來源", 403);
     return await handler(headers);
@@ -28,7 +28,7 @@ export async function postOptions(request: Request): Promise<Response> {
   return preflight(request, "POST");
 }
 
-export async function preflight(request: Request, allowedMethod: "GET" | "POST", extraHeaders: string[] = []): Promise<Response> {
+export async function preflight(request: Request, allowedMethod: "GET" | "POST", extraHeaders: string[] = [], policy = corsHeaders): Promise<Response> {
   return apiResponse(request, async (headers) => {
     const method = request.headers.get("access-control-request-method");
     const requested = (request.headers.get("access-control-request-headers") || "").split(",");
@@ -40,7 +40,7 @@ export async function preflight(request: Request, allowedMethod: "GET" | "POST",
     }
     headers.set("Access-Control-Allow-Headers", allowedHeaders.join(", "));
     return new Response(null, { status: 204, headers });
-  }, allowedMethod);
+  }, allowedMethod, policy);
 }
 
 // Stop waiting for non-cancellable or shared work without cancelling other callers.

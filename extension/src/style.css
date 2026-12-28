@@ -1,0 +1,39 @@
+:root {
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color-scheme: light dark;
+  --bg: oklch(.97 0 0);
+  --card: oklch(1 0 0);
+  --ink: oklch(.18 .01 256);
+  --line: oklch(.88 .012 256);
+  --dim: oklch(.44 .028 256);
+  --blue: oklch(.49 .18 250);
+  --green: oklch(.44 .12 155);
+  background: var(--bg);
+  color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: oklch(.15 0 0); --card: oklch(.22 .01 256); --ink: oklch(.98 0 0); --line: oklch(.34 .02 256); --dim: oklch(.78 .02 256); --blue: oklch(.79 .13 248); --green: oklch(.8 .14 154) }
+}
+* { box-sizing: border-box }
+body { margin: 0; overflow-wrap: anywhere }
+main { max-width: 36rem; margin: auto; padding: 12px; display: flex; flex-direction: column; min-height: 100dvh; gap: 14px }
+header, strong, button, aside { display: flex; align-items: center; gap: 8px }
+header { justify-content: space-between; min-height: 44px }
+strong { color: var(--dim) }
+.listening { color: var(--green) }
+button, summary { cursor: pointer; min-height: 44px; font: inherit }
+button { padding: 8px 16px; border-radius: 12px; border: 1px solid var(--line); color: white; background: oklch(.49 .18 250); font-weight: 600 }
+button:disabled { opacity: .6 }
+.stop, .quiet { background: var(--card); color: var(--ink) }
+.stop svg { color: oklch(.58 .21 24) }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }
+section { display: grid; gap: 10px; transition: opacity .18s }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 13px; font-size: 21px; line-height: 1.32; font-weight: 500 }
+article:first-of-type { font-size: clamp(24px, 8vw, 28px); font-weight: 650; border-color: var(--blue) }
+.old { opacity: .53 }
+footer { margin-top: auto; color: var(--dim) }
+aside { margin: 8px 0; padding: 12px 2px; border-top: 1px solid var(--line); font-weight: 500 }
+summary { padding: 10px 0 }
+small, p, details { color: var(--dim); margin: 0; font-size: 15px }
+h1 { font-size: 26px; margin: 16px 0 0 }
+@media (prefers-reduced-motion: reduce) { section { transition: none } }

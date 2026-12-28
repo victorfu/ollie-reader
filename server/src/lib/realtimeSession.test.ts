@@ -47,7 +47,7 @@ it("teacherPageTexts aligns to pageIndex, blanks skipped pages and truncates", (
 });
 
 it("session config uses env with defaults", () => {
-  const config = buildRealtimeSessionConfig("Pets", card, [], true) as any;
+  const config = buildRealtimeSessionConfig("Pets", card, [], true);
   expect(config.type).toBe("realtime");
   expect(config.model).toBe("gpt-realtime-2.1");
   expect(config.audio.input.turn_detection).toEqual({ type: "semantic_vad", eagerness: "low", create_response: false, interrupt_response: false });
@@ -57,11 +57,11 @@ it("session config uses env with defaults", () => {
   expect(config.audio.input.noise_reduction).toEqual({ type: "near_field" });
   expect(config.audio.output.voice).toBe("marin");
   expect(config.tool_choice).toBe("auto");
-  expect(config.tools.map((t: any) => t.name)).toEqual(["show_page", "mark_recast"]);
+  expect(config.tools.map((t) => t.name)).toEqual(["show_page", "mark_recast"]);
   vi.stubEnv("OPENAI_REALTIME_MODEL", "m");
   vi.stubEnv("OPENAI_REALTIME_TRANSCRIBE_MODEL", "t");
   vi.stubEnv("OPENAI_REALTIME_VOICE", "v");
-  const c2 = buildRealtimeSessionConfig("Pets", card) as any;
+  const c2 = buildRealtimeSessionConfig("Pets", card);
   expect(c2.audio.input.transcription).toEqual({ model: "t" });
   expect([c2.model, c2.audio.input.transcription.model, c2.audio.output.voice]).toEqual(["m", "t", "v"]);
 });

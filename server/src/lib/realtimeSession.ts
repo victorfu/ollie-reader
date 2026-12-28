@@ -1,3 +1,4 @@
+import { issueSecret } from "./realtimeSecret";
 import { ApiError } from "./api";
 import { parseTopicCard, teacherPageTexts, type TopicCard } from "../shared/speakingLesson";
 
@@ -56,7 +57,7 @@ export function buildTeacherInstructions(titleEn: string, card: TopicCard, pageT
   ].join("\n");
 }
 
-export function buildRealtimeSessionConfig(titleEn: string, card: TopicCard, pageTexts: readonly string[] = [], clientSchedulesReplies = false): Record<string, unknown> {
+export function buildRealtimeSessionConfig(titleEn: string, card: TopicCard, pageTexts: readonly string[] = [], clientSchedulesReplies = false) {
   const transcriptionModel = env("OPENAI_REALTIME_TRANSCRIBE_MODEL", "gpt-4o-transcribe");
   const vocabulary = card.keywords.map((keyword) => keyword.word).join(", ").slice(0, 240);
   const transcription = transcriptionModel === "gpt-4o-transcribe"
@@ -127,32 +128,7 @@ export async function createRealtimeClientSecret(
   if (!Array.isArray(pageTexts) || pageTexts.length !== pageCount || pageTexts.some((t) => typeof t !== "string")) {
     throw new ApiError("教材頁面文字格式不正確", 400);
   }
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) throw new ApiError("伺服器尚未設定 OpenAI API 金鑰", 503);
   const session = buildRealtimeSessionConfig(titleEn.trim(), card, teacherPageTexts(pageTexts, card, pageCount as number), clientSchedulesReplies === true);
 
-  signal.throwIfAborted();
-  try {
-    const response = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      signal,
-      body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: 60 }, session }),
-    });
-    if (response.status === 429) throw new ApiError("OpenAI 已達使用額度或請求頻率上限，請稍後再試", 429);
-    if (!response.ok) throw new ApiError("OpenAI 請求失敗，請確認伺服器金鑰與模型權限", 502);
-    const result = await response.json() as { value?: unknown; expires_at?: unknown };
-    if (typeof result.value !== "string" || !result.value) {
-      throw new ApiError("OpenAI 未傳回連線金鑰，請稍後再試", 502);
-    }
-    return {
-      clientSecret: result.value,
-      expiresAt: typeof result.expires_at === "number" ? result.expires_at : 0,
-      model: session.model as string,
-    };
-  } catch (err) {
-    signal.throwIfAborted();
-    if (err instanceof ApiError) throw err;
-    throw new ApiError("無法取得 OpenAI 回應，請稍後再試", 502);
-  }
+  return issueSecret(session, signal);
 }

@@ -40,10 +40,19 @@ npm run dev
 | POST `/api/openai/shadowing` | AI | 跟讀回饋，multipart 傳送 `text`、`demo`、`recording` |
 | POST `/api/speaking/prepare` | AI | 從教材文字和選填圖片產生口說課程卡 |
 | POST `/api/openai/realtime-session` | AI | 建立即時口說連線用的短效 client secret |
+| POST `/api/openai/english-buddy-session` | AI、指定擴充功能來源、功能開關 | 僅接受 `{"version":1}`，發給獨立文字建議工作階段的短效 client secret |
 
 單字串流使用 NDJSON。收到 `done: true` 才算完整，連線中斷不能當作完成。舊式 JSON 回應仍可用。格式變更時一起檢查[共用提示詞](src/shared/translationPrompts.ts)、[串流處理](src/lib/openaiTranslation.ts)和[前端解析](../src/services/translationClient.ts)。
 
 跟讀的句子最多 300 字元。兩份音訊都用 16 kHz 單聲道 PCM16 WAV，示範 0.5–45 秒、錄音 0.5–31 秒，整體上限 3,500,000 bytes。詳見[路由](src/app/api/openai/shadowing/route.ts)。
+
+## English Buddy 發證
+
+先核對[家長設定與啟用條件](../extension/README.md)。先更新 API，再重建及載入擴充功能。沿用 `FIREBASE_PROJECT_ID`、`OPENAI_API_KEY`、Firebase ID token、已驗證信箱與 Firestore `allowedUsers/{email}`。只在符合條件時設 `ENGLISH_BUDDY_ENABLED=true`。用 `ENGLISH_BUDDY_EXTENSION_IDS` 設定逗號分隔的 32 字元小寫 a–p ID，無前綴。正式環境只填正式 ID。選填 `OPENAI_ENGLISH_BUDDY_MODEL`，預設 `gpt-realtime-2.1-mini`，不會切換其他模型。
+
+- [新路由](src/app/api/openai/english-buddy-session/route.ts)的 POST 和 OPTIONS 獨立核對完整 extension Origin，缺漏或 null 都拒絕。不要加到 `OLLIE_CORS_ORIGINS`。請求用 JSON，最多 128 bytes。可帶 Authorization、Content-Type、X-Firebase-AppCheck。沿用 [App Check 轉交](src/lib/translationAccess.ts)，強制執行但缺少有效證明時保留拒絕。
+- 成功傳回 `{clientSecret, expiresAt, model}`，到期時間為 Unix 秒。與原口說課共用[發證、清理及 25 秒 deadline](src/lib/realtimeSecret.ts)，兩套 session 設定獨立。憑證 60 秒，回應 no-store。單一服務實例每 UID 每分鐘最多 5 次，重啟、冷啟動或多實例之間不共用計數。正式多實例需另外配置共用配額。
+- 伺服器只在每次發證時驗證，無法核實分頁聲音來源或即時結束既有 WebRTC。關閉開關、撤權或金鑰到期後請同時在側欄按停止。切勿記錄請求標頭、回應或模型內容。
 
 ## 驗證與發布
 

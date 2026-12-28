@@ -12,7 +12,7 @@ const child = spawn(process.execPath, [
   "start", "-H", "127.0.0.1", "-p", port,
 ], {
   cwd, stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, FIREBASE_PROJECT_ID: "runtime-test", NODE_ENV: "production" },
+  env: { ...process.env, FIREBASE_PROJECT_ID: "runtime-test", ENGLISH_BUDDY_EXTENSION_IDS: "a".repeat(32), NODE_ENV: "production" },
 });
 let output = "";
 const exited = once(child, "exit");
@@ -46,7 +46,25 @@ try {
     assert.equal(response.headers.get("access-control-allow-origin"), origin);
     assert.ok((await response.json()).detail);
   }
-  console.log("Production runtime smoke passed: booking/version preflight and Firebase auth guards with require(esm) disabled.");
+  const extension = "chrome-extension://" + "a".repeat(32);
+  const buddy = base + "/api/openai/english-buddy-session";
+  const preflight = await fetch(buddy, { method: "OPTIONS", headers: {
+    Origin: extension, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type",
+  } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), extension);
+  const invalidToken = await fetch(buddy, {
+    method: "POST", headers: { Origin: extension, Authorization: "Bearer invalid" },
+  });
+  assert.equal(invalidToken.status, 401, "Buddy client must refresh invalid Firebase tokens");
+  for (const [url, source, status] of [
+    [buddy, extension, 401], [buddy, origin, 403], [base + "/api/openai/realtime-session", extension, 403],
+  ]) {
+    const response = await fetch(url, { method: "POST", headers: { Origin: source } });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  console.log("Production runtime smoke passed: Buddy/teacher origins, booking/version preflight and Firebase auth guards with require(esm) disabled.");
 } catch (error) {
   console.error(output);
   throw error;

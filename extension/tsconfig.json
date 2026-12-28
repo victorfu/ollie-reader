@@ -1,0 +1,8 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "strict": true, "noUnusedLocals": true, "noUnusedParameters": true,
+    "jsx": "react-jsx", "types": ["chrome", "node"], "allowImportingTsExtensions": true,
+    "target": "ES2023", "lib": ["ESNext", "DOM", "DOM.Iterable"]
+  }
+}
