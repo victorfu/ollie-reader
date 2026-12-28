@@ -53,7 +53,9 @@ it('orders delayed created, repeated speech, stale deltas, duplicate done, cance
   expect(events.filter(e => e.kind === 'cards')).toHaveLength(1)
   send({ type: 'response.done', response: { id: 'third', status: 'completed' } })
   expect(events.filter(e => e.kind === 'cards')).toHaveLength(2)
-  expect(events.filter(e => e.kind === 'usage')).toHaveLength(3)
+  expect(events.filter(e => e.kind === 'usage').map(e => [e.totals.count, e.unsettled])).toEqual([
+    [0, true], [0, true], [0, true], [1, true], [2, true], [3, false],
+  ])
 })
 it.each(['cancelled', 'incomplete'])('discards an unterminated %s tail', status => {
   const emit = vi.fn()

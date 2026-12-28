@@ -13,6 +13,7 @@ export type View = {
   reason?: string
   previous?: boolean
   totals?: Totals
+  unsettled?: boolean
   answer?: Extract<Notice, { kind: 'cards' }>
 }
 
@@ -63,11 +64,15 @@ export function useView(paint?: (turn: number, cards: Cards, t: number) => void)
     state(phase: Phase, reason?: string) {
       const clear = ['stopping', 'error', 'idle'].includes(phase)
       if (clear) paints.cancel()
-      set(v => ({ ...(clear ? { totals: v.totals } : v), phase, reason }))
+      set(v => {
+        if (!clear) return { ...v, phase, reason }
+        const totals = v.unsettled && v.totals ? { ...v.totals, incomplete: true } : v.totals
+        return { totals, phase, reason }
+      })
     },
     reset() { paints.cancel(); setTiming(undefined); set({ phase: 'idle' }) },
     update(e: Notice) {
-      if (e.kind === 'usage') set(v => ({ ...v, totals: e.totals }))
+      if (e.kind === 'usage') set(v => ({ ...v, totals: e.totals, unsettled: e.unsettled }))
       if (e.kind === 'previous') {
         paints.cancel()
         set(v => v.answer && !v.previous ? { ...v, previous: true } : v)

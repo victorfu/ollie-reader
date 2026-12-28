@@ -210,11 +210,11 @@ it.each(['classroom', 'synthetic'])('keeps %s connected across high costs and mi
     } } })
   }
   expect(panel.postMessage).toHaveBeenLastCalledWith({
-    id, kind: 'usage', totals: expect.objectContaining({ usd: 1.2, count: 12, incomplete: false }),
+    id, kind: 'usage', unsettled: false, totals: expect.objectContaining({ usd: 1.2, count: 12, incomplete: false }),
   })
   accept({ type: 'response.done', response: { id: 'unknown', status: 'cancelled' } })
   expect(panel.postMessage).toHaveBeenLastCalledWith({
-    id, kind: 'usage', totals: expect.objectContaining({ count: 13, incomplete: true }),
+    id, kind: 'usage', unsettled: false, totals: expect.objectContaining({ count: 13, incomplete: true }),
   })
   expect(signal.aborted).toBe(false)
   expect(track.stop).not.toHaveBeenCalled()

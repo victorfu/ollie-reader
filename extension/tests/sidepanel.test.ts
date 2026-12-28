@@ -236,6 +236,41 @@ it('cancels the old second frame when the next run reuses the same turn', async 
   expect(f.sheet.rows[0]!.r1).toBe('New.')
 })
 
+it('marks a stopped response incomplete while retaining settled usage across tab changes', async () => {
+  const f = await mount()
+  await f.start()
+  f.speak(0, 'settled')
+  act(() => {
+    f.accept({ type: 'input_audio_buffer.speech_started', item_id: 'b' })
+    f.accept({ type: 'input_audio_buffer.speech_stopped', item_id: 'b' })
+    f.accept({ type: 'response.created', response: { id: 'second' } })
+    f.accept({ type: 'response.output_text.delta', response_id: 'second', delta: 'R1|Yes.\n' })
+  })
+  expect(card()).toBe('Yes.')
+  act(() => button().click())
+  const summary = document.querySelector('details')!.textContent
+  expect(summary).toContain(m.incomplete)
+  expect(summary).toContain(m.count + ' 1')
+  expect(summary).not.toContain('US$')
+  await f.leave()
+  expect(document.querySelector('details')?.textContent).toBe(summary)
+  expect(card()).toBeUndefined()
+  await f.changeAccount()
+  expect(document.querySelector('details')).toBeNull()
+})
+
+it('keeps the complete summary after a normal stop and clears it for a new lesson', async () => {
+  const f = await mount()
+  await f.start()
+  f.speak(0, 'settled')
+  act(() => button().click())
+  await f.leave()
+  expect(document.querySelector('details')?.textContent).toContain('US$')
+  expect(document.querySelector('details')?.textContent).not.toContain(m.incomplete)
+  await f.start()
+  expect(document.querySelector('details')).toBeNull()
+})
+
 it.each(['target-first', 'auth-first'])('retains the re-login hint when Firebase expires during mint (%s)', async order => {
   const f = await mount()
   const pending = Promise.withResolvers<{ error: string }>()
@@ -252,4 +287,21 @@ it.each(['target-first', 'auth-first'])('retains the re-login hint when Firebase
   await f.changeAccount()
   expect(status()).toBe(m.idle)
   expect(document.querySelector('[role=alert]')?.textContent).not.toBe(m.login)
+})
+
+it.each(['stop', 'tab'])('marks usage incomplete between speech_stopped and response.created on %s', async how => {
+  const f = await mount()
+  await f.start()
+  f.speak(0, 'paid')
+  act(() => {
+    f.accept({ type: 'input_audio_buffer.speech_started', item_id: 'next' })
+    f.accept({ type: 'input_audio_buffer.speech_stopped', item_id: 'next' })
+  })
+  expect(status()).toBe(m.responding)
+  if (how === 'stop') act(() => button().click())
+  else await f.leave()
+  const summary = document.querySelector('details')!.textContent
+  expect(summary).toContain(m.incomplete)
+  expect(summary).toContain(m.count + ' 1')
+  expect(summary).not.toContain('US$')
 })
