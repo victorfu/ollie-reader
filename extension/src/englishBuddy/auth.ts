@@ -1,9 +1,10 @@
 import { deleteApp, initializeApp } from 'firebase/app'
 import {
   GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth, inMemoryPersistence,
-  onAuthStateChanged, setPersistence, signInWithCredential, signOut, updateCurrentUser, type Auth, type UserCredential,
+  onAuthStateChanged, setPersistence, signInWithCredential, signOut, updateCurrentUser, type Auth, type User, type UserCredential,
 } from 'firebase/auth/web-extension'
 import { mint } from './api'
+import { verifyCommittedAccount } from './committedAccount'
 
 // Only the background worker owns persistent Auth. In particular, opening a
 // panel or an options page must not start another SDK lookup against IndexedDB.
@@ -38,14 +39,16 @@ export function authSession(auth: Auth, provider: {
 
   // Firebase replaces currentUser before committing IndexedDB. On failure
   // never expose that transient identity, even if the cleanup also fails.
-  async function writeAccount(write: () => Promise<void>) {
+  async function writeAccount(user: User | null) {
     writing = true
     try {
       await chrome.storage.local.set({ [pendingKey]: true })
       // Initialization can silently fall back to memory. Re-select IndexedDB
       // so a successful account write or removal must reach the durable store.
       await setPersistence(auth, indexedDBLocalPersistence)
-      await write()
+      if (user) await updateCurrentUser(auth, user)
+      else await signOut(auth)
+      await verifyCommittedAccount(auth, user)
       await chrome.storage.local.remove(pendingKey)
       persistenceFailed = false
     } catch {
@@ -72,7 +75,7 @@ export function authSession(auth: Auth, provider: {
         if (id !== intent) return
         await provider.invalidate()
         await locked(async () => {
-          if (id === intent) await writeAccount(() => updateCurrentUser(auth, user))
+          if (id === intent) await writeAccount(user)
         })
       } finally { await deleteApp(app) }
     } finally {
@@ -95,7 +98,7 @@ export function authSession(auth: Auth, provider: {
       await locked(async () => {
         await shutdown
         await ready
-        try { await writeAccount(() => signOut(auth)) }
+        try { await writeAccount(null) }
         catch (error) {
           await clearCache().catch(() => {})
           throw error

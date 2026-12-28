@@ -28,7 +28,7 @@ export function summarize(rows: Row[]) {
 export function matchesRun(rows: Row[], full: boolean) {
   const planned = sequence(full)
   return rows.length === planned.length && rows.every((row, i) =>
-    row.index === planned[i] && Number.isFinite(row.t0) && row.t0 > 0)
+    row.index === planned[i] && Number.isFinite(row.t0) && row.t0 > (i === 0 ? 0 : rows[i - 1]!.t0))
 }
 
 export const csvHeader = 'index,t0,t1,t2,t3,t4,t5,format,stale,extra,score,run_status,r1'
