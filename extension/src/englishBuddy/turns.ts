@@ -22,8 +22,8 @@ export interface RealtimeEvent {
 
 /** Single ordered channel with automatic VAD. Consume stopped items FIFO even
  * when their response.created arrives after the next speech_started. */
-export function turns(model: string, emit: (update: Update) => void, pause?: number, now = clock) {
-  const costs = meter(model, pause)
+export function turns(model: string, emit: (update: Update) => void, now = clock) {
+  const costs = meter(model)
   const waiting: { turn: number; t1: number }[] = []
   const created = new Map<string, number | undefined>()
   const started = new Map<string, number>()

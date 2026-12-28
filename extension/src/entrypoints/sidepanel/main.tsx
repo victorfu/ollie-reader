@@ -8,7 +8,7 @@ import type { Target } from '../../englishBuddy/policy'
 import { m } from '../../i18n/messages/buddy'
 import { createScoreSheet } from '../../../fixtures/metrics'
 
-const auth = __DEMO__ ? undefined : authAdapter()
+const auth = authAdapter()
 async function worker(op: string, id: string): Promise<boolean> {
   const windowId = op === 'prepare' ? (await chrome.windows.getCurrent()).id : undefined
   return chrome.runtime.sendMessage({ op, id, windowId })
@@ -27,7 +27,7 @@ function SidePanel() {
   }
   useEffect(() => {
     const session = new Lesson({
-      auth, demo: __DEMO__, worker, mint,
+      auth, worker, mint,
       open: id => chrome.runtime.connect({ name: 'buddy:' + id }),
       state(phase, reason) {
         if (phase === 'stopping') sheet?.stop()
@@ -97,8 +97,7 @@ function SidePanel() {
     <Panel view={ui.view} stop={() => lesson.current?.stop()}
       retry={target?.allowed && (!__SYNTHETIC__ || __ARMED__) ? retry : undefined}
       retrying={retrying}
-      options={__DEMO__ ? undefined : () => chrome.runtime.openOptionsPage()}
-      demo={__DEMO__ ? m.demo : __SYNTHETIC__ ? m.test : undefined}/>
+      options={() => chrome.runtime.openOptionsPage()}/>
     {__SYNTHETIC__ && !!sheet?.rows.length && <button onClick={download}>{m.export}</button>}
   </>
 }

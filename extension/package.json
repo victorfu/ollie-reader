@@ -11,7 +11,6 @@
     "build": "wxt build && node scripts/check.mjs",
     "lint": "eslint src fixtures tests scripts wxt.config.ts vitest.config.ts",
     "test": "vitest run tests",
-    "demo": "npm run fixtures && BUDDY_MODE=demo wxt build && node scripts/serve.mjs",
     "fixtures": "node scripts/generate.mjs",
     "bench": "node scripts/bench.ts",
     "synthetic-live": "node scripts/live.mjs"

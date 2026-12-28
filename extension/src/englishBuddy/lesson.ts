@@ -18,7 +18,6 @@ export class Lesson {
   private unwatch?: () => void
   constructor(private deps: {
     auth?: Auth
-    demo: boolean
     mint(user: Login, current: () => boolean, signal: AbortSignal): Promise<Secret>
     worker(op: string, id: string): Promise<boolean>
     open(id: string): chrome.runtime.Port
@@ -55,7 +54,7 @@ export class Lesson {
   async start(target: Target) {
     if (this.run?.target.id === target.id) return
     this.stop()
-    const { auth, state, demo, worker } = this.deps
+    const { auth, state, worker } = this.deps
     const run: NonNullable<Lesson['run']> = { target, abort: new AbortController() }
     this.run = run
     const generation = ++this.generation
@@ -65,19 +64,19 @@ export class Lesson {
     state('starting')
     run.timer = setTimeout(() => { if (current()) this.stop('network') }, 35_000)
     try {
-      if (!target.allowed) throw Error(demo ? 'fixture' : 'site')
-      if (!demo && !auth) throw Error('config')
-      await auth?.ready
+      if (!target.allowed) throw Error('site')
+      if (!auth) throw Error('config')
+      await auth.ready
       if (!current()) return
-      const user = auth?.current()
-      if (!demo && !user) throw Error('login')
-      this.lastUid = user?.uid
-      const sameUser = () => current() && (demo || (!!user && auth?.current()?.uid === user.uid))
+      const user = auth.current()
+      if (!user) throw Error('login')
+      this.lastUid = user.uid
+      const sameUser = () => current() && auth.current()?.uid === user.uid
       const prepared = await worker('prepare', target.id)
       if (!sameUser()) throw Error('login')
       if (!prepared) throw Error('gesture')
       // Issuance consumes a per-user quota even if no connection is made.
-      const secret = demo ? undefined : await this.deps.mint(user!, sameUser, signal)
+      const secret = await this.deps.mint(user, sameUser, signal)
       if (!sameUser()) throw Error('login')
       const port = this.deps.open(target.id)
       run.port = port

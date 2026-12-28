@@ -1,7 +1,7 @@
 import { allowedPage, internal, stopFor, type Target } from '../englishBuddy/policy'
 
 export default defineBackground(() => {
-  const test = __DEMO__ || __SYNTHETIC__ ? 'http://127.0.0.1:4179/' : undefined
+  const test = __SYNTHETIC__ ? __API__ + '/api/version' : undefined
   const locked = <T>(fn: () => Promise<T>) => navigator.locks.request('buddy-session', fn)
   async function read(): Promise<Target | undefined> {
     return (await chrome.storage.session.get('target')).target as Target | undefined
@@ -86,9 +86,8 @@ export default defineBackground(() => {
       if (!await exists()) await chrome.offscreen.createDocument({
         url: 'offscreen.html',
         reasons: [chrome.offscreen.Reason.USER_MEDIA, chrome.offscreen.Reason.WEB_RTC],
-        justification: __DEMO__ ? 'Play the local test tab audio once without uploading it.' :
-          __SYNTHETIC__ ? 'Play built-in synthetic questions and send them over WebRTC.' :
-            'Play selected tab audio locally once and send it via WebRTC for text suggestions.',
+        justification: __SYNTHETIC__ ? 'Play built-in synthetic questions and send them over WebRTC.' :
+          'Play selected tab audio locally once and send it via WebRTC for text suggestions.',
       })
       return true
     }

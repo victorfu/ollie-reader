@@ -23,7 +23,7 @@ function fixture() {
     onDisconnect: { addListener(fn: typeof disconnect) { disconnect = fn } },
     onMessage: { addListener(fn: typeof update) { update = fn } } }
   const deps = {
-    demo: false, auth, worker: vi.fn().mockResolvedValue(true), mint: vi.fn().mockResolvedValue(secret),
+    auth, worker: vi.fn().mockResolvedValue(true), mint: vi.fn().mockResolvedValue(secret),
     open: vi.fn().mockReturnValue(port), state: vi.fn(), update: vi.fn(), reset: vi.fn(),
   }
   return { deps, port, lesson: new Lesson(deps), change(next?: string) { uid = next; notify(uid) },
@@ -124,7 +124,7 @@ it('rejects external senders, unexpected paths, host suffix attacks and local pa
   expect(internal({ id: 'other', url }, 'sidepanel.html')).toBe(false)
   expect(internal({ id: 'mine', url }, 'options.html')).toBe(false)
   expect(internal({ id: 'mine', url }, 'sidepanel.html')).toBe(true)
-  for (const raw of ['http://nativecamp.net', 'https://notnativecamp.net/', 'https://nativecamp.net.other/', 'https://nativecamp.net@evil.org/', 'http://127.0.0.1:4179/', undefined]) expect(allowedPage(raw)).toBe(false)
+  for (const raw of ['http://nativecamp.net', 'https://notnativecamp.net/', 'https://nativecamp.net.other/', 'https://nativecamp.net@evil.org/', 'http://127.0.0.1:3000/api/version', undefined]) expect(allowedPage(raw)).toBe(false)
   expect(allowedPage('https://nativecamp.net/lesson')).toBe(true)
   expect(allowedPage('https://www.nativecamp.net/')).toBe(true)
 })

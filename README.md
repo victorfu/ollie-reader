@@ -4,7 +4,7 @@ Ollie Reader 是給英語學習者使用的 Web 應用程式。閱讀 PDF 時可
 
 ## English Buddy
 
-[Chrome 擴充功能與家長設定](extension/README.md)提供 NativeCamp 課堂的英文接話建議。Chrome 142 以上，在擴充功能選項獨立登入，無須開啟 Reader Web。先在 Mac 執行 `npm ci --prefix extension`、`npm run demo --prefix extension` 試玩離線版。真課預設關閉，先核對兒童隱私、平台與老師同意，再依序更新 API、載入擴充功能。Firebase Hosting 只發布 Web 的 `dist/`。
+[Chrome 擴充功能與家長設定](extension/README.md)提供 NativeCamp 課堂的英文接話建議。Chrome 142 以上，在擴充功能選項獨立登入，無須開啟 Reader Web。從專案根目錄執行 `npm ci --prefix extension` 安裝相依套件。真課預設關閉，先核對兒童隱私、平台與老師同意，再依序更新 API、載入擴充功能。Firebase Hosting 只發布 Web 的 `dist/`。
 
 ## 本機開發
 

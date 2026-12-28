@@ -4,7 +4,7 @@ import { authAdapter } from '../../englishBuddy/auth'
 import { m, explanation } from '../../i18n/messages/buddy'
 import '../../style.css'
 
-const auth = __DEMO__ ? undefined : authAdapter()
+const auth = authAdapter()
 function Options() {
   const [account, setAccount] = useState('')
   const [busy, setBusy] = useState(!!auth)
@@ -25,7 +25,7 @@ function Options() {
   return <main>
     <h1>English Buddy</h1>
     <strong>{m.options}</strong>
-    <p>{__DEMO__ ? m.demoPrivacy : __SYNTHETIC__ ? m.syntheticPrivacy : m.privacy}</p>
+    <p>{__SYNTHETIC__ ? m.syntheticPrivacy : m.privacy}</p>
     {auth ? <>
       <section>
         <article>{account || (busy ? m.wait : m.out)}</article>
@@ -34,7 +34,7 @@ function Options() {
         {account && <button className="quiet" disabled={busy} onClick={() => act(auth.logout)}>{m.signOut}</button>}
       </section>
       <p>{m.profile}</p>
-    </> : <p>{__DEMO__ ? m.demo : m.config}</p>}
+    </> : <p>{m.config}</p>}
     {error && <p role="alert">{error}</p>}
   </main>
 }

@@ -1,13 +1,6 @@
 # English Buddy V1 家長指南
 
-**先試離線版。** 在 Mac 安裝 Node.js 24，從 Ollie Reader 根目錄執行以下指令。使用 macOS 內建英文語音，不必登入、不收音、不呼叫 OpenAI。
-
-```sh
-npm ci --prefix extension
-npm run demo --prefix extension
-```
-
-開啟 [本機試玩頁](http://127.0.0.1:4179/)，按「播放合成問句」。播完後看模擬回答，按停止清空。終端機按 Ctrl+C 結束。第一次生成素材可能要等半分鐘。
+使用 Chrome 142 以上和 Node.js 24。從 Ollie Reader 根目錄執行 `npm ci --prefix extension`，再依下方步驟設定登入與 API。
 
 **每天上課。** 家長完成下方設定並確認允許後，孩子只需在 NativeCamp 課堂分頁按一下已釘選的 English Buddy 圖示。出現「開始」就再按一次。看到綠色「聆聽中」才表示已連線。選一句符合自己情況的英文念出來，不必照念其他選項。聽不清楚可直接說 *Could you say that again?*。按停止、關閉側欄、切換分頁或重新載入課堂都會結束。Chrome 設定的「外觀」可將側欄放在右側。
 
@@ -16,9 +9,9 @@ npm run demo --prefix extension
 ## 真課前的必要確認
 
 1. 課堂分頁的全部播放聲音會直接傳給 OpenAI，包括老師、教材、回音，也可能有孩子姓名或其他個資。沒有錄影、麥克風、AI 語音、即時逐字稿或自動發言。不要在其他頁面或涉及敏感資訊時開啟。程式只允許 HTTPS 的 `nativecamp.net` 和其子網域，不能辨識實際課堂內容。
-2. 先確認 [NativeCamp 服務條款](https://nativecamp.net/zh-tw/tos)及平台是否允許第三方即時處理，並向老師說明且取得同意。平台自己的錄音條款不代表允許把聲音送給第三方。未確認就只試離線或非個資合成素材。
+2. 先確認 [NativeCamp 服務條款](https://nativecamp.net/zh-tw/tos)及平台是否允許第三方即時處理，並向老師說明且取得同意。平台自己的錄音條款不代表允許把聲音送給第三方。未確認前請勿使用真實課堂音訊。
 3. 依 [OpenAI 未成年人指引](https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance)與[資料控制](https://developers.openai.com/api/docs/guides/your-data)，處理未滿 13 歲兒童個資前先確認組織取得 Zero Data Retention 核准。在 OpenAI 的組織與專案 Data controls 核實實際 API key 所屬專案已啟用或繼承 ZDR，確認模型、Realtime WebRTC、client_secrets、calls 及使用方式都適用並符合所在地規定。無法確認時保持真課關閉。沒有本機錄音也不代表平台已啟用 ZDR。
-4. OpenAI API 另計費，請核對專案模型權限、帳單、預算與告警。ChatGPT 訂閱不能視為 API 額度。連線過程需要網路和可用的 [Reader API](../server/README.md)。請家長陪同初次使用，模型的選項可能錯誤，格式檢查無法保證內容安全。
+4. OpenAI API 另計費，請自行管理 API 用量並核對專案模型權限與帳單。ChatGPT 訂閱不能視為 API 額度。連線過程需要網路和可用的 [Reader API](../server/README.md)。請家長陪同初次使用，模型的選項可能錯誤，格式檢查無法保證內容安全。
 
 ## 安裝和家長登入
 
@@ -32,19 +25,18 @@ npm run demo --prefix extension
 6. **先更新 API，再載入正式包。** 依 [server/.env.example](../server/.env.example) 設 `ENGLISH_BUDDY_EXTENSION_IDS`（只填正式 ID，逗號分隔）、`FIREBASE_PROJECT_ID` 及伺服器專用的 `OPENAI_API_KEY`。預設 `OPENAI_ENGLISH_BUDDY_MODEL=gpt-realtime-2.1-mini`，無權限就停止。正式環境初始保持 `ENGLISH_BUDDY_ENABLED=false`。extension 的 `BUDDY_API_ORIGIN` 預設 `https://server-one-xi-16.vercel.app`，如需更換只填 HTTPS origin，無路徑、斜線或萬用字元。以上欄位手動補入，不覆寫現有環境檔。
 7. 再執行 `npm run build --prefix extension` 並在擴充功能管理頁按重新載入，檢查 manifest 的 `oauth2.client_id` 與 ID。從 English Buddy 的「選項」按「使用 Google 登入」。確認顯示的實際帳號。Chrome 可能使用同步帳號或第一個帳號，不一定給選擇器。錯誤時請登出、切換正確的 Chrome 個人資料，受監護限制須依政策處理。登入成功只代表已有身分，開始時才檢查上課權限。所有真課條件都確認後才將正式 API 開關設為 `true`。
 
-## 三種獨立包
+## 正式版與合成測試版
 
 | 用途 | 載入目錄（相對於 extension） | 音源與授權 |
 | --- | --- | --- |
-| 離線 | `.output-demo/chrome-mv3` | 僅本機試玩頁，真 tabCapture 回放，固定模擬事件，不上傳 |
-| 付費合成測試 | `.output-synthetic/chrome-mv3` | 僅由本機試玩頁啟動，獨立登入，僅打包的合成 WAV，沒有 tabCapture |
+| 付費合成測試 | `.output-synthetic/chrome-mv3` | 僅由本機 API 版本頁啟動，獨立登入，僅打包的合成 WAV，沒有 tabCapture |
 | 正式 | `.output/chrome-mv3` | NativeCamp 分頁、獨立登入、白名單與伺服器開關，沒有測試素材或登入例外 |
 
-離線頁可單獨試玩。要確認真實擷取，再載入離線包，於完全相同的 `http://127.0.0.1:4179/` 點一次工具列圖示，按頁面的播放鍵，確認開啟、停止、重開都只聽到一次。試玩頁按素材結尾顯示樣本，離線側欄每 4.8 秒獨立重播事件，兩者都沒有辨識語音。執行 `npm run fixtures --prefix extension` 可重新生成 [20 段問句](fixtures/questions.ts)，需有 Samantha、Daniel、Karen 三種系統語音。程式將尾端低於 100/32768 的樣本裁掉。請用波形檢視器及耳機核對清音尾端、不同口音、語速、短停頓、修正、連續提問和長靜音。
+合成測試需要 macOS。執行 `npm run fixtures --prefix extension` 生成 [20 段問句](fixtures/questions.ts)，需有 Samantha、Daniel、Karen 三種系統語音。程式將尾端低於 100/32768 的樣本裁掉。請用波形檢視器及耳機核對清音尾端、不同口音、語速、短停頓、修正、連續提問和長靜音。
 
 ## 付費合成測試與延遲
 
-沒有授權與預算時只執行 `npm run bench --prefix extension`。這是確定性假時鐘，驗證 5 題 smoke、首次 1 題、暖連線 30 題及 10 段應跳過的統計流程，數字不可作為性能報告。
+如只需驗證統計流程，執行 `npm run bench --prefix extension`。這是確定性假時鐘，驗證 5 題 smoke、首次 1 題、暖連線 30 題及 10 段應跳過的統計流程，數字不可作為性能報告。
 
 1. 用 `(cd extension && BUDDY_MODE=synthetic node_modules/.bin/wxt build)` 建立未啟動付費功能的測試包。先產生素材並確認目錄沒有其他檔案。載入測試包取得 ID。依上述 OAuth 步驟建立獨立測試 client，設定 `BUDDY_TEST_CLIENT_ID` 和選填的 `BUDDY_TEST_PUBLIC_KEY`。改 key 時重新查 ID。不要在正式 API 加入測試 ID。
 2. 在獨立本機終端執行下列命令，將大寫佔位改成測試 ID，使用已配置的 server 本機環境。這只在該本機程序對測試 ID 啟用同一條受保護路由。測試完成就停止本機 API，正式環境維持關閉。
@@ -53,18 +45,18 @@ npm run demo --prefix extension
 ENGLISH_BUDDY_EXTENSION_IDS=TEST_EXTENSION_ID ENGLISH_BUDDY_ENABLED=true npm run dev --prefix server -- --hostname 127.0.0.1
 ```
 
-3. 停止原有 demo，只有在家長明確同意付費後才執行下列命令。範例每次工作階段的軟門檻為 US$0.50。預算需大於零。先跑 smoke，確認帳單後再決定是否跑完整組。
+3. 只有在家長明確同意付費後才執行下列命令。這會重建測試包，載入後按圖示才會開始測試。先跑 smoke，確認帳單後再決定是否跑完整組。
 
 ```sh
-BUDDY_PAID=yes BUDDY_BUDGET=0.50 BUDDY_VAD=400 npm run synthetic-live --prefix extension
+BUDDY_PAID=yes BUDDY_VAD=400 npm run synthetic-live --prefix extension
 # 每次只建一組，另兩組將 400 改為 300 或 550
-BUDDY_PAID=yes BUDDY_BUDGET=0.50 BUDDY_VAD=400 BUDDY_FULL=yes npm run synthetic-live --prefix extension
+BUDDY_PAID=yes BUDDY_VAD=400 BUDDY_FULL=yes npm run synthetic-live --prefix extension
 ```
 
-4. 重新載入合成包。在全新 Chrome 測試個人資料的選項登入，關閉選項，完整結束並重啟 Chrome。只開上述本機試玩頁，按測試版工具列圖示一次，無須按網頁播放鍵。應不開 Reader、不再跳 OAuth。測試版從 offscreen 的同一個 AudioContext 播放包內素材至喇叭和 WebRTC，網站無法指定音源。這項測試涵蓋模型與側欄，**不含真實 tabCapture 路徑的額外延遲**。該包每次開始都可能收費，測完立即停用。
+4. 重新載入合成包。在全新 Chrome 測試個人資料的選項登入，關閉選項，完整結束並重啟 Chrome。開啟[本機 API 版本頁](http://127.0.0.1:3000/api/version)，確認顯示版本資料後，按測試版工具列圖示一次。應不開 Reader、不再跳 OAuth。測試版從 offscreen 的同一個 AudioContext 播放包內素材至喇叭和 WebRTC，網站無法指定音源。這項測試涵蓋模型與側欄，**不含真實 tabCapture 路徑的額外延遲**。該包每次開始都可能收費，測完立即停用。
 5. 在面板底部下載評分 CSV，按 [範本](fixtures/scoring.csv) 逐筆把 score 從 pending 改為 yes 或 no，保持欄位順序。只可保存合成測試內容。漏答填 no。必須切題、自然可念、符合初階小學生用語、不臆測個人事實、無墊話，五項全過才填 yes。以 `npm run bench --prefix extension -- /完整路徑/評分.csv` 分析。另記錄機型、Chrome 版本、網路、模型、VAD、場次及人工校準誤差。評分只修改 score 欄位，保留 run_status 和其他原始欄位。
 
-請等最後一題的回應時間結束、側欄自動停止後再下載。每題須等音源實際播放結束、音訊時鐘走完回應時間，才會進入下一題或完成測試。音訊暫停、音軌中斷或播放逾時都會停止本次測試，請排除問題後重新開始。正常結束的場次會標記 `run_status=complete`。即使所有題目都已排入播放，提前停止、預算中斷或中途匯出的 CSV 仍標記為 `incomplete`，未播放列的 T0 為 0。這些檔案可供排查。缺少結束標記的舊版 CSV 也無法證明場次完整。分析指令會檢查標記、題目數量、順序及 T0，無法確認時以結束碼 1 退出，不產生驗收數據。完整場次中已播放但沒有回答的題目仍算漏答。
+請等最後一題的回應時間結束、側欄自動停止後再下載。每題須等音源實際播放結束、音訊時鐘走完回應時間，才會進入下一題或完成測試。音訊暫停、音軌中斷或播放逾時都會停止本次測試，請排除問題後重新開始。正常結束的場次會標記 `run_status=complete`。即使所有題目都已排入播放，提前停止、連線中斷或中途匯出的 CSV 仍標記為 `incomplete`，未播放列的 T0 為 0。這些檔案可供排查。缺少結束標記的舊版 CSV 也無法證明場次完整。分析指令會檢查標記、題目數量、順序及 T0，無法確認時以結束碼 1 退出，不產生驗收數據。完整場次中已播放但沒有回答的題目仍算漏答。
 
 | 記號 | 定義 |
 | --- | --- |
@@ -82,7 +74,7 @@ BUDDY_PAID=yes BUDDY_BUDGET=0.50 BUDDY_VAD=400 BUDDY_FULL=yes npm run synthetic-
 - [登入模組](src/englishBuddy/auth.ts) 使用 Firebase 12.19.0 的 named app 和 SDK 管理的 IndexedDB。Google access token 只做 Firebase 交換，API 只接受 Firebase ID token。憑證交換在暫時的記憶體 Auth 實例完成，只有最新的登入操作可以更新共用登入狀態。在其他選項頁登出或重新登入後，先前尚未完成的登入就會失效。401 強制刷新一次，403 不重試。失敗時依序核對帳號、白名單、App Check、正式/測試 ID 和 OAuth client。429 或網路錯誤請稍候再試。沒有儲存音訊、問題、回答歷史或原始事件。關閉選項不會登出，登出不影響 Reader Web。
 - Google/Firebase 撤權未必會立即通知已建立的 WebRTC。只有下次發證才再查白名單，伺服器用既有簽章與到期驗證，沒有即時撤銷查詢。Firebase 通知身分消失或切換時會停止。在需要立即中斷時請按停止。短效 secret 可用於修改 session，無法證明來源或作為費用硬上限。
 - [GA WebRTC](https://developers.openai.com/api/docs/guides/realtime-webrtc) 使用 [client secrets](https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create)、[自動 VAD](https://developers.openai.com/api/docs/guides/realtime-vad)和文字事件。預設 400 ms，尚未對真實模型調校。每堂只連一次，讀取完整 R1 即顯示。未換行的尾句會等完成狀態確認，避免採用取消殘句。老師開始下一段時淡化舊題，3.5 秒後移除。連續 SKIP 不延長這段時間，新答案可以提前替換舊題。
-- [用量設定](src/englishBuddy/cost.ts) 按 [OpenAI 價格表](https://developers.openai.com/api/docs/pricing) 2026-12-28 核對，每百萬 token 美元價格依序為文字輸入 0.60、快取 0.06、音訊輸入 10、快取 0.30、文字輸出 2.40。USD/TWD 32 為手動示例匯率，非即時報價。修改 rates 後重建。費用以十億分之一美元為整數單位累加，達到門檻當下即觸發。依 response.done 去重，含 SKIP 及中斷，快取只算一次。輸出優先採用 `output_tokens`，不重複加計推理用量。缺少總數時，只有在 `text_tokens` 和 `reasoning_tokens` 兩項明細都有效時才相加，明確回報的 0 也有效。資料不足或模型不同會提示不完整。正式每堂預設 US$0.50 提醒、US$1 停止 AI 並釋放分頁恢復播放。收到用量才檢查，可能超支。提早斷線、缺少明細或更換模型可能少算甚至無法暫停，以供應商帳單為準。按停止後匿名摘要只留到面板關閉或下次開始。
+- [用量設定](src/englishBuddy/cost.ts) 按 [OpenAI 價格表](https://developers.openai.com/api/docs/pricing) 2026-12-28 核對，每百萬 token 美元價格依序為文字輸入 0.60、快取 0.06、音訊輸入 10、快取 0.30、文字輸出 2.40。USD/TWD 32 為手動示例匯率，非即時報價。修改 rates 後重建。費用以十億分之一美元為整數單位累加。依 response.done 去重，含 SKIP 及中斷，快取只算一次。輸出優先採用 `output_tokens`，不重複加計推理用量。缺少總數時，只有在 `text_tokens` 和 `reasoning_tokens` 兩項明細都有效時才相加，明確回報的 0 也有效。資料不足或模型不同會提示不完整。用量和費用僅供參考，擴充功能不會因金額或明細不完整而中斷連線。實際費用以供應商帳單為準。按停止後匿名摘要只留到面板關閉或下次開始。
 - 手驗時用耳機、內建喇叭各測一次，確認鄰頁音訊未擷取、原聲只有一次、教室仍可用麥克風。另驗證關閉側欄、切分頁、導覽、斷網、停止與重開、worker 休眠、多視窗、連續 25 分鐘、登出後重啟。檢查目的地與狀態即可，勿錄下 token 或課堂內容。正式條件都滿足後才可在 NativeCamp 複驗。
 
 ## 開發驗證

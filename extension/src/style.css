@@ -37,6 +37,3 @@ summary { padding: 10px 0 }
 small, p, details { color: var(--dim); margin: 0; font-size: 15px }
 h1 { font-size: 26px; margin: 16px 0 0 }
 @media (prefers-reduced-motion: reduce) { section { transition: none } }
-.demo { max-width: 400px; margin: auto; padding-bottom: 12px }
-.demo main { min-height: calc(100dvh - 56px) }
-.demo > button { margin-inline: 12px }

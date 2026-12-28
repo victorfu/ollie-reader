@@ -11,7 +11,7 @@ function fake(full: boolean) {
   const accept = turns('mock', event => {
     sheet.update(event)
     if (event.kind === 'cards') sheet.paint(event.turn, event.cards, t)
-  }, 1, () => t)
+  }, () => t)
   for (const index of sequence(full)) {
     sheet.update({ kind: 'sample', index, t0: t })
     replay(index, String(sheet.rows.length), e => { t += 10; accept(e) })

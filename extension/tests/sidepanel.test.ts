@@ -3,10 +3,16 @@ import { act, createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { createScoreSheet } from '../fixtures/metrics'
+import { rates } from '../src/englishBuddy/cost'
 import { useView } from '../src/englishBuddy/Panel'
 import { replay } from '../fixtures/replay'
 import { turns } from '../src/englishBuddy/turns'
 import { m } from '../src/i18n/messages/buddy'
+
+vi.mock('../src/englishBuddy/auth', () => ({
+  authAdapter: () => ({ ready: Promise.resolve(), watch: () => () => {}, current: () => ({ uid: 'test' }) }),
+}))
+vi.mock('../src/englishBuddy/api', () => ({ mint: async () => ({ clientSecret: 'ek_test' }) }))
 
 let root: Root
 vi.mock('react-dom/client', async importOriginal => {
@@ -17,7 +23,6 @@ vi.mock('react-dom/client', async importOriginal => {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('__DEMO__', true)
   vi.stubGlobal('__SYNTHETIC__', false)
   document.body.innerHTML = '<div id="root"></div>'
 })
@@ -55,9 +60,10 @@ async function mount() {
     },
   })
   await act(async () => { await import('../src/entrypoints/sidepanel/main') })
-  const accept = turns('mock', event => receive({ id: target.id, ...event }))
+  const accept = turns(rates.model, event => receive({ id: target.id, ...event }))
   return {
     port, retry,
+    accept,
     async start() {
       target = { ...target, id: 'new', pending: true }
       await act(async () => { await sync() })
@@ -66,6 +72,18 @@ async function mount() {
     speak(index: number, id: string) { act(() => replay(index, id, accept)) },
   }
 }
+
+it('keeps usage in the summary without a spending alert or interruption', async () => {
+  const f = await mount()
+  await f.start()
+  act(() => f.accept({ type: 'response.done', response: { id: 'usage', status: 'completed', usage: {
+    input_token_details: { text_tokens: 0, audio_tokens: 120000, cached_tokens: 0 }, output_tokens: 0,
+  } } }))
+  expect(document.querySelector('details')?.textContent).toContain('US$ 1.2000')
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  expect(status()).toBe(m.listening)
+  expect(button().textContent).toBe(m.stop)
+})
 
 it('sends one retry even across the gap between worker acceptance and target sync', async () => {
   const f = await mount()

@@ -22,7 +22,6 @@ const start = { op: 'start', id, secret: { clientSecret: 'ek_test', model: rates
 beforeEach(async () => {
   vi.useFakeTimers()
   vi.stubGlobal('__SYNTHETIC__', false)
-  vi.stubGlobal('__DEMO__', false)
   vi.stubGlobal('addEventListener', vi.fn())
   vi.stubGlobal('AudioContext', class {
     state = 'running'
@@ -39,7 +38,7 @@ beforeEach(async () => {
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.resetAllMocks(); vi.resetModules() })
 
-it('rejects strangers and wrong sessions and releases replay and WebRTC at the cost threshold', async () => {
+it('rejects strangers and wrong sessions and releases audio and WebRTC on stop', async () => {
   const claim = event.addListener.mock.calls[0]![0]
   const external = port()
   external.sender.id = 'external'
@@ -60,12 +59,8 @@ it('rejects strangers and wrong sessions and releases replay and WebRTC at the c
   expect(rtc).toHaveBeenCalledOnce()
   expect(node.connect).toHaveBeenCalledOnce()
   expect(panel.postMessage).toHaveBeenCalledWith({ id, kind: 'ready' })
-  const [, , signal, accept] = rtc.mock.calls[0]!
-  accept({ type: 'response.done', response: { id: 'paid', status: 'cancelled', usage: {
-    input_token_details: { text_tokens: 10, audio_tokens: 100000, cached_tokens: 0 }, output_tokens: 10,
-  } } })
-  expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'error', reason: 'budget' })
-  expect(signal.aborted).toBe(true)
+  receive({ op: 'stop', id })
+  expect(rtc.mock.calls[0]![2].aborted).toBe(true)
   expect(track.stop).toHaveBeenCalledOnce()
   expect(node.disconnect).toHaveBeenCalledOnce()
 })
@@ -78,25 +73,18 @@ it('does not touch getUserMedia if permission or gesture is missing', async () =
   expect(stream).not.toHaveBeenCalled()
   expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'error', reason: 'gesture' })
 })
-it('pauses a synthetic connection when reasoning alone pushes a response over budget', async () => {
+it('requires explicit opt-in for the paid synthetic build', async () => {
   vi.stubGlobal('__SYNTHETIC__', true)
-  vi.stubGlobal('__ARMED__', true)
-  vi.stubGlobal('__BUDGET__', 0.004)
+  vi.stubGlobal('__ARMED__', false)
   const panel = port()
   event.addListener.mock.calls[0]![0](panel)
   panel.onMessage.addListener.mock.calls[0]![0](start)
   await vi.advanceTimersByTimeAsync(0)
-  const [, , signal, accept] = rtc.mock.calls[0]!
-  accept({ type: 'response.done', response: { id: 'r', status: 'completed', usage: {
-    input_token_details: { text_tokens: 0, audio_tokens: 0, cached_tokens: 0 },
-    output_token_details: { text_tokens: 1500, reasoning_tokens: 500 },
-  } } })
-  expect(panel.postMessage).toHaveBeenCalledWith({
-    id, kind: 'usage', totals: expect.objectContaining({ output: 2000, incomplete: false, pause: true }),
-  })
-  expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'error', reason: 'budget' })
-  expect(signal.aborted).toBe(true)
+  expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'error', reason: 'disabled' })
+  expect(issue).not.toHaveBeenCalled()
+  expect(rtc).not.toHaveBeenCalled()
 })
+
 it('losing the panel while the capture ID is pending prevents capture', async () => {
   const panel = port()
   event.addListener.mock.calls[0]![0](panel)
@@ -133,7 +121,6 @@ it('releases the disconnected owner, notifies the worker and accepts a new sessi
 it.each([true, false])('forwards early timing only for synthetic runs (synthetic: %s)', async synthetic => {
   vi.stubGlobal('__SYNTHETIC__', synthetic)
   vi.stubGlobal('__ARMED__', true)
-  vi.stubGlobal('__BUDGET__', 1)
   const panel = port()
   event.addListener.mock.calls[0]![0](panel)
   panel.onMessage.addListener.mock.calls[0]![0](start)
@@ -194,11 +181,9 @@ it.each(['initial', 'resume', 'connecting', 'before-ready', 'listening'])('stops
   }
 })
 
-it.each(['demo', 'synthetic', 'classroom'])('handles loss of network in the %s build', async mode => {
-  vi.stubGlobal('__DEMO__', mode === 'demo')
+it.each(['synthetic', 'classroom'])('handles loss of network in the %s build', async mode => {
   vi.stubGlobal('__SYNTHETIC__', mode === 'synthetic')
   vi.stubGlobal('__ARMED__', true)
-  vi.stubGlobal('__BUDGET__', 1)
   const events = new EventTarget()
   vi.stubGlobal('addEventListener', events.addEventListener.bind(events))
   const panel = port()
@@ -207,32 +192,32 @@ it.each(['demo', 'synthetic', 'classroom'])('handles loss of network in the %s b
   await vi.advanceTimersByTimeAsync(0)
   expect(panel.postMessage).toHaveBeenCalledWith({ id, kind: 'ready' })
   events.dispatchEvent(new Event('offline'))
-  if (mode === 'demo') {
-    expect(track.stop).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(4800)
-    expect(panel.postMessage).toHaveBeenCalledWith(expect.objectContaining({ id, kind: 'cards' }))
-    expect(rtc).not.toHaveBeenCalled()
-    events.dispatchEvent(new Event('pagehide'))
-    expect(track.stop).toHaveBeenCalledOnce()
-  } else {
-    expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'error', reason: 'network' })
-    expect(rtc.mock.calls[0]![2].aborted).toBe(true)
-  }
+  expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'error', reason: 'network' })
+  expect(rtc.mock.calls[0]![2].aborted).toBe(true)
 })
 
-it('stops the classroom connection on the tenth ten-cent response, never one response late', async () => {
+it.each(['classroom', 'synthetic'])('keeps %s connected across high costs and missing usage', async mode => {
+  vi.stubGlobal('__SYNTHETIC__', mode === 'synthetic')
+  vi.stubGlobal('__ARMED__', true)
   const panel = port()
   event.addListener.mock.calls[0]![0](panel)
   panel.onMessage.addListener.mock.calls[0]![0](start)
   await vi.advanceTimersByTimeAsync(0)
   const [, , signal, accept] = rtc.mock.calls[0]!
-  for (let i = 1; i <= 10; i++) {
-    expect(signal.aborted).toBe(false)
+  for (let i = 1; i <= 12; i++) {
     accept({ type: 'response.done', response: { id: String(i), status: 'completed', usage: {
       input_token_details: { text_tokens: 0, audio_tokens: 10000, cached_tokens: 0 }, output_tokens: 0,
     } } })
   }
-  expect(signal.aborted).toBe(true)
-  expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'error', reason: 'budget' })
-  expect(track.stop).toHaveBeenCalledOnce()
+  expect(panel.postMessage).toHaveBeenLastCalledWith({
+    id, kind: 'usage', totals: expect.objectContaining({ usd: 1.2, count: 12, incomplete: false }),
+  })
+  accept({ type: 'response.done', response: { id: 'unknown', status: 'cancelled' } })
+  expect(panel.postMessage).toHaveBeenLastCalledWith({
+    id, kind: 'usage', totals: expect.objectContaining({ count: 13, incomplete: true }),
+  })
+  expect(signal.aborted).toBe(false)
+  expect(track.stop).not.toHaveBeenCalled()
+  accept({ type: 'input_audio_buffer.speech_started', item_id: 'next' })
+  expect(panel.postMessage).toHaveBeenLastCalledWith({ id, kind: 'previous', turn: 1 })
 })

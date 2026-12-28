@@ -3,7 +3,7 @@ export const rates = {
   asOf: '2026-12-28', model: 'gpt-realtime-2.1-mini',
   text: 0.60, audio: 10, cachedText: 0.06, cachedAudio: 0.30, output: 2.40,
   // Illustrative conversion, not a live bank quote.
-  twd: 32, warn: 0.50, pause: 1,
+  twd: 32,
 }
 export interface Usage {
   input_token_details?: {
@@ -24,14 +24,13 @@ function outputTokens(usage?: Usage) {
   return text + reasoning
 }
 
-export function meter(model: string, pause = rates.pause) {
+export function meter(model: string) {
   const seen = new Set<string>()
-  // One dollar per million tokens is 1,000 nanodollars per token. Accumulate
-  // integer charges so ten $0.10 responses reach the $1 threshold exactly.
+  // Accumulate in integer nanodollars to avoid floating-point drift.
   const nanos = (price: number) => Math.round(price * 1000)
   let spent = 0
   const totals = { count: 0, text: 0, audio: 0, cachedText: 0, cachedAudio: 0, output: 0,
-    usd: 0, incomplete: model !== rates.model, warn: false, pause: false }
+    usd: 0, incomplete: model !== rates.model }
   return {
     totals,
     add(id: string, usage?: Usage) {
@@ -58,8 +57,6 @@ export function meter(model: string, pause = rates.pause) {
         spent += (t - ct) * nanos(rates.text) + (a - ca) * nanos(rates.audio) +
           ct * nanos(rates.cachedText) + ca * nanos(rates.cachedAudio) + o * nanos(rates.output)
         totals.usd = spent / 1e9
-        totals.warn = totals.usd >= rates.warn
-        totals.pause = totals.usd >= pause
       }
       return true
     },

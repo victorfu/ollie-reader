@@ -5,7 +5,6 @@ afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
 it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted messages and tab changes', async () => {
   vi.stubGlobal('defineBackground', (fn: () => void) => ({ main: fn }))
-  vi.stubGlobal('__DEMO__', false)
   vi.stubGlobal('__SYNTHETIC__', false)
   let target: Target | undefined
   let offscreen = false
@@ -149,4 +148,22 @@ it('coordinates actual worker listeners across wakeups, rapid clicks, untrusted 
     expect(target).toBeUndefined()
     expect(offscreen).toBe(false)
   }
+
+  // The synthetic build only runs on the local API version page and never captures a tab.
+  vi.stubGlobal('__SYNTHETIC__', true)
+  vi.stubGlobal('__API__', 'http://127.0.0.1:3000')
+  await start()
+  capture.mockClear()
+  for (const url of [tab.url, 'http://127.0.0.1:3000/', 'http://127.0.0.1:3000/api/version']) {
+    tab.url = url
+    fire(chrome.action.onClicked, tab)
+    await drain
+    const allowed = url.endsWith('/api/version')
+    expect(target!.allowed).toBe(allowed)
+    expect(await message('prepare', 'sidepanel.html')).toBe(allowed)
+    expect(await message('capture', 'offscreen.html')).toBe(allowed ? 'synthetic' : false)
+    fire(chrome.sidePanel.onClosed, { windowId: 3 })
+    await drain
+  }
+  expect(capture).not.toHaveBeenCalled()
 })

@@ -8,7 +8,7 @@ function fixture() {
   const send = turns('mock', e => {
     sheet.update(e)
     if (e.kind === 'cards') sheet.paint(e.turn, e.cards, now + 20)
-  }, undefined, () => now)
+  }, () => now)
   return {
     sheet, send,
     sample(index: number, t0: number) { sheet.update({ kind: 'sample', index, t0 }) },

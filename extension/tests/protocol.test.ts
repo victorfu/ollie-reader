@@ -76,9 +76,9 @@ it('charges cached subsets once, includes reasoning in output once and scopes ID
   expect(a.add('r', usage)).toBe(true)
   expect(a.add('r', usage)).toBe(false)
   expect(a.totals.usd).toBeCloseTo((600 + 60 + 990000 + 300 + 4800) / 1e6, 7)
-  expect(a.totals).toMatchObject({ count: 1, warn: true, pause: false, incomplete: false })
+  expect(a.totals).toMatchObject({ count: 1, incomplete: false })
   a.add('next', usage)
-  expect(a.totals.pause).toBe(true)
+  expect(a.totals.count).toBe(2)
   const b = meter('different')
   b.add('r', usage)
   expect(b.totals).toMatchObject({ count: 1, incomplete: true, usd: 0 })
@@ -94,8 +94,8 @@ it('keeps missing, negative, wrong and late replies in denominators', () => {
   expect(summarize([{ index: 1, t0: 0 }]).usableWithin1500).toBe('pending')
 })
 
-it.each([undefined, 2000])('charges reasoning once with output_tokens=%s and enforces the budget', output_tokens => {
-  const costs = meter(rates.model, 0.004)
+it.each([undefined, 2000])('charges reasoning once with output_tokens=%s', output_tokens => {
+  const costs = meter(rates.model)
   const usage = {
     input_token_details: { text_tokens: 0, audio_tokens: 0, cached_tokens: 0 },
     output_token_details: { text_tokens: 1500, reasoning_tokens: 500 },
@@ -103,7 +103,7 @@ it.each([undefined, 2000])('charges reasoning once with output_tokens=%s and enf
   }
   expect(costs.add('first', usage)).toBe(true)
   expect(costs.add('first', usage)).toBe(false)
-  expect(costs.totals).toMatchObject({ count: 1, output: 2000, incomplete: false, pause: true })
+  expect(costs.totals).toMatchObject({ count: 1, output: 2000, incomplete: false })
   expect(costs.totals.usd).toBeCloseTo(0.0048, 8)
 })
 
@@ -129,12 +129,10 @@ it.each([
   expect(costs.totals).toMatchObject({ output: 0, incomplete: true })
 })
 
-it('triggers the warning and pause exactly at the accumulated thresholds', () => {
+it('accumulates fractional charges without rounding drift', () => {
   const costs = meter(rates.model)
   for (let i = 1; i <= 10; i++) {
     costs.add(String(i), { input_token_details: { text_tokens: 0, audio_tokens: 10000, cached_tokens: 0 }, output_tokens: 0 })
-    expect(costs.totals.warn).toBe(i >= 5)
-    expect(costs.totals.pause).toBe(i === 10)
   }
   expect(costs.totals.usd).toBe(1)
 })

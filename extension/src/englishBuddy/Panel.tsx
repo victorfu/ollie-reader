@@ -77,12 +77,13 @@ export function useView(paint?: (turn: number, cards: Cards, t: number) => void)
   }
 }
 
-export function Panel({ view, stop, retry, retrying, options, demo }: {
-  view: View; stop(): void; retry?: () => void; retrying?: boolean; options?: () => void; demo?: string
+export function Panel({ view, stop, retry, retrying, options }: {
+  view: View; stop(): void; retry?: () => void; retrying?: boolean; options(): void
 }) {
   const { phase, answer, totals, previous, reason } = view
   const c = answer?.cards
   const active = phase !== 'idle' && phase !== 'error'
+  const hint = __SYNTHETIC__ ? m.fixture : m.active
   return <main>
     <header>
       <strong role="status" className={phase}><Activity size={19}/>{m[phase]}</strong>
@@ -96,15 +97,14 @@ export function Panel({ view, stop, retry, retrying, options, demo }: {
       {c.Q && <p lang="en">{c.Q}</p>}{c.ZH && <p lang="zh-Hant">{c.ZH}</p>}
     </section>}
     {!active && <section>
-      <p role="alert">{reason ? explanation(reason) : !retry && !demo ? m.active : ''}</p>
+      <p role="alert">{reason ? explanation(reason) : !retry ? hint : ''}</p>
       {retry && <button onClick={retry} disabled={retrying}>{reason && reason !== 'gesture' ? <><RotateCw size={17}/>{m.retry}</> : <><Play size={16}/>{m.start}</>}</button>}
-      {options && <button className="quiet" onClick={options}><Settings size={16}/>{m.options}</button>}
+      <button className="quiet" onClick={options}><Settings size={16}/>{m.options}</button>
     </section>}
     <footer>
-      {demo && <small>{demo}</small>}
+      {__SYNTHETIC__ && <small>{m.test}</small>}
       <aside lang="en"><Ear size={18}/>Could you say that again?</aside>
       {totals && <>
-        {totals.warn && <small role="alert">{m.warn}{!totals.incomplete && ` · US$ ${totals.usd.toFixed(3)}`}</small>}
         <details><summary>{m.summary}</summary>
           {totals.incomplete && <p>{m.incomplete}</p>}
           <p>{m.count} {totals.count}</p>
