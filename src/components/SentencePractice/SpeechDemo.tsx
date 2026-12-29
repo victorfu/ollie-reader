@@ -192,7 +192,7 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
             : available === false ? "practice.demo.generate"
             : checkingEnabled && available === undefined ? "practice.demo.loading" : "practice.demo.start")}
           position="top"
-          className="btn-neutral"
+          className="btn-ghost text-base-content/75"
           disabled={disabled || !!state}
           onClick={() => start()}
         />
