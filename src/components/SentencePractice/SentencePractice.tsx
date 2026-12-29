@@ -330,6 +330,29 @@ export const SentencePractice = () => {
     }
   };
 
+  const switcher = (
+    <SpeechSwitcher
+      speeches={speeches}
+      wordCounts={wordCounts}
+      defaultSpeechId={defaultSpeechId}
+      onChangeDefault={changeDefault}
+      currentSpeechId={currentSpeechId}
+      onSelect={setCurrentSpeechId}
+      onCreate={async (name) => {
+        await createSpeech(name);
+      }}
+      onDuplicate={async (id, name) => {
+        await duplicateSpeech(id, name);
+      }}
+      onRename={async (id, name) => {
+        await renameSpeech(id, name);
+      }}
+      onDelete={async (id) => {
+        await removeSpeech(id);
+      }}
+    />
+  );
+
   return (
     <div className="max-w-4xl mx-auto pb-[calc(6rem+env(safe-area-inset-bottom))]">
       {/* Toast Notification */}
@@ -347,46 +370,21 @@ export const SentencePractice = () => {
           <h1 className="text-lg font-semibold tracking-tight">
             <T k="practice.sentence.title" />
           </h1>
-          <div className="relative col-span-2 flex min-w-0 items-center justify-end gap-1 @xl:col-span-1 @xl:justify-start">
-            <span className="sr-only shrink-0 text-xs text-muted-foreground @xl:not-sr-only">
-              <T k="practice.sentence.version" />
-            </span>
-            <SpeechSwitcher
-              speeches={speeches}
-              wordCounts={wordCounts}
-              defaultSpeechId={defaultSpeechId}
-              onChangeDefault={changeDefault}
-              currentSpeechId={currentSpeechId}
-              onSelect={setCurrentSpeechId}
-              onCreate={async (name) => {
-                await createSpeech(name);
-              }}
-              onDuplicate={async (id, name) => {
-                await duplicateSpeech(id, name);
-              }}
-              onRename={async (id, name) => {
-                await renameSpeech(id, name);
-              }}
-              onDelete={async (id) => {
-                await removeSpeech(id);
-              }}
-            />
-            {sentences.length > 0 && (
-              <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 pl-2 text-sm font-medium sm:min-h-9 pointer-coarse:min-h-11 @xl:ml-auto @xl:gap-2">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  className="toggle toggle-sm toggle-neutral"
-                  checked={showChinese}
-                  onChange={event => setShowChinese(event.target.checked)}
-                />
-                <span className="sr-only @xl:not-sr-only"><T k="practice.sentence.showChinese" /></span>
-                <span aria-hidden className="@xl:hidden"><T k="practice.sentence.chineseShort" /></span>
-              </label>
-            )}
-          </div>
-          {currentSpeech && (
-            <div className="col-span-3 row-start-2 min-w-0 @xl:col-span-2">
+          {sentences.length > 0 && (
+            <label className="col-span-2 flex min-h-11 cursor-pointer items-center gap-1.5 justify-self-end text-sm font-medium sm:min-h-9 pointer-coarse:min-h-11 @xl:col-span-1 @xl:gap-2">
+              <input
+                type="checkbox"
+                role="switch"
+                className="toggle toggle-sm toggle-neutral"
+                checked={showChinese}
+                onChange={event => setShowChinese(event.target.checked)}
+              />
+              <span className="sr-only @xl:not-sr-only"><T k="practice.sentence.showChinese" /></span>
+              <span aria-hidden className="@xl:hidden"><T k="practice.sentence.chineseShort" /></span>
+            </label>
+          )}
+          <div className="col-span-3 row-start-2 min-w-0 @xl:col-span-2">
+            {currentSpeech ? (
               <SpeechTitle
                 key={currentSpeech.id}
                 speech={currentSpeech}
@@ -395,9 +393,11 @@ export const SentencePractice = () => {
                   message: <T k="practice.speech.titleFailed" />,
                   type: "error",
                 })}
-              />
-            </div>
-          )}
+              >
+                {switcher}
+              </SpeechTitle>
+            ) : switcher}
+          </div>
           {currentSpeech && (
             <div className="col-span-3 row-start-3 @[21rem]:col-span-1 @xl:col-start-3 @xl:row-start-1 @xl:justify-self-end">
               <SpeechStyleSelect value={style} onChange={selectStyle} />

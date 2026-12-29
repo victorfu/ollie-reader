@@ -62,3 +62,38 @@ it("shows live counts separately from editable version names", async () => {
     container.remove();
   }
 });
+
+it.each([
+  { title: undefined, heading: "2026 市賽", detail: "123 字" },
+  { title: "2026 市賽", heading: "2026 市賽", detail: "123 字" },
+  { title: "Why Is Being Nice So Hard?", heading: "Why Is Being Nice So Hard?", detail: "2026 市賽 · 123 字" },
+])("opens the version menu from the speech heading ($title)", async ({ title, heading, detail }) => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const speech = { id: "a", name: "2026 市賽", title, userId: "user", createdAt: new Date(), updatedAt: new Date() };
+  try {
+    await act(async () => root.render(
+      <SpeechSwitcher
+        speeches={[speech]}
+        wordCounts={new Map([["a", 123]])}
+        currentSpeechId="a"
+        defaultSpeechId={null}
+        onChangeDefault={vi.fn()}
+        onSelect={vi.fn()}
+        onCreate={vi.fn()}
+        onDuplicate={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    ));
+    const trigger = container.querySelector<HTMLButtonElement>("h2 button[aria-expanded]")!;
+    expect(trigger.textContent).toBe(`版本：${heading} ${detail}`);
+    await act(async () => trigger.click());
+    expect(trigger.ariaExpanded).toBe("true");
+    expect(container.querySelector('[aria-current="true"]')?.textContent).toBe("2026 市賽 123 字");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Pencil, X } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
 import type { Speech } from "../../types/sentencePractice";
@@ -7,12 +7,14 @@ import { CopySentenceButton } from "./CopySentenceButton";
 
 interface SpeechTitleProps {
   speech: Speech;
+  /** The heading shown while the title is not being edited. */
+  children: ReactNode;
   onSave: (title: string) => Promise<void>;
   onError: () => void;
 }
 
-/** The speech's own title. Key it by speech id so a draft never follows a version switch. */
-export function SpeechTitle({ speech, onSave, onError }: SpeechTitleProps) {
+/** Edits and copies the speech's own title. Key it by speech id so a draft never follows a version switch. */
+export function SpeechTitle({ speech, children, onSave, onError }: SpeechTitleProps) {
   const { t } = useLanguage();
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -52,12 +54,9 @@ export function SpeechTitle({ speech, onSave, onError }: SpeechTitleProps) {
   };
 
   if (draft === null) {
-    const title = speechDisplayTitle(speech);
     return (
       <div className="flex min-w-0 items-start">
-        <h2 className="min-w-0 py-2 text-lg leading-7 font-semibold tracking-tight [overflow-wrap:anywhere]">
-          {title}
-        </h2>
+        {children}
         <button
           ref={editButton}
           type="button"
@@ -70,7 +69,7 @@ export function SpeechTitle({ speech, onSave, onError }: SpeechTitleProps) {
         </button>
         <div className="flex size-11 shrink-0 items-center justify-center">
           <CopySentenceButton
-            text={title}
+            text={speechDisplayTitle(speech)}
             labelKey="practice.speech.copyTitle"
             copiedKey="practice.speech.titleCopied"
           />

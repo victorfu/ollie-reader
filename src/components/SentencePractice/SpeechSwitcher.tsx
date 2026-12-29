@@ -4,6 +4,7 @@ import type { Speech } from "../../types/sentencePractice";
 import { ConfirmModal } from "../common/ConfirmModal";
 import { T } from "../common/T";
 import { useLanguage } from "../../hooks/useLanguage";
+import { speechDisplayTitle } from "../../utils/speechTitle";
 
 interface SpeechSwitcherProps {
   speeches: Speech[];
@@ -18,6 +19,7 @@ interface SpeechSwitcherProps {
   onDelete: (speechId: string) => Promise<void>;
 }
 
+/** The speech heading, which also opens the version menu. */
 export const SpeechSwitcher = ({
   speeches,
   wordCounts,
@@ -40,6 +42,7 @@ export const SpeechSwitcher = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const current = speeches.find((s) => s.id === currentSpeechId);
+  const currentTitle = current && speechDisplayTitle(current);
 
   const wordCountLabel = (id: string) => {
     if (!wordCounts) return null;
@@ -120,21 +123,33 @@ export const SpeechSwitcher = ({
   };
 
   return (
-    <div className="min-w-0 @xl:relative">
-      <button
-        type="button"
-        ref={trigger}
-        aria-expanded={open}
-        title={current?.name}
-        onClick={() => setOpen((v) => !v)}
-        className="btn btn-sm btn-ghost flex-nowrap min-h-11 max-w-full gap-1 px-1 sm:min-h-9 pointer-coarse:min-h-11 normal-case active:scale-[0.98]"
-      >
-        <span className="font-medium truncate max-w-[12rem]">
-          {current?.name || <T k="practice.speech.choose" />}
-        </span>
-        {current && <span className="hidden shrink-0 @[23rem]:inline">{wordCountLabel(current.id)}</span>}
-        <ChevronDown className="h-4 w-4 shrink-0" />
-      </button>
+    <div className="relative min-w-0">
+      <h2 className="text-lg leading-7 font-semibold tracking-tight">
+        <button
+          type="button"
+          ref={trigger}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="-ml-2 min-h-11 max-w-[calc(100%+0.5rem)] cursor-pointer rounded-lg px-2 py-2 text-left [overflow-wrap:anywhere] transition-colors hover:bg-base-content/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {current ? (
+            <>
+              <span className="sr-only"><T k="practice.sentence.version" /></span>
+              {currentTitle}{" "}
+              {currentTitle !== current.name && (
+                <span className="text-xs font-normal tracking-normal opacity-75">{current.name} · </span>
+              )}
+            </>
+          ) : (
+            <T k="practice.speech.choose" />
+          )}
+          {/* Keep the arrow with the count so it never wraps onto a line of its own. */}
+          <span className="whitespace-nowrap tracking-normal">
+            {current && wordCountLabel(current.id)}
+            <ChevronDown className="ml-1.5 inline size-4 align-[-0.125em]" aria-hidden />
+          </span>
+        </button>
+      </h2>
 
       {open && (
         <>
@@ -144,7 +159,7 @@ export const SpeechSwitcher = ({
             className="fixed inset-0 z-40"
             onClick={close}
           />
-          <div className="absolute top-full right-0 z-50 mt-1 w-96 max-w-[100cqw] rounded-xl border border-border-hairline bg-base-100 shadow-floating @xl:right-auto @xl:left-0">
+          <div className="absolute top-full left-0 z-50 mt-1 w-96 max-w-[100cqw] rounded-xl border border-border-hairline bg-base-100 shadow-floating">
             <div className="p-1">
               <div className="flex items-center gap-2 px-1 py-2 text-xs font-semibold text-muted-foreground">
                 <span className="w-12 text-center"><T k="practice.speech.default" /></span>

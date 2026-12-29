@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Speech } from "../../types/sentencePractice";
+import { speechDisplayTitle } from "../../utils/speechTitle";
 import { SpeechTitle } from "./SpeechTitle";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })
@@ -17,7 +18,9 @@ let container: HTMLDivElement;
 let root: Root;
 
 const render = (current: Speech) => act(async () => root.render(
-  <SpeechTitle key={current.id} speech={current} onSave={onSave} onError={onError} />,
+  <SpeechTitle key={current.id} speech={current} onSave={onSave} onError={onError}>
+    <h2>{speechDisplayTitle(current)}</h2>
+  </SpeechTitle>,
 ));
 const input = () => container.querySelector<HTMLInputElement>("input");
 const heading = () => container.querySelector("h2")?.textContent;
@@ -51,7 +54,7 @@ afterEach(() => {
   container.remove();
 });
 
-it("shows the version name until a title is set", async () => {
+it("offers to set a title until one is saved", async () => {
   await render(speech);
   expect(heading()).toBe("2026 市賽");
   expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("設定標題");
