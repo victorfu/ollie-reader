@@ -1,16 +1,17 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DEFAULT_SPEECH_NAME } from "../../types/sentencePractice";
 import { SentencePractice } from "./SentencePractice";
 
 const mocks = vi.hoisted(() => ({
   save: vi.fn(), speakAsync: vi.fn(), stopSpeaking: vi.fn(),
   id: "a", fullText: vi.fn(), writeText: vi.fn(), reorder: vi.fn(), hasMore: true,
-  updateTitle: vi.fn(), title: undefined as string | undefined, empty: false,
+  updateTitle: vi.fn(), title: undefined as string | undefined, name: "Speech", empty: false,
 }));
 vi.mock("../../hooks/useSpeeches", () => ({
   useSpeeches: () => ({
-    speeches: [{ id: mocks.id, userId: "u", name: "Speech", title: mocks.title }],
+    speeches: [{ id: mocks.id, userId: "u", name: mocks.name, title: mocks.title }],
     updateTitle: mocks.updateTitle,
     currentSpeechId: mocks.id,
   }),
@@ -40,6 +41,7 @@ beforeEach(() => {
   mocks.id = "a";
   mocks.hasMore = true;
   mocks.title = undefined;
+  mocks.name = "Speech";
   mocks.empty = false;
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -71,13 +73,24 @@ it("copies the entire paginated script and reports a failed clipboard write", as
   await render();
   await act(async () => buttons("複製全部")[0].click());
   expect(mocks.fullText).toHaveBeenCalledWith("u", "a");
-  expect(mocks.writeText).toHaveBeenCalledWith("First\nLast\nMore");
+  expect(mocks.writeText).toHaveBeenCalledWith("Speech\n\nFirst\nLast\nMore");
   mocks.hasMore = false;
   mocks.writeText.mockRejectedValueOnce(new Error("denied"));
   await render();
   await act(async () => buttons("複製全部")[0].click());
-  expect(mocks.writeText).toHaveBeenLastCalledWith("First\nLast");
+  expect(mocks.writeText).toHaveBeenLastCalledWith("Speech\n\nFirst\nLast");
   expect(host.textContent).toContain("無法複製完整講稿");
+});
+
+it.each([
+  { name: "2026 市賽", title: "My Talk", copied: "My Talk\n\nFirst\nLast" },
+  { name: "2026 市賽", title: undefined, copied: "2026 市賽\n\nFirst\nLast" },
+  { name: DEFAULT_SPEECH_NAME, title: undefined, copied: "First\nLast" },
+])("puts the heading above the copied script ($name, $title)", async ({ name, title, copied }) => {
+  Object.assign(mocks, { name, title, hasMore: false });
+  await render();
+  await act(async () => buttons("複製全部")[0].click());
+  expect(mocks.writeText).toHaveBeenCalledExactlyOnceWith(copied);
 });
 
 it("tucks occasional actions into a menu that Escape and finished work close", async () => {

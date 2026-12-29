@@ -2,7 +2,8 @@ import { Copy } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { getFullSpeechText } from "../../services/sentencePracticeService";
-import type { PracticeSentence, Speech } from "../../types/sentencePractice";
+import { DEFAULT_SPEECH_NAME, type PracticeSentence, type Speech } from "../../types/sentencePractice";
+import { speechDisplayTitle } from "../../utils/speechTitle";
 import { SpeechMenuItem } from "./SpeechMenu";
 
 interface Props {
@@ -27,7 +28,9 @@ export function CopySpeechButton({ speech, sentences, hasMore, onResult }: Props
         ? await getFullSpeechText(speech.userId, speech.id)
         : sentences.map(line => line.english).join("\n");
       if (controller.signal.aborted) return;
-      await navigator.clipboard.writeText(text);
+      const title = speechDisplayTitle(speech);
+      // The placeholder name of an unnamed speech is not part of the script.
+      await navigator.clipboard.writeText(title === DEFAULT_SPEECH_NAME ? text : `${title}\n\n${text}`);
       if (!controller.signal.aborted) onResult(true);
     } catch {
       if (!controller.signal.aborted) onResult(false);
