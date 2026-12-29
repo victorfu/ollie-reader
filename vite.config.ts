@@ -8,9 +8,14 @@ import { NAVIGATE_FALLBACK_DENYLIST } from "./src/constants/pwa";
 
 // https://vite.dev/config/
 export default defineConfig({
-  // Whistle resolves its worker and WASM relative to import.meta.url, which
-  // dependency pre-bundling would break in development.
-  optimizeDeps: { exclude: ["cactus-needle"] },
+  optimizeDeps: {
+    // Vite scans every HTML file under the root by default. The extension's
+    // pages would then pull a second React from extension/node_modules.
+    entries: ["index.html"],
+    // Whistle resolves its worker and WASM relative to import.meta.url, which
+    // dependency pre-bundling would break in development.
+    exclude: ["cactus-needle"],
+  },
   plugins: [
     tailwindcss(),
     react(),
