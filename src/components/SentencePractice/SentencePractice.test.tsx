@@ -6,16 +6,18 @@ import { SentencePractice } from "./SentencePractice";
 const mocks = vi.hoisted(() => ({
   save: vi.fn(), speakAsync: vi.fn(), stopSpeaking: vi.fn(),
   id: "a", fullText: vi.fn(), writeText: vi.fn(), reorder: vi.fn(), hasMore: true,
+  updateTitle: vi.fn(), title: undefined as string | undefined, empty: false,
 }));
 vi.mock("../../hooks/useSpeeches", () => ({
   useSpeeches: () => ({
-    speeches: [{ id: mocks.id, userId: "u", name: "Speech" }],
+    speeches: [{ id: mocks.id, userId: "u", name: "Speech", title: mocks.title }],
+    updateTitle: mocks.updateTitle,
     currentSpeechId: mocks.id,
   }),
 }));
 vi.mock("../../hooks/useSentencePractice", () => ({
   useSentencePractice: () => ({
-    sentences: ["First", "Last"].map(english => ({
+    sentences: (mocks.empty ? [] : ["First", "Last"]).map(english => ({
       english, userId: "u", speechId: mocks.id, id: mocks.id + english,
     })),
     saveSentence: mocks.save, hasMore: mocks.hasMore, setSentences: vi.fn(), reorderSentences: mocks.reorder,
@@ -37,6 +39,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.id = "a";
   mocks.hasMore = true;
+  mocks.title = undefined;
+  mocks.empty = false;
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: mocks.writeText } });
@@ -84,7 +88,7 @@ it("tucks occasional actions into a menu that Escape and finished work close", a
     await render();
     const trigger = buttons("更多講稿動作")[0];
     const menu = host.querySelector<HTMLElement>('[role="group"][aria-label="更多講稿動作"]')!;
-    expect(Array.from(menu.querySelectorAll("button"), item => item.textContent)).toEqual(["複製全部", "下載 PDF", "清除全部"]);
+    expect(Array.from(menu.querySelectorAll("button"), item => item.textContent)).toEqual(["設定標題", "複製標題", "複製全部", "下載 PDF", "清除全部"]);
     expect(menu.hidden).toBe(true);
     act(() => trigger.click());
     expect(menu.hidden).toBe(false);
@@ -103,6 +107,63 @@ it("tucks occasional actions into a menu that Escape and finished work close", a
   } finally {
     host.remove();
   }
+});
+
+it("edits the title from the menu and hands focus back to it", async () => {
+  mocks.updateTitle.mockResolvedValue(undefined);
+  mocks.title = "My Talk";
+  document.body.append(host);
+  try {
+    await render();
+    const trigger = buttons("更多講稿動作")[0];
+    const field = () => host.querySelector<HTMLInputElement>('input[aria-label="講稿標題"]');
+    act(() => trigger.click());
+    act(() => { buttons("編輯標題")[0].focus(); buttons("編輯標題")[0].click(); });
+    expect(field()?.value).toBe("My Talk");
+    expect(document.activeElement).toBe(field());
+    expect(trigger.ariaExpanded).toBe("false");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(), "New Talk");
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      field()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(mocks.updateTitle).toHaveBeenCalledExactlyOnceWith("a", "New Talk");
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    act(() => buttons("編輯標題")[0].click());
+    mocks.id = "b";
+    await render();
+    expect(field()).toBeNull();
+    mocks.id = "a";
+    await render();
+    expect(field()).toBeNull();
+  } finally {
+    host.remove();
+  }
+});
+
+it("copies the shown title and reports a failed clipboard write", async () => {
+  mocks.title = "My Talk";
+  await render();
+  await act(async () => buttons("複製標題")[0].click());
+  expect(mocks.writeText).toHaveBeenLastCalledWith("My Talk");
+  expect(host.textContent).toContain("已複製標題");
+  mocks.title = undefined;
+  mocks.writeText.mockRejectedValueOnce(new Error("denied"));
+  await render();
+  await act(async () => buttons("複製標題")[0].click());
+  expect(mocks.writeText).toHaveBeenLastCalledWith("Speech");
+  expect(host.textContent).toContain("複製失敗");
+});
+
+it("still offers the title actions before any sentence is added", async () => {
+  mocks.empty = true;
+  await render();
+  const menu = host.querySelector('[role="group"][aria-label="更多講稿動作"]')!;
+  expect(Array.from(menu.querySelectorAll("button"), item => item.textContent)).toEqual(["設定標題", "複製標題"]);
 });
 
 it("ignores a late full text result from a previous version", async () => {

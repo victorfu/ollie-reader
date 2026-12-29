@@ -1,24 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MoreHorizontal, type LucideIcon } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
 
 interface SpeechMenuProps {
+  /** The menu button, which takes focus back after an action elsewhere on the page. */
+  triggerRef: RefObject<HTMLButtonElement | null>;
   children: (close: () => void) => ReactNode;
 }
 
 /** Occasional actions for the whole speech. Items stay mounted so closing never cancels their work. */
-export function SpeechMenu({ children }: SpeechMenuProps) {
+export function SpeechMenu({ triggerRef, children }: SpeechMenuProps) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
 
   const close = () => setOpen(false);
 
   // Hand focus back before the browser drops it from a hidden item.
   useLayoutEffect(() => {
-    if (!open && root.current?.contains(document.activeElement)) trigger.current?.focus();
-  }, [open]);
+    if (!open && root.current?.contains(document.activeElement)) triggerRef.current?.focus();
+  }, [open, triggerRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +38,7 @@ export function SpeechMenu({ children }: SpeechMenuProps) {
         close();
       }}>
       <button
-        ref={trigger}
+        ref={triggerRef}
         type="button"
         aria-expanded={open}
         aria-label={t("practice.speech.more")}

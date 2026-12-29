@@ -1,4 +1,4 @@
-import { CirclePlay, CircleStop, Plus, Trash2 } from "lucide-react";
+import { CirclePlay, CircleStop, Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   useState,
   useEffect,
@@ -27,10 +27,11 @@ import { SpeechDemo } from "./SpeechDemo";
 import { SpeechDownload } from "./SpeechDownload";
 import { SpeechMenu, SpeechMenuItem } from "./SpeechMenu";
 import { SpeechSwitcher } from "./SpeechSwitcher";
-import { SpeechTitle } from "./SpeechTitle";
+import { SpeechTitleEditor } from "./SpeechTitleEditor";
 import { Toast } from "../common/Toast";
 import { ConfirmModal } from "../common/ConfirmModal";
 import type { PracticeSentence } from "../../types/sentencePractice";
+import { speechDisplayTitle } from "../../utils/speechTitle";
 
 // Wrapper component to handle individual drag controls for each sentence
 interface ReorderableSentenceCardProps {
@@ -174,6 +175,10 @@ export const SentencePractice = () => {
     setInputTarget({ owner, afterId });
   }
   const reorderDraftsRef = useRef<Map<string, PracticeSentence[]>>(new Map());
+
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+  if (editingTitleId && editingTitleId !== currentSpeechId) setEditingTitleId(null);
 
   // Only a sentence still in this version can own the editor.
   const [editingSentenceId, setEditingSentenceId] = useState<string | null>(
@@ -331,28 +336,14 @@ export const SentencePractice = () => {
     }
   };
 
-  const switcher = (
-    <SpeechSwitcher
-      speeches={speeches}
-      wordCounts={wordCounts}
-      defaultSpeechId={defaultSpeechId}
-      onChangeDefault={changeDefault}
-      currentSpeechId={currentSpeechId}
-      onSelect={setCurrentSpeechId}
-      onCreate={async (name) => {
-        await createSpeech(name);
-      }}
-      onDuplicate={async (id, name) => {
-        await duplicateSpeech(id, name);
-      }}
-      onRename={async (id, name) => {
-        await renameSpeech(id, name);
-      }}
-      onDelete={async (id) => {
-        await removeSpeech(id);
-      }}
-    />
-  );
+  const copyTitle = async (title: string) => {
+    try {
+      await navigator.clipboard.writeText(title);
+      setToastMessage({ type: "success", message: <T k="practice.speech.titleCopied" /> });
+    } catch {
+      setToastMessage({ type: "error", message: <T k="practice.sentence.copyFailed" /> });
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto pb-[calc(6rem+env(safe-area-inset-bottom))]">
@@ -370,8 +361,8 @@ export const SentencePractice = () => {
         <h1 className="sr-only"><T k="practice.sentence.title" /></h1>
         <div className="flex items-start gap-1">
           <div className="min-w-0 flex-1">
-            {currentSpeech ? (
-              <SpeechTitle
+            {currentSpeech && editingTitleId === currentSpeech.id ? (
+              <SpeechTitleEditor
                 key={currentSpeech.id}
                 speech={currentSpeech}
                 onSave={(title) => updateSpeechTitle(currentSpeech.id, title)}
@@ -379,47 +370,94 @@ export const SentencePractice = () => {
                   message: <T k="practice.speech.titleFailed" />,
                   type: "error",
                 })}
-              >
-                {switcher}
-              </SpeechTitle>
-            ) : switcher}
+                onClose={() => {
+                  setEditingTitleId(null);
+                  menuTrigger.current?.focus();
+                }}
+              />
+            ) : (
+              <SpeechSwitcher
+                speeches={speeches}
+                wordCounts={wordCounts}
+                defaultSpeechId={defaultSpeechId}
+                onChangeDefault={changeDefault}
+                currentSpeechId={currentSpeechId}
+                onSelect={setCurrentSpeechId}
+                onCreate={async (name) => {
+                  await createSpeech(name);
+                }}
+                onDuplicate={async (id, name) => {
+                  await duplicateSpeech(id, name);
+                }}
+                onRename={async (id, name) => {
+                  await renameSpeech(id, name);
+                }}
+                onDelete={async (id) => {
+                  await removeSpeech(id);
+                }}
+              />
+            )}
           </div>
-          {currentSpeech && sentences.length > 0 && (
-            <SpeechMenu key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}>
+          {currentSpeech && (
+            <SpeechMenu
+              key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
+              triggerRef={menuTrigger}
+            >
               {(close) => (
                 <>
-                  <CopySpeechButton
-                    speech={currentSpeech}
-                    sentences={sentences}
-                    hasMore={hasMore}
-                    onResult={success => {
-                      close();
-                      setToastMessage({
-                        type: success ? "success" : "error",
-                        message: t(success ? "practice.sentence.copiedAll" : "practice.sentence.copyAllFailed"),
-                      });
-                    }}
-                  />
-                  <SpeechDownload
-                    speech={currentSpeech}
-                    disabled={loading || isProcessing || editingSentenceId !== null}
-                    onDone={close}
-                    onError={() => setToastMessage({
-                      message: <T k="practice.sentence.downloadFailed" />,
-                      type: "error",
-                    })}
-                  />
-                  <div className="my-1 border-t border-border-hairline" />
                   <SpeechMenuItem
-                    icon={Trash2}
-                    label={t("practice.sentence.clearAll")}
-                    danger
-                    disabled={isProcessing}
+                    icon={Pencil}
+                    label={t(currentSpeech.title?.trim() ? "practice.speech.editTitle" : "practice.speech.setTitle")}
                     onClick={() => {
                       close();
-                      setClearTargetSpeechId(currentSpeech.id);
+                      setEditingTitleId(currentSpeech.id);
                     }}
                   />
+                  <SpeechMenuItem
+                    icon={Copy}
+                    label={t("practice.speech.copyTitle")}
+                    onClick={() => {
+                      close();
+                      void copyTitle(speechDisplayTitle(currentSpeech));
+                    }}
+                  />
+                  {sentences.length > 0 && (
+                    <>
+                      <div className="my-1 border-t border-border-hairline" />
+                      <CopySpeechButton
+                        speech={currentSpeech}
+                        sentences={sentences}
+                        hasMore={hasMore}
+                        onResult={success => {
+                          close();
+                          setToastMessage({
+                            type: success ? "success" : "error",
+                            message: t(success ? "practice.sentence.copiedAll" : "practice.sentence.copyAllFailed"),
+                          });
+                        }}
+                      />
+                      <SpeechDownload
+                        speech={currentSpeech}
+                        disabled={loading || isProcessing || editingSentenceId !== null}
+                        onDone={close}
+                        onError={() => setToastMessage({
+                          message: <T k="practice.sentence.downloadFailed" />,
+                          type: "error",
+                        })}
+                      />
+                      <div className="my-1 border-t border-border-hairline" />
+                      <SpeechMenuItem
+                        icon={Trash2}
+                        label={t("practice.sentence.clearAll")}
+                        danger
+                        disabled={isProcessing}
+                        onClick={() => {
+                          close();
+                          setClearTargetSpeechId(currentSpeech.id);
+                        }}
+                      />
+                    </>
+                  )}
                 </>
               )}
             </SpeechMenu>

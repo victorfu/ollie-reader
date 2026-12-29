@@ -1,21 +1,13 @@
 import { useEffect, useState } from "react";
 import { Check, CircleAlert, Copy } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
-import type { MessageKey } from "../../i18n/translate";
 
 interface CopySentenceButtonProps {
   text: string;
   fullscreen?: boolean;
-  labelKey?: MessageKey;
-  copiedKey?: MessageKey;
 }
 
-export function CopySentenceButton({
-  text,
-  fullscreen = false,
-  labelKey = "practice.sentence.copy",
-  copiedKey = "practice.sentence.copied",
-}: CopySentenceButtonProps) {
+export function CopySentenceButton({ text, fullscreen = false }: CopySentenceButtonProps) {
   const { t } = useLanguage();
   const [status, setStatus] = useState<"copied" | "failed" | null>(null);
 
@@ -35,7 +27,7 @@ export function CopySentenceButton({
     }
   };
 
-  const label = t(labelKey);
+  const label = t("practice.sentence.copy");
   return (
     <div className="relative">
       <button
@@ -59,7 +51,7 @@ export function CopySentenceButton({
         role="status"
         className="pointer-events-none absolute right-0 top-full z-10 w-max max-w-40 rounded-md bg-base-content px-2 py-1 text-xs text-base-100 shadow-sm empty:hidden"
       >
-        {status === "copied" && t(copiedKey)}
+        {status === "copied" && t("practice.sentence.copied")}
         {status === "failed" && t("practice.sentence.copyFailed")}
       </span>
     </div>
