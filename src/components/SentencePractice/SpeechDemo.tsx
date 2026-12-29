@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Pause, Square, Download, Mic, MicVocal, Play, RefreshCw, X } from "lucide-react";
+import { AudioLines, ChevronLeft, ChevronRight, Pause, Square, Download, Mic, Play, RefreshCw, X } from "lucide-react";
 import { SpeechPlaybackDialog } from "./SpeechPlaybackDialog";
 import { CopySentenceButton } from "./CopySentenceButton";
 import { ClickableWords } from "./ClickableWords";
@@ -178,45 +178,25 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
   const filename = title.replace(/[<>:"/\\|?*]/g, " ").trim() || "English Speech";
 
   return (
-    <section className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-border-hairline pt-2">
-      <div className="shrink-0">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-          <MicVocal size={18} className="text-muted-foreground" />
-          {t("practice.demo.title")}
-        </h2>
-      </div>
-      <div className="ml-auto flex shrink-0 justify-end gap-1">
-        <SpeechActionButton
-          icon={Play}
-          label={t(available === true ? "practice.demo.playSaved"
-            : available === false ? "practice.demo.generate"
-            : checkingEnabled && available === undefined ? "practice.demo.loading" : "practice.demo.start")}
-          position="top"
-          className="btn-ghost text-base-content/75"
-          disabled={disabled || !!state}
-          onClick={() => start()}
-        />
-        <SpeechActionButton
-          icon={Mic}
-          label={t("practice.shadow.open")}
-          position="top"
-          className="btn-ghost text-base-content/75"
-          disabled={disabled || !!state}
-          onClick={() => {
-            stopSpeaking();
-            setPractising(true);
-          }}
-        />
-        <SpeechActionButton
-          icon={RefreshCw}
-          label={t("practice.demo.force")}
-          position="top"
-          alignEnd
-          className="btn-ghost text-base-content/75"
-          disabled={disabled || !!state}
-          onClick={() => start("force")}
-        />
-      </div>
+    <>
+      <SpeechActionButton
+        icon={AudioLines}
+        label={t("practice.demo.short")}
+        hint={t(available === true ? "practice.demo.playSaved"
+          : available === false ? "practice.demo.generate"
+          : checkingEnabled && available === undefined ? "practice.demo.loading" : "practice.demo.start")}
+        disabled={disabled || !!state}
+        onClick={() => start()}
+      />
+      <SpeechActionButton
+        icon={Mic}
+        label={t("practice.shadow.short")}
+        disabled={disabled || !!state}
+        onClick={() => {
+          stopSpeaking();
+          setPractising(true);
+        }}
+      />
       {state?.phase !== "ready" && sentenceView}
       {practising && (
         <Suspense fallback={(
@@ -269,7 +249,11 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
           {state?.phase === "failed" && (
             <>
               <p role="alert" className="text-error">{t("practice.demo.failed")}</p>
-              <div className="modal-action">
+              <div className="modal-action flex-wrap gap-2">
+                <button type="button" className="btn btn-ghost min-h-11" onClick={() => start("force")}>
+                  <RefreshCw size={18} aria-hidden />
+                  {t("practice.demo.force")}
+                </button>
                 <button type="button" className="btn btn-neutral min-h-11" onClick={() => start(state.fullscreen ? "fullscreen" : "play")}>
                   {t("practice.demo.retry")}
                 </button>
@@ -298,6 +282,10 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
                 recording={state.result.audio}
               />
               <div className="modal-action flex-wrap gap-2">
+                <button type="button" className="btn btn-ghost min-h-11" disabled={state.retrying} onClick={() => start("force")}>
+                  <RefreshCw size={18} aria-hidden />
+                  {t("practice.demo.force")}
+                </button>
                 {state.result.retryUpload && (
                   <button type="button" className="btn min-h-11" disabled={state.retrying} onClick={retryUpload}>
                     {state.retrying ? t("practice.demo.uploading") : t("practice.demo.retryUpload")}
@@ -314,6 +302,6 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
           )}
         </div>
       </dialog>
-    </section>
+    </>
   );
 }

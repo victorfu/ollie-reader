@@ -559,10 +559,10 @@ it("opens from the speech page after stopping other speech", async () => {
     <SpeechContext value={context}><SpeechDemo style="dramatic" speech={speech} disabled={disabled} /></SpeechContext>,
   ));
   render(true);
-  expect(button("跟讀練習").disabled).toBe(true);
+  expect(button("跟讀").disabled).toBe(true);
   render(false);
   expect(mocks.getAllSpeechSentences).not.toHaveBeenCalled();
-  await click("跟讀練習");
+  await click("跟讀");
   await vi.waitFor(() => act(async () => expect(text()).toContain(first.english)));
   expect(stopSpeaking).toHaveBeenCalledTimes(1);
   expect(mocks.getSentenceDemo.mock.calls.at(-1)?.[4]).toBe("dramatic");

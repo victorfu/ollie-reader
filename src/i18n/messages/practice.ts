@@ -149,6 +149,7 @@ export const practiceZh = {
   "practice.style.playing": "播放中",
   "practice.style.failed": "語音載入失敗，請按重試。",
   "practice.demo.title": "AI 演講示範",
+  "practice.demo.short": "AI 示範",
   "practice.demo.start": "開始示範",
   "practice.demo.playSaved": "播放已有示範",
   "practice.demo.generate": "產生新示範",
@@ -183,6 +184,7 @@ export const practiceZh = {
   "practice.demo.faster": "加速 0.05 倍",
   "practice.demo.playFailed": "無法播放，請重新開啟示範或下載 MP3。",
   "practice.shadow.open": "跟讀練習",
+  "practice.shadow.short": "跟讀",
   "practice.shadow.progress": "第 {current} / {total} 句",
   "practice.shadow.listenDemo": "聽示範",
   "practice.shadow.record": "錄音",
@@ -238,7 +240,6 @@ export const practiceZh = {
   "practice.sentence.next": "下一句",
   "practice.sentence.updated": "句子已更新",
   "practice.sentence.showChinese": "顯示中文",
-  "practice.sentence.chineseShort": "中",
   "practice.sentence.deleted": "句子已刪除",
   "practice.sentence.cleared": "已清除所有句子",
   "practice.sentence.success": "成功",
@@ -288,6 +289,7 @@ export const practiceZh = {
 
   // Speech switcher
   "practice.speech.choose": "選擇版本",
+  "practice.speech.more": "更多講稿動作",
   "practice.speech.closeMenu": "關閉選單",
   "practice.speech.versions": "演講版本",
   "practice.speech.oneWord": "{count} 字",
@@ -463,6 +465,7 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
   "practice.style.playing": "Playing",
   "practice.style.failed": "Audio unavailable. Tap retry.",
   "practice.demo.title": "AI speech demo",
+  "practice.demo.short": "AI demo",
   "practice.demo.start": "Start demo",
   "practice.demo.playSaved": "Play saved demo",
   "practice.demo.generate": "Generate new demo",
@@ -497,6 +500,7 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
   "practice.demo.faster": "Speed up by 0.05×",
   "practice.demo.playFailed": "Playback failed. Reopen the demo or download the MP3.",
   "practice.shadow.open": "Shadowing practice",
+  "practice.shadow.short": "Shadow",
   "practice.shadow.progress": "Sentence {current} of {total}",
   "practice.shadow.listenDemo": "Hear the demo",
   "practice.shadow.record": "Record",
@@ -552,7 +556,6 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
   "practice.sentence.next": "Next sentence",
   "practice.sentence.updated": "Sentence updated",
   "practice.sentence.showChinese": "Show Chinese",
-  "practice.sentence.chineseShort": "ZH",
   "practice.sentence.deleted": "Sentence deleted",
   "practice.sentence.cleared": "All sentences cleared",
   "practice.sentence.success": "Done",
@@ -602,6 +605,7 @@ export const practiceEn: Record<keyof typeof practiceZh, string> = {
 
   // Speech switcher
   "practice.speech.choose": "Choose a Version",
+  "practice.speech.more": "More speech actions",
   "practice.speech.closeMenu": "Close menu",
   "practice.speech.versions": "Speech versions",
   "practice.speech.oneWord": "{count} word",

@@ -26,7 +26,7 @@ it("names the demo after the speech title instead of the version name", async ()
     const dialog = container.querySelector("dialog")!;
     dialog.showModal = vi.fn();
     vi.mocked(createSpeechDemo).mockReturnValueOnce(new Promise(() => {}));
-    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="開始示範"]')!.click());
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="AI 示範 – 開始示範"]')!.click());
     expect(vi.mocked(createSpeechDemo).mock.calls[0][4]).toBe(false);
     expect(vi.mocked(createSpeechDemo).mock.calls[0][6]).toBe("dramatic");
   } finally {
@@ -103,19 +103,24 @@ it("checks the selected style without generating and only forces after confirmat
   vi.mocked(createSpeechDemo).mockReset().mockReturnValue(new Promise(() => {}));
   try {
     await render("natural", false);
-    expect(container.querySelector('button[aria-label="播放已有示範"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="AI 示範 – 播放已有示範"]')).not.toBeNull();
     expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", "natural", expect.any(AbortSignal), "Hello.");
     await render("dramatic", true);
     expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", "dramatic", expect.any(AbortSignal), undefined);
-    expect(container.querySelector('button[aria-label="產生新示範"]')).not.toBeNull();
-    const force = container.querySelector<HTMLButtonElement>('button[aria-label="強制重新產生"]')!;
+    expect(container.querySelector('button[aria-label="AI 示範 – 產生新示範"]')).not.toBeNull();
+    const force = () => Array.from(container.querySelectorAll("dialog button"))
+      .find(button => button.textContent === "強制重新產生") as HTMLButtonElement;
+    expect(force()).toBeUndefined();
     container.querySelector("dialog")!.showModal = vi.fn();
-    act(() => force.click());
-    expect(createSpeechDemo).not.toHaveBeenCalled();
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("再次計費"));
-    act(() => force.click());
+    vi.mocked(createSpeechDemo).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label^="AI 示範"]')!.click());
+    expect(vi.mocked(createSpeechDemo).mock.lastCall?.[4]).toBe(false);
+    act(() => force().click());
     expect(createSpeechDemo).toHaveBeenCalledOnce();
-    expect(vi.mocked(createSpeechDemo).mock.calls[0][4]).toBe(true);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("再次計費"));
+    act(() => force().click());
+    expect(createSpeechDemo).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(createSpeechDemo).mock.lastCall?.[4]).toBe(true);
   } finally {
     act(() => root.unmount());
     confirm.mockRestore();

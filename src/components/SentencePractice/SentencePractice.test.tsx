@@ -28,7 +28,8 @@ vi.mock("../../services/translationClient", () => ({ generateTranslationText: vi
 
 let root: Root;
 const host = document.createElement("div");
-const buttons = (name: string) => host.querySelectorAll<HTMLButtonElement>(`button[aria-label="${name}"]`);
+const buttons = (name: string) => Array.from(host.querySelectorAll("button"))
+  .filter(button => (button.getAttribute("aria-label") ?? button.textContent) === name);
 const render = () => act(async () => root.render(<SentencePractice />));
 
 beforeEach(() => {
@@ -58,7 +59,7 @@ it("locks other editors only until cancel or a version change", async () => {
   await render();
   expect(host.querySelector("li textarea")).toBeNull();
   expect(buttons("下載 PDF")[0].disabled).toBe(false);
-  expect(buttons("跟讀練習")[0].disabled).toBe(false);
+  expect(buttons("跟讀")[0].disabled).toBe(false);
 });
 
 it("copies the entire paginated script and reports a failed clipboard write", async () => {
@@ -73,6 +74,35 @@ it("copies the entire paginated script and reports a failed clipboard write", as
   await act(async () => buttons("複製全部")[0].click());
   expect(mocks.writeText).toHaveBeenLastCalledWith("First\nLast");
   expect(host.textContent).toContain("無法複製完整講稿");
+});
+
+it("tucks occasional actions into a menu that Escape and finished work close", async () => {
+  mocks.hasMore = false;
+  mocks.writeText.mockResolvedValue(undefined);
+  document.body.append(host);
+  try {
+    await render();
+    const trigger = buttons("更多講稿動作")[0];
+    const menu = host.querySelector<HTMLElement>('[role="group"][aria-label="更多講稿動作"]')!;
+    expect(Array.from(menu.querySelectorAll("button"), item => item.textContent)).toEqual(["複製全部", "下載 PDF", "清除全部"]);
+    expect(menu.hidden).toBe(true);
+    act(() => trigger.click());
+    expect(menu.hidden).toBe(false);
+    act(() => {
+      buttons("複製全部")[0].focus();
+      buttons("複製全部")[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    act(() => trigger.click());
+    await act(async () => buttons("複製全部")[0].click());
+    expect(menu.hidden).toBe(true);
+    act(() => trigger.click());
+    act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(menu.hidden).toBe(true);
+  } finally {
+    host.remove();
+  }
 });
 
 it("ignores a late full text result from a previous version", async () => {

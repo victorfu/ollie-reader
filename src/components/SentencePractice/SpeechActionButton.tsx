@@ -3,30 +3,28 @@ import { Tooltip } from "../common/Tooltip";
 
 interface SpeechActionButtonProps {
   label: string;
+  /** What pressing the button will do right now, when the label alone does not say. */
+  hint?: string;
   icon: LucideIcon;
-  className: string;
+  className?: string;
   onClick: () => void;
   disabled?: boolean;
-  busy?: boolean;
-  position?: "top" | "bottom";
-  alignEnd?: boolean;
 }
 
 export function SpeechActionButton({
-  label, icon: Icon, className, onClick, disabled, busy, position = "bottom", alignEnd,
+  label, hint, icon: Icon, className = "", onClick, disabled,
 }: SpeechActionButtonProps) {
-  return (
-    <Tooltip content={label} position={position} alignEnd={alignEnd}>
-      <button
-        type="button"
-        aria-label={label}
-        aria-busy={busy}
-        disabled={disabled || busy}
-        onClick={onClick}
-        className={`btn btn-square size-11 sm:size-9 pointer-coarse:size-11 active:scale-[0.98] ${className}`}
-      >
-        {busy ? <span className="loading loading-spinner loading-xs" /> : <Icon size={18} aria-hidden />}
-      </button>
-    </Tooltip>
+  const button = (
+    <button
+      type="button"
+      aria-label={hint && `${label} – ${hint}`}
+      disabled={disabled}
+      onClick={onClick}
+      className={`btn min-h-11 w-full flex-nowrap gap-1.5 px-2 whitespace-nowrap active:scale-[0.98] @md:w-auto @md:px-3 sm:pointer-fine:min-h-9 sm:pointer-fine:h-9 ${className}`}
+    >
+      <Icon size={18} className="shrink-0" aria-hidden />
+      {label}
+    </button>
   );
+  return hint ? <Tooltip content={hint} position="bottom">{button}</Tooltip> : button;
 }

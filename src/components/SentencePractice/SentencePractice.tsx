@@ -25,6 +25,7 @@ import { CopySpeechButton } from "./CopySpeechButton";
 import { SentenceCard } from "./SentenceCard";
 import { SpeechDemo } from "./SpeechDemo";
 import { SpeechDownload } from "./SpeechDownload";
+import { SpeechMenu, SpeechMenuItem } from "./SpeechMenu";
 import { SpeechSwitcher } from "./SpeechSwitcher";
 import { SpeechTitle } from "./SpeechTitle";
 import { Toast } from "../common/Toast";
@@ -366,24 +367,9 @@ export const SentencePractice = () => {
 
       {/* A backdrop filter would trap the version menu and its fixed dismiss layer inside this card. */}
       <div className="surface-card bg-base-100 @container mb-4 rounded-2xl p-3 backdrop-filter-none sm:px-4">
-        <div className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @xl:gap-x-3">
-          <h1 className="text-lg font-semibold tracking-tight">
-            <T k="practice.sentence.title" />
-          </h1>
-          {sentences.length > 0 && (
-            <label className="col-span-2 flex min-h-11 cursor-pointer items-center gap-1.5 justify-self-end text-sm font-medium sm:min-h-9 pointer-coarse:min-h-11 @xl:col-span-1 @xl:gap-2">
-              <input
-                type="checkbox"
-                role="switch"
-                className="toggle toggle-sm toggle-neutral"
-                checked={showChinese}
-                onChange={event => setShowChinese(event.target.checked)}
-              />
-              <span className="sr-only @xl:not-sr-only"><T k="practice.sentence.showChinese" /></span>
-              <span aria-hidden className="@xl:hidden"><T k="practice.sentence.chineseShort" /></span>
-            </label>
-          )}
-          <div className="col-span-3 row-start-2 min-w-0 @xl:col-span-2">
+        <h1 className="sr-only"><T k="practice.sentence.title" /></h1>
+        <div className="flex items-start gap-1">
+          <div className="min-w-0 flex-1">
             {currentSpeech ? (
               <SpeechTitle
                 key={currentSpeech.id}
@@ -398,51 +384,45 @@ export const SentencePractice = () => {
               </SpeechTitle>
             ) : switcher}
           </div>
-          {currentSpeech && (
-            <div className="col-span-3 row-start-3 @[21rem]:col-span-1 @xl:col-start-3 @xl:row-start-1 @xl:justify-self-end">
-              <SpeechStyleSelect value={style} onChange={selectStyle} />
-            </div>
-          )}
-          {sentences.length > 0 && (
-            <div className="col-span-3 flex items-center justify-end gap-1 @[21rem]:col-span-2 @[21rem]:col-start-2 @[21rem]:row-start-3 @xl:col-span-1 @xl:col-start-3 @xl:row-start-2">
-              {currentSpeech && (
-                <CopySpeechButton
-                  key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
-                  speech={currentSpeech}
-                  sentences={sentences}
-                  hasMore={hasMore}
-                  onResult={success => setToastMessage({
-                    type: success ? "success" : "error",
-                    message: t(success ? "practice.sentence.copiedAll" : "practice.sentence.copyAllFailed"),
-                  })}
-                />
+          {currentSpeech && sentences.length > 0 && (
+            <SpeechMenu key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}>
+              {(close) => (
+                <>
+                  <CopySpeechButton
+                    speech={currentSpeech}
+                    sentences={sentences}
+                    hasMore={hasMore}
+                    onResult={success => {
+                      close();
+                      setToastMessage({
+                        type: success ? "success" : "error",
+                        message: t(success ? "practice.sentence.copiedAll" : "practice.sentence.copyAllFailed"),
+                      });
+                    }}
+                  />
+                  <SpeechDownload
+                    speech={currentSpeech}
+                    disabled={loading || isProcessing || editingSentenceId !== null}
+                    onDone={close}
+                    onError={() => setToastMessage({
+                      message: <T k="practice.sentence.downloadFailed" />,
+                      type: "error",
+                    })}
+                  />
+                  <div className="my-1 border-t border-border-hairline" />
+                  <SpeechMenuItem
+                    icon={Trash2}
+                    label={t("practice.sentence.clearAll")}
+                    danger
+                    disabled={isProcessing}
+                    onClick={() => {
+                      close();
+                      setClearTargetSpeechId(currentSpeech.id);
+                    }}
+                  />
+                </>
               )}
-              {currentSpeech && (
-                <SpeechDownload
-                  key={currentSpeech.id}
-                  speech={currentSpeech}
-                  disabled={loading || isProcessing || editingSentenceId !== null}
-                  onError={() => setToastMessage({
-                    message: <T k="practice.sentence.downloadFailed" />,
-                    type: "error",
-                  })}
-                />
-              )}
-              <SpeechActionButton
-                icon={isPlayingAll ? CircleStop : CirclePlay}
-                label={t(isPlayingAll ? "practice.sentence.stopPlaying" : "practice.sentence.playAll")}
-                className={isPlayingAll ? "btn-warning" : "btn-primary"}
-                onClick={handlePlayAll}
-              />
-              <SpeechActionButton
-                icon={Trash2}
-                label={t("practice.sentence.clearAll")}
-                alignEnd
-                className="btn-ghost text-base-content/65 hover:bg-error/10 hover:text-error"
-                onClick={() => setClearTargetSpeechId(currentSpeechId)}
-                disabled={isProcessing || !currentSpeechId}
-              />
-            </div>
+            </SpeechMenu>
           )}
         </div>
         {sentences.length === 0 && (
@@ -451,17 +431,40 @@ export const SentencePractice = () => {
           </p>
         )}
         {currentSpeech && sentences.length > 0 && (
-          <SpeechDemo
-            key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
-            speech={currentSpeech}
-            style={style}
-            hasMore={hasMore}
-            sequence={{
-              index: isPlayingAll ? currentPlayingIndex : -1,
-              sentences, phase, paused, togglePause, onLookupChange, navigate, stop: handlePlayAll, getWordDefinition,
-            }}
-            disabled={loading || isProcessing || isPlayingAll || editingSentenceId !== null}
-          />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border-hairline pt-3">
+            <div className="grid w-full grid-cols-3 gap-2 @md:flex @md:w-auto">
+              <SpeechActionButton
+                icon={isPlayingAll ? CircleStop : CirclePlay}
+                label={t(isPlayingAll ? "practice.sentence.stopPlaying" : "practice.sentence.playAll")}
+                className={isPlayingAll ? "btn-warning" : "btn-primary"}
+                onClick={handlePlayAll}
+              />
+              <SpeechDemo
+                key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
+                speech={currentSpeech}
+                style={style}
+                hasMore={hasMore}
+                sequence={{
+                  index: isPlayingAll ? currentPlayingIndex : -1,
+                  sentences, phase, paused, togglePause, onLookupChange, navigate, stop: handlePlayAll, getWordDefinition,
+                }}
+                disabled={loading || isProcessing || isPlayingAll || editingSentenceId !== null}
+              />
+            </div>
+            <div className="flex flex-1 items-center justify-between gap-4 @md:justify-end">
+              <SpeechStyleSelect value={style} onChange={selectStyle} />
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm whitespace-nowrap sm:pointer-fine:min-h-9">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="toggle toggle-sm toggle-neutral"
+                  checked={showChinese}
+                  onChange={event => setShowChinese(event.target.checked)}
+                />
+                <T k="practice.sentence.showChinese" />
+              </label>
+            </div>
+          </div>
         )}
       </div>
 

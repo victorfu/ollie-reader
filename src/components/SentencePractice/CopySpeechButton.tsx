@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { getFullSpeechText } from "../../services/sentencePracticeService";
 import type { PracticeSentence, Speech } from "../../types/sentencePractice";
-import { SpeechActionButton } from "./SpeechActionButton";
+import { SpeechMenuItem } from "./SpeechMenu";
 
 interface Props {
   speech: Speech;
@@ -37,7 +37,7 @@ export function CopySpeechButton({ speech, sentences, hasMore, onResult }: Props
   }
 
   return (
-    <SpeechActionButton icon={Copy} className="btn-ghost text-base-content/75"
+    <SpeechMenuItem icon={Copy}
       label={t("practice.sentence.copyAll")} busy={busy} onClick={copy} />
   );
 }

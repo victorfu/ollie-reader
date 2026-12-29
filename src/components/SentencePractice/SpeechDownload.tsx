@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
-import { SpeechActionButton } from "./SpeechActionButton";
+import { SpeechMenuItem } from "./SpeechMenu";
 import { useLanguage } from "../../hooks/useLanguage";
 import { getFullSpeechText } from "../../services/sentencePracticeService";
 import { generateTranslationText } from "../../services/translationClient";
@@ -53,9 +53,10 @@ interface SpeechDownloadProps {
   speech: Speech;
   disabled: boolean;
   onError: () => void;
+  onDone?: () => void;
 }
 
-export function SpeechDownload({ speech, disabled, onError }: SpeechDownloadProps) {
+export function SpeechDownload({ speech, disabled, onError, onDone }: SpeechDownloadProps) {
   const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -82,15 +83,17 @@ export function SpeechDownload({ speech, disabled, onError }: SpeechDownloadProp
       logger.error("Failed to download speech", error);
       onError();
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        onDone?.();
+      }
     }
   };
 
   return (
-    <SpeechActionButton
+    <SpeechMenuItem
       icon={Download}
       label={t("practice.sentence.download")}
-      className="btn-ghost text-base-content/75"
       disabled={disabled}
       busy={busy}
       onClick={handleDownload}
