@@ -4,7 +4,14 @@ const SIDEBAR_MORE_ITEMS_KEY = "ollie-sidebar-more-items";
 const SIDEBAR_MORE_OPEN_KEY = "ollie-sidebar-more-open";
 
 /** 第一次使用時預設收進「更多」的入口 */
-export const DEFAULT_SIDEBAR_MORE_ITEMS = ["/english-speech", "/show", "/exams"];
+export const DEFAULT_SIDEBAR_MORE_ITEMS = [
+  "/word-practice",
+  "/podcasts",
+  "/show",
+  "/exams",
+  "/speaking",
+  "/fraction",
+];
 
 function readMoreItems(): string[] {
   try {

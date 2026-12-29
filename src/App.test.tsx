@@ -74,7 +74,7 @@ describe("retired travel page", () => {
     expect(window.history.length).toBe(historyLength);
     expect(host.querySelector('a[href="/travel"]')).toBeNull();
     expect(host.textContent).not.toContain("旅遊英文");
-    expect(host.querySelector('a[href="/podcasts"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/vocabulary"]')).not.toBeNull();
   });
 
   it("preserves authentication when opening a retired bookmark", () => {
@@ -96,12 +96,6 @@ describe("Word Practice navigation", () => {
     const links = host.querySelectorAll('a[href="/word-practice"]');
     expect(links).toHaveLength(2);
     links.forEach((link) => expect(link.textContent).toContain("單字練習"));
-  });
-  it("places it right after Vocabulary in the desktop navigation", () => {
-    window.history.replaceState(null, "", "/reader");
-    act(() => root.render(<App />));
-    const hrefs = Array.from(host.querySelectorAll("aside nav a")).map((link) => link.getAttribute("href"));
-    expect(hrefs[hrefs.indexOf("/vocabulary") + 1]).toBe("/word-practice");
   });
   it("renders the page for the Word Practice route", () => {
     window.history.replaceState(null, "", "/word-practice");
@@ -166,15 +160,18 @@ describe("Speech navigation", () => {
 });
 
 describe("More section", () => {
-  it("tucks Speech, Show subtitles and Exams under a collapsed 更多 by default", () => {
+  it("keeps four main entries and tucks the rest under a collapsed 更多 by default", () => {
     window.history.replaceState(null, "", "/reader");
     act(() => root.render(<App />));
     const toggle = desktopMoreToggle();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(desktopNavLabels()).toEqual(["閱讀器", "生詞本", "單字練習", "Podcast 聽力", "口說課", "分數計算", "小遊戲"]);
+    expect(desktopNavLabels()).toEqual(["閱讀器", "生詞本", "演講", "小遊戲"]);
     act(() => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(desktopNavLabels().slice(-3)).toEqual(["演講", "影集字幕", "基本學力測驗"]);
+    expect(desktopNavLabels()).toEqual([
+      "閱讀器", "生詞本", "演講", "小遊戲",
+      "單字練習", "Podcast 聽力", "影集字幕", "基本學力測驗", "口說課", "分數計算",
+    ]);
   });
 
   it("expands 更多 when the current page lives inside it", () => {
@@ -191,23 +188,22 @@ describe("More section", () => {
     act(() => host.querySelector<HTMLButtonElement>('aside button[aria-label="把「影集字幕」移出更多"]')!.click());
     act(() => host.querySelector<HTMLButtonElement>('aside button[aria-label="把「小遊戲」移到更多"]')!.click());
     expect(desktopNavLabels()).toEqual([
-      "閱讀器", "生詞本", "單字練習", "Podcast 聽力", "影集字幕", "口說課", "分數計算", "演講", "基本學力測驗", "小遊戲",
+      "閱讀器", "生詞本", "演講", "影集字幕",
+      "單字練習", "Podcast 聽力", "基本學力測驗", "口說課", "分數計算", "小遊戲",
     ]);
 
     act(() => root.unmount());
     root = createRoot(host);
     act(() => root.render(<App />));
     act(() => desktopMoreToggle().click());
-    expect(desktopNavLabels()).toEqual([
-      "閱讀器", "生詞本", "單字練習", "Podcast 聽力", "影集字幕", "口說課", "分數計算",
-    ]);
+    expect(desktopNavLabels()).toEqual(["閱讀器", "生詞本", "演講", "影集字幕"]);
   });
 
   it("hides the 更多 toggle once every item has been moved out", () => {
     window.history.replaceState(null, "", "/reader");
     act(() => root.render(<App />));
     act(() => desktopMoreToggle().click());
-    for (const label of ["演講", "影集字幕", "基本學力測驗"]) {
+    for (const label of ["單字練習", "Podcast 聽力", "影集字幕", "基本學力測驗", "口說課", "分數計算"]) {
       act(() => host.querySelector<HTMLButtonElement>(`aside button[aria-label="把「${label}」移出更多"]`)!.click());
     }
     expect(desktopMoreToggle()).toBeUndefined();
