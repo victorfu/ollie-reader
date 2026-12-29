@@ -43,3 +43,4 @@ dist-ssr
 firestore-debug.log
 .vercel
 .env*
+docs/superpowers
