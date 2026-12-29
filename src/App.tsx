@@ -42,7 +42,9 @@ import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { lazyWithReload } from "./utils/lazyWithReload";
 import { SpeechHub } from "./components/Speech/SpeechHub";
 import { SidebarNav, type SidebarNavItem } from "./components/common/SidebarNav";
+import { SidebarResizer } from "./components/common/SidebarResizer";
 import { useSidebarMore } from "./hooks/useSidebarMore";
+import { useSidebarWidth } from "./hooks/useSidebarWidth";
 
 // Lazy load route components for code splitting. lazyWithReload recovers from
 // stale-chunk errors (old hashed chunks gone after a deploy) by reloading once.
@@ -307,6 +309,8 @@ function AppContent() {
       return false;
     }
   });
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const { moreOpen, setMoreOpen, isInMore, moveToMore, moveOutOfMore } =
     useSidebarMore();
   const [moreRevealedFor, setMoreRevealedFor] = useState<string | null>(null);
@@ -524,20 +528,19 @@ function AppContent() {
 
   return (
     <div
+      ref={layoutRef}
       className="min-h-dvh bg-background text-foreground"
       style={
         {
           // Exposes the desktop sidebar width so fixed/floating elements deep in
           // the content (e.g. PDF reader FABs) can clear it at the lg breakpoint.
-          "--app-sidebar-w": sidebarCollapsed ? "4rem" : "14rem",
+          "--app-sidebar-w": sidebarCollapsed ? "4rem" : `${sidebarWidth}px`,
         } as CSSProperties
       }
     >
       {/* Desktop sidebar (fixed; document keeps scrolling) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border-hairline bg-sidebar-bg backdrop-blur-xl transition-[width] duration-200 lg:flex ${
-          sidebarCollapsed ? "w-16" : "w-56"
-        }`}
+        className="fixed inset-y-0 left-0 z-40 hidden w-[var(--app-sidebar-w)] flex-col border-r border-border-hairline bg-sidebar-bg backdrop-blur-xl transition-[width] duration-200 in-data-[sidebar-resizing]:transition-none lg:flex"
       >
         {/* Brand */}
         <div
@@ -588,14 +591,14 @@ function AppContent() {
             onSignOut={handleSignOut}
           />
         </div>
+
+        {!sidebarCollapsed && (
+          <SidebarResizer layoutRef={layoutRef} width={sidebarWidth} onResize={setSidebarWidth} />
+        )}
       </aside>
 
       {/* Main column (offset for the fixed sidebar on desktop) */}
-      <div
-        className={`flex min-h-dvh flex-col transition-[padding] duration-200 ${
-          sidebarCollapsed ? "lg:pl-16" : "lg:pl-56"
-        }`}
-      >
+      <div className="flex min-h-dvh flex-col transition-[padding] duration-200 in-data-[sidebar-resizing]:transition-none lg:pl-[var(--app-sidebar-w)]">
         {/* Toolbar */}
         <header className="toolbar sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border-hairline px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">

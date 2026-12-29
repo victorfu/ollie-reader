@@ -45,6 +45,8 @@ export const zhTW = {
   "nav.moveOutOfMoreLabel": "把「{label}」移出更多",
   "nav.expandSidebar": "展開側邊欄",
   "nav.collapseSidebar": "收合側邊欄",
+  "nav.resizeSidebar": "調整側邊欄寬度",
+  "nav.resizeSidebarHint": "拖曳調整寬度，按兩下還原",
   "nav.openMenu": "開啟選單",
   "nav.closeMenu": "關閉選單",
 

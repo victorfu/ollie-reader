@@ -43,6 +43,8 @@ export const en: Record<MessageKey, string> = {
   "nav.moveOutOfMoreLabel": "Move “{label}” out of More",
   "nav.expandSidebar": "Expand sidebar",
   "nav.collapseSidebar": "Collapse sidebar",
+  "nav.resizeSidebar": "Resize sidebar",
+  "nav.resizeSidebarHint": "Drag to resize, double-click to reset",
   "nav.openMenu": "Open menu",
   "nav.closeMenu": "Close menu",
 
