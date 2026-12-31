@@ -163,6 +163,16 @@ export default function SpeakingLessonsPage() {
         </div>
       )}
 
+      {lessons.length > 0 && (
+        <p role="status" data-testid="lesson-count" className="text-sm text-muted-foreground">
+          {visible.length === lessons.length ? (
+            <T k="speaking.count" params={{ total: lessons.length }} />
+          ) : (
+            <T k="speaking.count.filtered" params={{ count: visible.length, total: lessons.length }} />
+          )}
+        </p>
+      )}
+
       {error && <p role="alert" className="text-sm text-error"><T k="speaking.loadFailed" /></p>}
 
       {isLoading ? (

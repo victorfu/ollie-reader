@@ -184,3 +184,12 @@ it("shows an uploaded lesson as waiting, without a retry button", async () => {
   expect(host.querySelector("[data-testid=lesson-card] button")).toBeNull();
   expect(mocks.reprepare).not.toHaveBeenCalled();
 });
+
+it("shows the total, and how many match when filtered", async () => {
+  mocks.lessons = [lesson("A"), lesson("B", { category: "story" }), lesson("C")];
+  await render();
+  const count = () => host.querySelector("[data-testid=lesson-count]")!.textContent;
+  expect(count()).toBe("共 3 堂課");
+  click(Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "故事") ?? null);
+  expect(count()).toBe("符合 1 堂，共 3 堂課");
+});
