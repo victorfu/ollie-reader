@@ -1,7 +1,6 @@
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SpeakingLesson } from "../types/speakingLesson";
 
 const m = vi.hoisted(() => ({
   getLesson: vi.fn(),
@@ -94,13 +93,11 @@ describe("useLessonUpload", () => {
   });
   afterEach(() => act(() => root.unmount()));
 
-  it("processes a file: rendering -> uploading -> preparing -> done, saving a ready lesson", async () => {
+  it("stores a file without preparing it: rendering -> uploading -> done", async () => {
     const render = deferred<typeof rendered>();
     const upload = deferred<string>();
-    const prepare = deferred<{ topicCard: typeof topicCard; model: string }>();
     m.renderPdf.mockReturnValueOnce(render.promise);
-    m.uploadPageImage.mockReturnValueOnce(upload.promise).mockImplementation(async (id: string, i: number) => `p/${id}/${i}.webp`);
-    m.requestTopicCard.mockReturnValueOnce(prepare.promise);
+    m.uploadPageImage.mockReturnValueOnce(upload.promise);
 
     act(() => latest.enqueue([file()]));
     await settle();
@@ -110,15 +107,16 @@ describe("useLessonUpload", () => {
     expect(latest.items[0].state).toBe("uploading");
     upload.resolve(`p/${lessonId}/0.webp`);
     await settle();
-    expect(latest.items[0].state).toBe("preparing");
-    prepare.resolve({ topicCard, model: "gpt-x" });
-    await settle();
     expect(latest.items[0]).toMatchObject({ state: "done", lessonId });
-    const saves = m.saveLesson.mock.calls.map((c) => c[0] as SpeakingLesson);
-    expect(saves[0]).toMatchObject({ status: "preparing", pagePaths: [`p/${lessonId}/0.webp`, `p/${lessonId}/1.webp`], pageTexts: ["t0", "t1"] });
-    expect(saves[0].classIds).toEqual(["12345"]);
-    expect(saves).toHaveLength(1);
-    expect(m.markLessonReady).toHaveBeenCalledWith(lessonId, { topicCard, model: "gpt-x", coverPath: `p/${lessonId}/1.webp` });
+    expect(m.saveLesson).toHaveBeenCalledTimes(1);
+    expect(m.saveLesson.mock.calls[0][0]).toMatchObject({
+      status: "uploaded",
+      classIds: ["12345"],
+      coverPath: `p/${lessonId}/0.webp`,
+      pagePaths: [`p/${lessonId}/0.webp`, `p/${lessonId}/1.webp`],
+      pageTexts: ["t0", "t1"],
+    });
+    expect(m.requestTopicCard).not.toHaveBeenCalled();
   });
 
   it("re-uploading an existing ready lesson only calls addClassToLesson", async () => {
@@ -131,22 +129,20 @@ describe("useLessonUpload", () => {
     expect(latest.items[0].state).toBe("done");
   });
 
-  it("a failed prepare marks item and lesson failed; retry reuses uploaded pagePaths", async () => {
+  it("a failed first prepare marks the lesson failed; retry prepares again from storage", async () => {
+    const stored = { id: lessonId, status: "uploaded", pagePaths: ["a", "b"], pageTexts: ["t0", "t1"], category: "regular", titleEn: "T", latestClassDate: "2026-11-01T10:00" };
+    m.getLesson.mockResolvedValue(stored);
     m.requestTopicCard.mockRejectedValueOnce(new Error("boom"));
-    act(() => latest.enqueue([file()]));
+    act(() => latest.reprepare(lessonId));
     await settle();
     expect(latest.items[0]).toMatchObject({ state: "failed", error: "boom", lessonId });
     expect(m.setLessonStatus).toHaveBeenLastCalledWith(lessonId, "failed");
-    const failed = { ...(m.saveLesson.mock.calls[0][0] as SpeakingLesson), status: "failed" };
-    expect(m.uploadPageImage).toHaveBeenCalledTimes(2);
 
-    m.getLesson.mockResolvedValue(failed);
-    act(() => latest.retry(fileName));
+    act(() => latest.retry(lessonId));
     await settle();
-    expect(m.uploadPageImage).toHaveBeenCalledTimes(2);
-    expect(m.loadStoredPages).toHaveBeenCalled();
+    expect(m.uploadPageImage).not.toHaveBeenCalled();
     expect(latest.items[0].state).toBe("done");
-    expect(m.markLessonReady).toHaveBeenCalledTimes(1);
+    expect(m.markLessonReady).toHaveBeenCalledWith(lessonId, { topicCard, model: "gpt-x", coverPath: "b" });
   });
 
   it("retry after a render failure re-runs the file instead of reprepare", async () => {
@@ -161,13 +157,14 @@ describe("useLessonUpload", () => {
     expect(latest.items[0].state).toBe("done");
   });
 
-  it("re-uploading a failed lesson that has pages adds the class then re-prepares", async () => {
-    m.getLesson.mockResolvedValue({ id: lessonId, status: "failed", pagePaths: ["a", "b"], pageTexts: ["t0", "t1"], category: "regular", titleEn: "T", latestClassDate: "2026-11-01T10:00" });
+  it.each(["uploaded", "failed", "preparing"])("re-uploading a stored %s lesson only adds the class", async (status) => {
+    m.getLesson.mockResolvedValue({ id: lessonId, status, pagePaths: ["a", "b"] });
     act(() => latest.enqueue([file()]));
     await settle();
     expect(m.addClassToLesson).toHaveBeenCalledWith(lessonId, "12345", "2026-11-01T10:00");
     expect(m.renderPdf).not.toHaveBeenCalled();
-    expect(m.markLessonReady).toHaveBeenCalled();
+    expect(m.requestTopicCard).not.toHaveBeenCalled();
+    expect(latest.items[0].state).toBe("done");
   });
 
   it("continues the queue after one file fails", async () => {

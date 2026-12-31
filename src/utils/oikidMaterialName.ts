@@ -13,6 +13,7 @@ export interface ParsedMaterial {
 }
 
 const OIKID_NAME = /^(\d{8})_(\d{4})_(\d+)_(.+)\.pdf$/i;
+const REVIEW_SHEET = /_複習\.pdf$/i;
 const FW_TAG = /^\[FW\s+([^\]]*)\]\s*/;
 const LEADING_NUMBER = /^\(\d+\)\s*/;
 
@@ -59,6 +60,11 @@ function splitTitle(raw: string): { titleEn: string; titleZh?: string } {
   const titleEn = raw.slice(0, idx).trim();
   const titleZh = raw.slice(idx + 3).trim();
   return { titleEn, titleZh: titleZh || undefined };
+}
+
+/** Main lesson PDFs only. A review sheet would get the same lesson id and replace the lesson's pages. */
+export function isLessonMaterial(fileName: string): boolean {
+  return /\.pdf$/i.test(fileName) && !REVIEW_SHEET.test(fileName);
 }
 
 export function parseMaterialFileName(fileName: string, now: Date): ParsedMaterial {

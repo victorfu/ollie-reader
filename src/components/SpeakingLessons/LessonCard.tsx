@@ -35,6 +35,9 @@ export function LessonCard({ lesson, coverUrl, onRetry, busy = false }: LessonCa
         <div className="space-y-1 p-3">
           <h3 className="line-clamp-2 text-sm font-semibold">{lesson.titleEn}</h3>
           {lesson.titleZh && <p className="line-clamp-1 text-xs text-muted-foreground">{lesson.titleZh}</p>}
+          {status === "uploaded" && (
+            <p className="text-xs text-muted-foreground"><T k="speaking.card.uploaded" /></p>
+          )}
           {status === "ready" && (
             <p className="text-xs text-success">
               {lastSession ? (
@@ -46,7 +49,7 @@ export function LessonCard({ lesson, coverUrl, onRetry, busy = false }: LessonCa
           )}
         </div>
       </Link>
-      {status !== "ready" && (
+      {status !== "ready" && status !== "uploaded" && (
         <div className="flex items-center justify-between gap-2 border-t border-border-hairline px-3 py-2 text-xs" role="status">
           {status === "failed" || stalled ? (
             <>

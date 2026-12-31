@@ -43,8 +43,6 @@ export function useLessonUpload() {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const active = useRef(new Set<string>());
   const mounted = useRef(true);
-  /** File names whose lesson doc (with pagePaths) is already saved; retry then skips render/upload. */
-  const saved = useRef(new Set<string>());
 
   useEffect(() => {
     mounted.current = true;
@@ -87,7 +85,6 @@ export function useLessonUpload() {
 
   const prepareStored = useCallback(
     async (fileName: string, lesson: SpeakingLesson) => {
-      saved.current.add(fileName);
       patch(fileName, { state: "preparing", error: undefined, lessonId: lesson.id });
       await setLessonStatus(lesson.id, "preparing");
       let pages: Awaited<ReturnType<typeof loadStoredPages>>;
@@ -115,14 +112,9 @@ export function useLessonUpload() {
         const meta = parseMaterialFileName(job.file.name, new Date());
         patch(fileName, { lessonId: meta.lessonId });
         const existing = await getLesson(meta.lessonId);
-        if (existing?.status === "ready") {
+        if (existing && (existing.status === "ready" || existing.pagePaths.length > 0)) {
           await addClassToLesson(meta.lessonId, meta.classId, meta.classDate);
           patch(fileName, { state: "done" });
-          return;
-        }
-        if (existing && existing.pagePaths.length > 0) {
-          await addClassToLesson(meta.lessonId, meta.classId, meta.classDate);
-          await prepareStored(fileName, existing);
           return;
         }
 
@@ -143,20 +135,20 @@ export function useLessonUpload() {
           titleZh: meta.titleZh,
           sourceFileName: job.file.name,
           pageCount: pages.length,
+          coverPath: pagePaths[0],
           pagePaths,
           pageTexts: pages.map((p) => p.text),
-          status: "preparing",
+          status: "uploaded",
           sessionCount: existing?.sessionCount ?? 0,
         };
         await saveLesson(lesson);
-        saved.current.add(fileName);
-        await prepare(fileName, lesson, meta, pages);
+        patch(fileName, { state: "done" });
       } catch (error) {
         logger.error("Lesson upload failed", error);
         patch(fileName, { state: "failed", error: error instanceof Error ? error.message : String(error) });
       }
     },
-    [patch, prepare, prepareStored],
+    [patch, prepareStored],
   );
 
   const schedule = useCallback(
@@ -198,14 +190,13 @@ export function useLessonUpload() {
       const item = items.find((i) => i.fileName === fileName);
       if (!item || item.state !== "failed") return;
       const file = files.current.get(fileName);
-      // Once pages are uploaded, rebuild from storage rather than re-render.
-      if (item.lessonId && saved.current.has(fileName)) {
+      if (file) {
+        start({ kind: "file", fileName, file }, { fileName, state: "queued" });
+      } else if (item.lessonId) {
         start(
           { kind: "reprepare", fileName, lessonId: item.lessonId },
           { fileName, lessonId: item.lessonId, state: "queued" },
         );
-      } else if (file) {
-        start({ kind: "file", fileName, file }, { fileName, state: "queued" });
       }
     },
     [items, start],

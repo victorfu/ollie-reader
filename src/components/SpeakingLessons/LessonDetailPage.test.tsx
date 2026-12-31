@@ -181,3 +181,36 @@ it("shows failure line and retry calls reprepare", async () => {
   await click(btn("重試"));
   expect(mocks.reprepare).toHaveBeenCalledWith("L1");
 });
+
+it("prepares an uploaded lesson once when it is opened", async () => {
+  mocks.getLesson.mockResolvedValue(lesson({ status: "uploaded", topicCard: undefined }));
+  await render();
+  expect(mocks.reprepare).toHaveBeenCalledTimes(1);
+  expect(mocks.reprepare).toHaveBeenCalledWith("L1");
+});
+
+it.each(["ready", "failed", "preparing"] as const)("does not auto-prepare a %s lesson", async (status) => {
+  mocks.getLesson.mockResolvedValue(lesson({ status }));
+  await render();
+  expect(mocks.reprepare).not.toHaveBeenCalled();
+});
+
+it("does not auto-prepare again after this tab's run failed", async () => {
+  mocks.items = [{ fileName: "L1", lessonId: "L1", state: "failed" }];
+  mocks.getLesson.mockResolvedValue(lesson({ status: "uploaded", topicCard: undefined }));
+  await render();
+  expect(mocks.reprepare).not.toHaveBeenCalled();
+});
+
+it("picks up a preparation that another visit started", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.getLesson.mockResolvedValueOnce(lesson({ status: "preparing" }));
+    await render();
+    expect(host.querySelector("a[href$='/class']")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(host.querySelector("a[href$='/class']")).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -13,6 +13,10 @@ import { T } from "../common/T";
 import { SpeakButton } from "../common/SpeakButton";
 import { ConfirmModal } from "../common/ConfirmModal";
 
+/** Preparing keeps running after its page is left, so a later visit checks back until it is done. */
+const PREPARING_POLL_MS = 5000;
+const PREPARING_POLL_LIMIT = 30;
+
 type MicState = PermissionState | "unknown";
 
 /** Mic permission without requesting it; unsupported or failing queries count as "prompt". */
@@ -62,6 +66,7 @@ export default function LessonDetailPage() {
   // Reload once a re-prepare run for this lesson settles.
   const myItem = items.find((i) => i.lessonId === lessonId);
   const settled = myItem?.state === "done" || myItem?.state === "failed";
+  const [polls, setPolls] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,7 +85,20 @@ export default function LessonDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [lessonId, settled]);
+  }, [lessonId, settled, polls]);
+
+  // The first visit prepares the lesson. A failed run is only retried by the user.
+  const needsPrepare = lesson?.id === lessonId && lesson.status === "uploaded" && !myItem;
+  useEffect(() => {
+    if (needsPrepare) reprepare(lessonId);
+  }, [needsPrepare, lessonId, reprepare]);
+
+  const preparingElsewhere = lesson?.status === "preparing" && !myItem;
+  useEffect(() => {
+    if (!preparingElsewhere || polls >= PREPARING_POLL_LIMIT) return;
+    const timer = setTimeout(() => setPolls((n) => n + 1), PREPARING_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [preparingElsewhere, polls]);
 
   const coverUrls = useCoverUrls([lesson?.coverPath]);
   const coverUrl = lesson?.coverPath ? coverUrls[lesson.coverPath] : undefined;
@@ -199,7 +217,7 @@ export default function LessonDetailPage() {
             <T k="speaking.detail.start" />
           </button>
         )}
-        {!isReady && (
+        {!isReady && !busy && (
           <p role="status" className="flex items-center gap-1 text-sm text-muted-foreground">
             {lesson.status !== "failed" && <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />}
             {t("speaking.detail.notReady", { status: t(statusKey) })}
@@ -216,7 +234,7 @@ export default function LessonDetailPage() {
       {busy && myItem && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />
-          <T k={`speaking.queue.${myItem.state}` as MessageKey} />
+          <T k={card ? (`speaking.queue.${myItem.state}` as MessageKey) : "speaking.detail.firstPrepare"} />
         </p>
       )}
       {failedRun && (

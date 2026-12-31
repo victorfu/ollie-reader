@@ -132,3 +132,55 @@ it("shows the empty state", async () => {
   await render();
   expect(host.textContent).toContain("還沒有課程");
 });
+
+async function pick(input: HTMLInputElement, names: string[]) {
+  const files = names.map((n) => new File(["x"], n));
+  Object.defineProperty(input, "files", { value: files, configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+
+it("imports only main PDFs from a folder, newest first, and says how many were skipped", async () => {
+  mocks.lessons = [];
+  await render();
+  const input = host.querySelector<HTMLInputElement>("input[webkitdirectory]")!;
+  await pick(input, ["20260101_1900_1_A.pdf", "20260101_1900_1_A_複習.pdf", "20260101_1900_1_A_預習.mp4", "20260202_1900_2_B.pdf"]);
+  expect(mocks.enqueue.mock.calls[0][0].map((f: File) => f.name)).toEqual(["20260202_1900_2_B.pdf", "20260101_1900_1_A.pdf"]);
+  expect(host.textContent).toContain("已略過 2 個檔案");
+});
+
+it("does not enqueue anything when only review sheets are picked", async () => {
+  mocks.lessons = [];
+  await render();
+  await pick(host.querySelector<HTMLInputElement>("input[accept]")!, ["20260101_1900_1_A_複習.pdf"]);
+  expect(mocks.enqueue).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("已略過 1 個檔案");
+});
+
+it("reloads the list once when the queue is finished, not after every file", async () => {
+  mocks.lessons = [];
+  mocks.items = [{ fileName: "a", state: "done" }, { fileName: "b", state: "uploading" }];
+  await render();
+  expect(mocks.refresh).not.toHaveBeenCalled();
+  mocks.items = [{ fileName: "a", state: "done" }, { fileName: "b", state: "done" }];
+  await render();
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("summarises a large import and lists only running and failed files", async () => {
+  mocks.lessons = [];
+  mocks.items = [
+    ...Array.from({ length: 8 }, (_, i) => ({ fileName: `done${i}`, state: "done" })),
+    { fileName: "bad", state: "failed" }, { fileName: "now", state: "uploading" }, { fileName: "later", state: "queued" },
+  ];
+  await render();
+  expect(host.textContent).toContain("已處理 9 / 11，失敗 1");
+  expect(Array.from(host.querySelectorAll("li span.truncate"), (n) => n.textContent)).toEqual(["bad", "now"]);
+});
+
+it("shows an uploaded lesson as waiting, without a retry button", async () => {
+  mocks.lessons = [lesson("Fresh", { status: "uploaded" })];
+  await render();
+  expect(host.querySelector("[data-testid=lesson-card]")!.textContent).toContain("尚未備課");
+  expect(host.querySelector("[data-testid=lesson-card] button")).toBeNull();
+  expect(mocks.reprepare).not.toHaveBeenCalled();
+});

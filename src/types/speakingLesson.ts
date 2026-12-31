@@ -2,7 +2,8 @@ import type { LessonCategory, TopicCard } from "../../server/src/shared/speaking
 
 export type { LessonCategory, TopicCard };
 
-export type LessonStatus = "uploading" | "preparing" | "ready" | "failed";
+/** "uploaded": pages are stored, and the topic card is made the first time the lesson is opened. */
+export type LessonStatus = "uploading" | "uploaded" | "preparing" | "ready" | "failed";
 
 export interface SpeakingLesson {
   id: string;

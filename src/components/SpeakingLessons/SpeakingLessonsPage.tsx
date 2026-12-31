@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { GraduationCap, Play, Plus, Search } from "lucide-react";
+import { FolderUp, GraduationCap, Play, Plus, Search } from "lucide-react";
 import { useSpeakingLessons } from "../../hooks/useSpeakingLessons";
 import { useLessonUpload } from "../../hooks/useLessonUpload";
 import { useCoverUrls } from "../../hooks/useCoverUrls";
 import { useLanguage } from "../../hooks/useLanguage";
 import type { LessonCategory, SpeakingLesson } from "../../types/speakingLesson";
 import type { MessageKey } from "../../i18n/translate";
+import { isLessonMaterial } from "../../utils/oikidMaterialName";
 import { T } from "../common/T";
 import { LessonCard } from "./LessonCard";
 import { UploadQueue } from "./UploadQueue";
 
 type Filter = "all" | LessonCategory;
+
+/** Missing from React's input types. */
+const FOLDER_PICKER = { webkitdirectory: "" };
 
 const FILTERS: { value: Filter; labelKey: MessageKey }[] = [
   { value: "all", labelKey: "speaking.filter.all" },
@@ -27,14 +31,17 @@ export default function SpeakingLessonsPage() {
   const { lessons, isLoading, error, refresh } = useSpeakingLessons();
   const { items, enqueue, retry, reprepare } = useLessonUpload();
   const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const [skipped, setSkipped] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
 
-  // Reload the list whenever an upload settles (done or failed).
+  // Reload once the whole queue has settled: every reload reads all lessons.
   const settled = items.filter((i) => i.state === "done" || i.state === "failed").length;
+  const finished = settled === items.length ? settled : 0;
   useEffect(() => {
-    if (settled > 0) void refresh();
-  }, [settled, refresh]);
+    if (finished > 0) void refresh();
+  }, [finished, refresh]);
 
   const sorted = useMemo(
     () => [...lessons].sort((a, b) => b.latestClassDate.localeCompare(a.latestClassDate)),
@@ -64,7 +71,11 @@ export default function SpeakingLessonsPage() {
     );
 
   const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
+    const picked = Array.from(event.target.files ?? []);
+    const files = picked.filter((f) => isLessonMaterial(f.name));
+    // A folder comes in no useful order; OIKID names start with the class date, so go newest first.
+    if (event.target.hasAttribute("webkitdirectory")) files.sort((a, b) => b.name.localeCompare(a.name));
+    setSkipped(picked.length - files.length);
     if (files.length > 0) enqueue(files);
     event.target.value = "";
   };
@@ -81,13 +92,23 @@ export default function SpeakingLessonsPage() {
           </h1>
           <p className="text-muted-foreground"><T k="speaking.subtitle" /></p>
         </div>
-        <button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary min-h-11 gap-2">
-          <Plus size={16} aria-hidden />
-          <T k="speaking.add" />
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => folderInput.current?.click()} className="btn btn-outline min-h-11 gap-2">
+            <FolderUp size={16} aria-hidden />
+            <T k="speaking.import" />
+          </button>
+          <button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary min-h-11 gap-2">
+            <Plus size={16} aria-hidden />
+            <T k="speaking.add" />
+          </button>
+        </div>
         <input ref={fileInput} type="file" accept="application/pdf" multiple hidden onChange={handleFiles} />
+        <input ref={folderInput} type="file" {...FOLDER_PICKER} multiple hidden onChange={handleFiles} />
       </header>
 
+      {skipped > 0 && (
+        <p role="status" className="text-sm text-muted-foreground"><T k="speaking.import.skipped" params={{ count: skipped }} /></p>
+      )}
       <UploadQueue items={items} />
 
       {showHero && (
