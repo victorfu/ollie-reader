@@ -70,6 +70,7 @@ ${text}
 3. 翻譯要準確、通順，使用簡單易懂的中文
 4. 只回覆 JSON，不要加任何其他說明`,
 
+  // No longer used by the app, but tabs opened before the update still request it.
   word_definition: (word: string) => `你是一個幫助學生學習英文的字典助手。請提供這個英文單字的簡短中文解釋。
 
 單字：${word}

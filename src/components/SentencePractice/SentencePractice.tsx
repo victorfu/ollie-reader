@@ -12,6 +12,8 @@ import {
 } from "framer-motion";
 import { useSentencePractice } from "../../hooks/useSentencePractice";
 import { useSpeeches } from "../../hooks/useSpeeches";
+import { useVocabulary } from "../../hooks/useVocabulary";
+import type { LookupOrAddWord } from "../../hooks/useLookupQueue";
 import { useSentencePlayback } from "../../hooks/useSentencePlayback";
 import { useShowChinese } from "../../hooks/useShowChinese";
 import type { PlaybackPhase } from "./PlaybackStatus";
@@ -29,6 +31,7 @@ import { SpeechTitleEditor } from "./SpeechTitleEditor";
 import { Toast } from "../common/Toast";
 import { ConfirmModal } from "../common/ConfirmModal";
 import type { PracticeSentence } from "../../types/sentencePractice";
+import { loadDictionary } from "../../utils/quickDictionary";
 import { speechDisplayTitle } from "../../utils/speechTitle";
 
 // Wrapper component to handle individual drag controls for each sentence
@@ -39,10 +42,7 @@ interface ReorderableSentenceCardProps {
     newEnglish: string,
   ) => Promise<{ success: boolean; message?: string }>;
   onDelete: (id: string) => Promise<{ success: boolean; message?: string }>;
-  getWordDefinition: (
-    word: string,
-    signal?: AbortSignal,
-  ) => Promise<string | null>;
+  lookupWord: LookupOrAddWord;
   isProcessing: boolean;
   isCurrentlyPlaying: boolean;
   phase: PlaybackPhase;
@@ -68,7 +68,7 @@ const ReorderableSentenceCard = forwardRef<
       sentence,
       onEdit,
       onDelete,
-      getWordDefinition,
+      lookupWord,
       isProcessing,
       isCurrentlyPlaying,
       phase,
@@ -104,7 +104,7 @@ const ReorderableSentenceCard = forwardRef<
             sentence={sentence}
             onEdit={onEdit}
             onDelete={onDelete}
-            getWordDefinition={getWordDefinition}
+            lookupWord={lookupWord}
             isProcessing={isProcessing}
             isCurrentlyPlaying={isCurrentlyPlaying}
             phase={phase}
@@ -153,9 +153,13 @@ export const SentencePractice = () => {
     editSentence,
     deleteSentence,
     clearAll,
-    getWordDefinition,
     reorderSentences,
   } = useSentencePractice(currentSpeechId);
+
+  const { lookupOrAddWord: lookupWord } = useVocabulary();
+
+  // Show an offline meaning while the word book entry is fetched or generated.
+  useEffect(() => { void loadDictionary(true); }, []);
 
   const currentSpeech = speeches.find((speech) => speech.id === currentSpeechId);
   const [showChinese, setShowChinese] = useShowChinese(currentSpeech?.userId);
@@ -489,7 +493,7 @@ export const SentencePractice = () => {
                 hasMore={hasMore}
                 sequence={{
                   index: isPlayingAll ? currentPlayingIndex : -1,
-                  sentences, phase, paused, togglePause, onLookupChange, navigate, stop: handlePlayAll, getWordDefinition,
+                  sentences, phase, paused, togglePause, onLookupChange, navigate, stop: handlePlayAll, lookupWord,
                 }}
                 disabled={loading || isProcessing || isPlayingAll || editingSentenceId !== null}
               />
@@ -581,7 +585,7 @@ export const SentencePractice = () => {
                   sentence={sentence}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
-                  getWordDefinition={getWordDefinition}
+                  lookupWord={lookupWord}
                   isProcessing={isProcessing}
                   isCurrentlyPlaying={currentPlayingIndex === index && phase !== "failed"}
                   phase={currentPlayingIndex === index ? phase : undefined}

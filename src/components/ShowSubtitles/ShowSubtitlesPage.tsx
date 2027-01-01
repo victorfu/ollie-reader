@@ -1,14 +1,9 @@
 import { useShowSubtitles } from "../../hooks/useShowSubtitles";
 import { useTextSelection } from "../../hooks/useTextSelection";
 import { useSpeechState } from "../../hooks/useSpeechState";
-import {
-  useVocabulary,
-  formatDefinitionsForDisplay,
-} from "../../hooks/useVocabulary";
-import { useLookupQueue } from "../../hooks/useLookupQueue";
-import { useAuth } from "../../hooks/useAuth";
+import { useWordBookLookup } from "../../hooks/useWordBookLookup";
+import type { LookupSource } from "../../services/textLookup";
 import { useToastQueue } from "../../hooks/useToastQueue";
-import { createTranslateFn } from "../../utils/translateFactory";
 import { SeasonSelector } from "./SeasonSelector";
 import { EpisodeList } from "./EpisodeList";
 import { TranscriptViewer } from "./TranscriptViewer";
@@ -40,65 +35,34 @@ export function ShowSubtitlesPage() {
     toolbarPosition,
   } = useTextSelection();
 
-  const { user } = useAuth();
   const { speak } = useSpeechState();
-  const { lookupOrAddWord } = useVocabulary();
   const { toasts, addToast, removeToast } = useToastQueue(3);
-  const {
-    lookups,
-    requestSignal,
-    startLookup,
-    startTranslation,
-    dismissLookup,
-    dismissAll,
-  } = useLookupQueue(lookupOrAddWord, formatDefinitionsForDisplay, user?.uid);
+  const { lookups, requestSignal, lookUp, dismissLookup, dismissAll } = useWordBookLookup();
 
   const speakSelection = () => {
     if (selectedText) speak(selectedText);
   };
 
-  const handleLookupWord = () => {
-    const trimmedText = selectedText.trim();
-    if (!trimmedText) return;
-
-    const word = trimmedText.split(/\s+/)[0];
-    const result = startLookup(word, { sourceContext: trimmedText });
-
+  const startLookUp = (text: string, source?: LookupSource) => {
+    if (!text) return;
+    const result = lookUp(text, source);
     if (result === "duplicate") {
-      addToast(t("listening.show.lookupInProgress", { word }), "info");
+      addToast(t("listening.show.lookupInProgress", { word: text }), "info");
     } else if (result === "max_reached") {
       addToast(t("listening.show.lookupLimit"), "error");
+    } else if (result === "not_english") {
+      addToast(t("reader.vocab.englishOnly"), "info");
     }
+  };
 
+  const handleLookupWord = () => {
+    const sourceContext = selectedText.trim();
+    startLookUp(sourceContext.split(/\s+/)[0], { sourceContext });
     clearSelection();
   };
 
-  // Lookup a word typed directly into the panel's search row
-  const handleLookupTypedWord = (word: string) => {
-    const trimmed = word.trim();
-    if (!trimmed) return;
-
-    const result = startLookup(trimmed);
-
-    if (result === "duplicate") {
-      addToast(t("listening.show.lookupInProgress", { word: trimmed }), "info");
-    } else if (result === "max_reached") {
-      addToast(t("listening.show.lookupLimit"), "error");
-    }
-  };
-
   const handleTranslate = () => {
-    const trimmedText = selectedText.trim();
-    if (!trimmedText) return;
-
-    const result = startTranslation(trimmedText, createTranslateFn(user));
-
-    if (result === "duplicate") {
-      addToast(t("listening.show.translating"), "info");
-    } else if (result === "max_reached") {
-      addToast(t("listening.show.lookupLimit"), "error");
-    }
-
+    startLookUp(selectedText.trim());
     clearSelection();
   };
 
@@ -217,7 +181,7 @@ export function ShowSubtitlesPage() {
         onDismiss={dismissLookup}
         onDismissAll={dismissAll}
         onSpeak={speak}
-        onLookupWord={handleLookupTypedWord}
+        onLookupWord={text => startLookUp(text.trim())}
       />
 
       {/* Toast notifications */}

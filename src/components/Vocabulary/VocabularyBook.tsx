@@ -18,7 +18,7 @@ import { useVocabulary } from "../../hooks/useVocabulary";
 import { useSentenceTranslation } from "../../hooks/useSentenceTranslation";
 import { useDebounce } from "../../hooks/useDebounce";
 import { useCefrLevels } from "../../hooks/useCefrLevels";
-import { smartLookup } from "../../services/aiService";
+import { lookUpText } from "../../services/textLookup";
 import { isTranslationServiceError } from "../../services/translationErrors";
 import type { VocabularyWord, VocabularyFilters } from "../../types/vocabulary";
 import type { SentenceTranslation } from "../../types/sentenceTranslation";
@@ -379,50 +379,11 @@ export const VocabularyBook = () => {
       };
     }
 
-    const existingWord = await findExistingWord(stripped);
-    if (signal.aborted) return { status: "aborted" };
-    if (existingWord) return { status: "existing", item: wordItem(existingWord) };
-
-    // Sentences keep their punctuation, so the exact lookup misses a saved
-    // copy typed with different punctuation; the searchable copy of the book
-    // catches that before AI is asked again.
-    const sentence = text.trim().replace(/\s+/g, " ");
-    const existingSentence = await findExistingSentence(sentence);
-    if (signal.aborted) return { status: "aborted" };
-    if (existingSentence) {
-      return { status: "existing", item: sentenceItem(existingSentence) };
-    }
-    const lookalikeSentence = findExactFeedItem(
-      (await searchSentences(stripped)).map(sentenceItem),
-      sentence,
-    );
-    if (signal.aborted) return { status: "aborted" };
-    if (lookalikeSentence) {
-      return { status: "existing", item: lookalikeSentence };
-    }
-
-    const result = await smartLookup(sentence, signal);
-    if (signal.aborted) return { status: "aborted" };
-    if (!result) return failed();
-
-    if (result.kind === "word") {
-      const res = await addWordFromDetails(stripped, result.details);
-      if (signal.aborted) return { status: "aborted" };
-      if (!res.success || !res.word) return failed(res.message);
-      return {
-        status: res.existing ? "existing" : "added",
-        item: wordItem(res.word),
-      };
-    }
-
-    const saved = await addTranslatedSentence(
-      sentence,
-      result.chinese,
-      result.keyWords,
-    );
-    if (signal.aborted) return { status: "aborted" };
-    if (!saved) return failed(t("reader.vocab.saveSentenceFailed"));
-    return { status: "added", item: sentenceItem(saved) };
+    const result = await lookUpText(text, signal, {
+      findExistingWord, addWordFromDetails, findExistingSentence, searchSentences, addTranslatedSentence,
+    });
+    if (result.status !== "failed") return result;
+    return failed(result.unsaved ? t("reader.vocab.saveSentenceFailed") : result.message);
   };
 
   const showExisting = (item: FeedItem) => {

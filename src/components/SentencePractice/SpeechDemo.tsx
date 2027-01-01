@@ -7,6 +7,7 @@ import { PlaybackStatus, type PlaybackPhase } from "./PlaybackStatus";
 import { SpeechActionButton } from "./SpeechActionButton";
 import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
+import type { LookupOrAddWord } from "../../hooks/useLookupQueue";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, hasSpeechDemo, type DemoResult, type DemoStage } from "../../services/speechDemo";
 import type { PracticeSentence, Speech } from "../../types/sentencePractice";
@@ -36,7 +37,7 @@ interface SpeechDemoProps {
     onLookupChange(open: boolean): void;
     navigate(index: number): void;
     stop(): void;
-    getWordDefinition(word: string, signal?: AbortSignal): Promise<string | null>;
+    lookupWord: LookupOrAddWord;
   };
 }
 
@@ -166,7 +167,7 @@ export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoPr
       next={{ label: t("practice.sentence.next"), icon: <ChevronRight size={30} />,
         disabled: sequence.index >= sequence.sentences.length - 1, run: () => sequence.navigate(sequence.index + 1) }}>
       <div key={line.id} lang="en">
-        <ClickableWords text={line.english} getWordDefinition={sequence.getWordDefinition}
+        <ClickableWords text={line.english} lookupWord={sequence.lookupWord}
           playbackPaused={sequence.paused} onLookupChange={sequence.onLookupChange} />
       </div>
     </SpeechPlaybackDialog>

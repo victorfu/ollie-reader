@@ -12,6 +12,18 @@ vi.mock("../../hooks/useSpeechState", () => ({
 }));
 
 import { ClickableWords } from "./ClickableWords";
+import type { LookupOrAddWord } from "../../hooks/useLookupQueue";
+import type { VocabularyWord } from "../../types/vocabulary";
+
+const entry = (word: string, definitionChinese = word) => ({
+  success: true, isNew: true,
+  existingWord: {
+    id: word, word, userId: "u", definitions: [{ partOfSpeech: "noun", definition: "meaning", definitionChinese }],
+    examples: [], tags: [], createdAt: new Date(), updatedAt: new Date(), reviewCount: 0,
+  } as unknown as VocabularyWord,
+});
+type Found = Awaited<ReturnType<LookupOrAddWord>>;
+const found = async (word: string) => entry(word);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -45,7 +57,7 @@ describe("ClickableWords", () => {
     });
     try {
       await act(async () => root.render(
-        <ClickableWords text="honest." getWordDefinition={async () => "誠實的"} />,
+        <ClickableWords text="honest." lookupWord={found} />,
       ));
       const word = container.querySelector<HTMLElement>(".cursor-pointer")!;
       container.getBoundingClientRect = () => new DOMRect(12, 60, 320, 400);
@@ -70,7 +82,7 @@ describe("ClickableWords", () => {
     const onLookupChange = vi.fn();
     const render = (paused: boolean) => root.render(
       <ClickableWords text="Being honest." playbackPaused={paused}
-        onLookupChange={onLookupChange} getWordDefinition={async word => word} />,
+        onLookupChange={onLookupChange} lookupWord={found} />,
     );
     act(() => render(false));
     const [first, last] = container.querySelectorAll<HTMLElement>(".cursor-pointer");
@@ -90,16 +102,16 @@ describe("ClickableWords", () => {
   });
 
   it("ignores an older definition response after another word is selected", async () => {
-    const alpha = deferred<string | null>();
-    const beta = deferred<string | null>();
-    const getWordDefinition = vi.fn((word: string) =>
+    const alpha = deferred<Found>();
+    const beta = deferred<Found>();
+    const lookupWord = vi.fn((word: string) =>
       word === "alpha" ? alpha.promise : beta.promise,
     );
     await act(async () => {
       root.render(
         <ClickableWords
           text="Alpha beta"
-          getWordDefinition={getWordDefinition}
+          lookupWord={lookupWord}
         />,
       );
     });
@@ -112,11 +124,11 @@ describe("ClickableWords", () => {
       wordElements[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    await act(async () => beta.resolve("definition for beta"));
+    await act(async () => beta.resolve(entry("beta", "definition for beta")));
     expect(container.textContent).toContain("definition for beta");
     expect(container.textContent).toContain("beta");
 
-    await act(async () => alpha.resolve("definition for alpha"));
+    await act(async () => alpha.resolve(entry("alpha", "definition for alpha")));
     expect(container.textContent).toContain("definition for beta");
     expect(container.textContent).not.toContain("definition for alpha");
   });
@@ -126,10 +138,9 @@ it("closes the previous row, handles Escape first, and dismisses on outside clic
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    const lookup = async (word: string) => word;
     act(() => root.render(<>
-      <ClickableWords text="First" getWordDefinition={lookup} />
-      <ClickableWords text="Second" getWordDefinition={lookup} />
+      <ClickableWords text="First" lookupWord={found} />
+      <ClickableWords text="Second" lookupWord={found} />
     </>));
     const [first, second] = host.querySelectorAll("button");
     await act(async () => first.click());
@@ -144,6 +155,30 @@ it("closes the previous row, handles Escape first, and dismisses on outside clic
     await act(async () => first.click());
     act(() => document.body.click());
     expect(host.querySelector("[data-word-popover]")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("looks up the clean word in the word book with its sentence, sharing a request for a repeated word", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const pending = deferred<Found>();
+  const lookupWord = vi.fn<LookupOrAddWord>(() => pending.promise);
+  const text = "“Don’t stop,” she said. Don’t! 2026";
+  try {
+    act(() => root.render(<ClickableWords text={text} lookupWord={lookupWord} />));
+    const words = Array.from(host.querySelectorAll("button"));
+    expect(words.at(-1)!.disabled).toBe(true);
+    await act(async () => words[0].click());
+    await act(async () => words[4].click());
+    expect(lookupWord).toHaveBeenCalledOnce();
+    expect(lookupWord.mock.calls[0].slice(0, 2)).toEqual(["don't", { sourceContext: text }]);
+    expect(lookupWord.mock.calls[0][2]!.aborted).toBe(false);
+    await act(async () => pending.resolve(entry("don't", "不要")));
+    expect(host.querySelector("[data-word-popover]")?.textContent).toContain("不要");
+    expect(host.textContent).toContain("已加入生詞本");
   } finally {
     act(() => root.unmount());
     host.remove();

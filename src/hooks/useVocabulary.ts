@@ -1,5 +1,7 @@
 import type { QueryDocumentSnapshot } from "../utils/firestore";
 import { lookupWord, type LookupProgress } from "../services/wordLookup";
+import type { LookupSource } from "../services/textLookup";
+import { notifyAdded } from "../services/vocabularyCache";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useAuth } from "./useAuth";
 import {
@@ -363,6 +365,7 @@ export const useVocabulary = () => {
     async (
       word: string,
       details: WordDetails,
+      source?: LookupSource,
     ): Promise<{
       success: boolean;
       word?: VocabularyWord;
@@ -403,6 +406,9 @@ export const useVocabulary = () => {
           examples: details.examples || [],
           synonyms: details.synonyms || [],
           antonyms: details.antonyms || [],
+          ...(source?.sourceContext && { sourceContext: source.sourceContext.trim() }),
+          ...(source?.sourcePdfName && { sourcePdfName: source.sourcePdfName.trim() }),
+          ...(source?.sourcePage && { sourcePage: source.sourcePage }),
           tags: [],
         };
 
@@ -420,6 +426,7 @@ export const useVocabulary = () => {
           reviewCount: 0,
         };
 
+        notifyAdded(createdWord);
         return { success: true, word: createdWord };
       } catch (err) {
         if (isAbortError(err)) {

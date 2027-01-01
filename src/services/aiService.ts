@@ -269,26 +269,6 @@ export async function parseAndTranslateSentences(
 }
 
 /**
- * Get a brief Chinese definition for a word
- * @param word - The English word
- * @returns Chinese definition or null if failed
- */
-export async function getWordDefinition(
-  word: string,
-  signal?: AbortSignal,
-): Promise<string | null> {
-  try {
-    const responseText = await generateTranslationText("word_definition", word, signal);
-    return responseText.trim();
-  } catch (err) {
-    if (isAbortError(err)) return null;
-    if (isTranslationServiceError(err)) throw err;
-    logger.error("Error getting word definition:", err);
-    return null;
-  }
-}
-
-/**
  * Generate a speech practice script based on a prompt
  * @param prompt - The prompt describing what kind of script to generate
  * @param signal - Optional AbortSignal for cancellation

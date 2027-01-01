@@ -17,10 +17,7 @@ import {
   clearSpeechSentences,
   updateSentenceOrders,
 } from "../services/sentencePracticeService";
-import {
-  translateWithAI,
-  getWordDefinition as getWordDefinitionAI,
-} from "../services/aiService";
+import { translateWithAI } from "../services/aiService";
 import type {
   PracticeSentence,
   SentencePracticeFilters,
@@ -73,7 +70,6 @@ export const useSentencePractice = (speechId: string | null) => {
   );
   const [errorState, setErrorState] = useState<OwnedError | null>(null);
 
-  const wordDefinitionCache = useRef<Map<string, string>>(new Map());
   const activeOwnerKeyRef = useRef<string | null>(ownerKey);
   const loadRequestIdRef = useRef(0);
   const loadMoreRequestIdRef = useRef(0);
@@ -580,24 +576,6 @@ export const useSentencePractice = (speechId: string | null) => {
     ],
   );
 
-  const getWordDefinition = useCallback(
-    async (word: string, signal?: AbortSignal): Promise<string | null> => {
-      const normalizedWord = word.toLowerCase().trim();
-
-      if (wordDefinitionCache.current.has(normalizedWord)) {
-        return wordDefinitionCache.current.get(normalizedWord) || null;
-      }
-
-      const definition = await getWordDefinitionAI(word, signal);
-      if (definition) {
-        wordDefinitionCache.current.set(normalizedWord, definition);
-      }
-
-      return definition;
-    },
-    [],
-  );
-
   useEffect(() => {
     const translations = pendingTranslations.current;
     // Reset ownership even on an A → B → A switch.
@@ -633,7 +611,6 @@ export const useSentencePractice = (speechId: string | null) => {
     editSentence,
     deleteSentence,
     clearAll,
-    getWordDefinition,
     reorderSentences,
   };
 };

@@ -106,7 +106,7 @@ export const LookupResultCard = memo(
           </button>
         </div>
 
-        {!isTranslation && item.status === "success" && item.isNew !== undefined && (
+        {item.status === "success" && item.isNew !== undefined && (
           <p className={`text-xs ${item.isNew ? "text-success" : "text-base-content/60"}`}>
             {item.isNew ? "✓ " : ""}
             <T k={item.isNew ? "reader.lookup.saved" : "reader.lookup.seenBefore"} />
@@ -170,6 +170,17 @@ export const LookupResultCard = memo(
               )
             )}
           </>
+        )}
+
+        {item.status === "success" && !!item.keyWords?.length && (
+          <dl className="mt-2 space-y-1 text-sm">
+            {item.keyWords.map(({ word, meaning }) => (
+              <div key={word} className="flex gap-2">
+                <dt lang="en" className="font-medium text-accent">{word}</dt>
+                <dd className="text-base-content/70">{meaning}</dd>
+              </div>
+            ))}
+          </dl>
         )}
 
         {item.status === "error" && (

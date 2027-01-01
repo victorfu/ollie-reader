@@ -32,7 +32,7 @@ beforeEach(() => {
           onEdit={vi.fn()}
           onDelete={vi.fn()}
           isProcessing={false}
-          getWordDefinition={vi.fn()}
+          lookupWord={vi.fn()}
         />
       )),
     );
@@ -91,7 +91,7 @@ it("offers regeneration only when supported and blocks it while audio is pending
       id: "x", english: "Hello", chinese: "", userId: "u", speechId: "s",
       createdAt: new Date(), updatedAt: new Date(),
     }} phase={phase} onRegenerate={onRegenerate} onCopy={vi.fn()} onPlay={vi.fn()} onEdit={vi.fn()}
-      onDelete={vi.fn()} isProcessing={false} getWordDefinition={vi.fn()} />,
+      onDelete={vi.fn()} isProcessing={false} lookupWord={vi.fn()} />,
   ));
   render();
   act(() => item("強制重新產生語音")!.click());
@@ -113,7 +113,7 @@ it("hides the Chinese translation unless it is switched on", () => {
       onEdit={vi.fn()}
       onDelete={vi.fn()}
       isProcessing={false}
-      getWordDefinition={vi.fn()}
+      lookupWord={vi.fn()}
     />
   );
   act(() => root.render(card()));
@@ -130,7 +130,7 @@ it("defers deletion for five seconds, supports undo and cancels on unmount", asy
       id, english: "Hello", chinese: "", userId: "u", speechId: "s",
       createdAt: new Date(), updatedAt: new Date(),
     }} onPlay={vi.fn()} onCopy={vi.fn()} onEdit={vi.fn()} onDelete={onDelete}
-      isProcessing={false} getWordDefinition={vi.fn()} />,
+      isProcessing={false} lookupWord={vi.fn()} />,
   ));
   const remove = () => act(() => item("刪除")!.click());
   render("a");

@@ -206,7 +206,8 @@ export const useSentenceTranslation = () => {
     async (
       english: string,
       chinese: string,
-      keyWords?: SentenceKeyWord[]
+      keyWords?: SentenceKeyWord[],
+      sourcePdfName?: string,
     ): Promise<SentenceTranslation | null> => {
       if (!user) return null;
 
@@ -219,6 +220,7 @@ export const useSentenceTranslation = () => {
           english: trimmedEnglish,
           chinese,
           keyWords: keyWords?.length ? keyWords : undefined,
+          ...(sourcePdfName && { sourcePdfName }),
         };
         const added = await addSentenceTranslation(sentence);
         if (activeUidRef.current !== user.uid) return null;

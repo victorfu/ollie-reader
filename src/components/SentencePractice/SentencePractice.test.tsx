@@ -16,6 +16,9 @@ vi.mock("../../hooks/useSpeeches", () => ({
     currentSpeechId: mocks.id,
   }),
 }));
+vi.mock("../../hooks/useVocabulary", () => ({
+  useVocabulary: () => ({ lookupOrAddWord: vi.fn() }), formatDefinitionsForDisplay: vi.fn(),
+}));
 vi.mock("../../hooks/useSentencePractice", () => ({
   useSentencePractice: () => ({
     sentences: (mocks.empty ? [] : ["First", "Last"]).map(english => ({

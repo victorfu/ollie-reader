@@ -6,6 +6,7 @@ import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
 import { SpeechMenu, SpeechMenuItem } from "./SpeechMenu";
 import { ClickableWords } from "./ClickableWords";
+import type { LookupOrAddWord } from "../../hooks/useLookupQueue";
 import type { PracticeSentence } from "../../types/sentencePractice";
 
 interface SentenceCardProps {
@@ -15,10 +16,7 @@ interface SentenceCardProps {
     newEnglish: string,
   ) => Promise<{ success: boolean; message?: string }>;
   onDelete: (id: string) => Promise<{ success: boolean; message?: string }>;
-  getWordDefinition: (
-    word: string,
-    signal?: AbortSignal,
-  ) => Promise<string | null>;
+  lookupWord: LookupOrAddWord;
   isProcessing: boolean;
   isCurrentlyPlaying?: boolean;
   phase?: PlaybackPhase;
@@ -39,7 +37,7 @@ export const SentenceCard = ({
   sentence,
   onEdit,
   onDelete,
-  getWordDefinition,
+  lookupWord,
   isProcessing,
   isCurrentlyPlaying = false,
   phase,
@@ -225,7 +223,7 @@ export const SentenceCard = ({
             <div className="text-lg font-medium text-base-content leading-8">
               <ClickableWords
                 text={sentence.english}
-                getWordDefinition={getWordDefinition}
+                lookupWord={lookupWord}
               />
             </div>
           )}

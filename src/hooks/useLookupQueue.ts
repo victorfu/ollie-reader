@@ -1,5 +1,6 @@
 import type { LookupProgress, SaveWord } from "../services/wordLookup";
 import { useState, useCallback, useRef, useEffect } from "react";
+import type { SentenceKeyWord } from "../types/sentenceTranslation";
 import type { VocabularyWord } from "../types/vocabulary";
 import { isAbortError } from "../utils/errorUtils";
 import { logger } from "../utils/logger";
@@ -14,6 +15,7 @@ export interface LookupItem {
   type: LookupItemType;
   status: LookupStatus;
   result?: string;
+  keyWords?: SentenceKeyWord[];
   error?: string;
   isNew?: boolean;
   emoji?: string;
@@ -26,7 +28,7 @@ export interface LookupItem {
   retrySave?: () => void;
 }
 
-type LookupOrAddWord = (
+export type LookupOrAddWord = (
   word: string,
   context?: {
     sourceContext?: string;
@@ -262,7 +264,11 @@ export function useLookupQueue(
   const startTranslation = useCallback(
     (
       text: string,
-      translateFn: (text: string, signal: AbortSignal) => Promise<string | null>,
+      translate: (
+        text: string,
+        signal: AbortSignal,
+        patch: (updates: Partial<LookupItem>) => void,
+      ) => Promise<Partial<LookupItem> | null>,
     ): "duplicate" | "max_reached" | undefined => {
       signalRequest();
       const normalizedText = text.trim().toLowerCase();
@@ -280,13 +286,11 @@ export function useLookupQueue(
 
       enqueueItem(item);
 
-      fireAsync(
-        id,
-        (signal) =>
-          translateFn(text.trim(), signal).then((result) =>
-            result ? { result } : null,
-          ),
-      );
+      const patch = (updates: Partial<LookupItem>) => {
+        if (unmountedRef.current) return;
+        setLookups((prev) => prev.map((l) => l.id === id ? { ...l, ...updates } : l));
+      };
+      fireAsync(id, (signal) => translate(text.trim(), signal, patch));
 
       return undefined;
     },

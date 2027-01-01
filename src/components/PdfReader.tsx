@@ -9,13 +9,13 @@ import { usePdfState } from "../hooks/usePdfState";
 import { useSpeechState } from "../hooks/useSpeechState";
 import { useTextSelection } from "../hooks/useTextSelection";
 import { usePdfWorker } from "../hooks/usePdfWorker";
-import { useVocabulary, formatDefinitionsForDisplay } from "../hooks/useVocabulary";
-import { useLookupQueue, type LookupItem } from "../hooks/useLookupQueue";
+import type { LookupItem } from "../hooks/useLookupQueue";
+import { useWordBookLookup } from "../hooks/useWordBookLookup";
+import type { LookupSource } from "../services/textLookup";
 import { useRecentWords } from "../hooks/useRecentWords";
 import { useAuth } from "../hooks/useAuth";
 import { useSettings } from "../hooks/useSettings";
 import { useVocabularySearch } from "../hooks/useVocabularySearch";
-import { createTranslateFn } from "../utils/translateFactory";
 import { UploadArea } from "./PdfReader/UploadArea";
 import { PdfViewer } from "./PdfReader/PdfViewer";
 import { SelectionToolbar } from "./PdfReader/SelectionToolbar";
@@ -206,15 +206,7 @@ function PdfReader({ source }: { source?: PdfSource }) {
   // Toast queue for multiple notifications
   const { toasts, addToast, removeToast } = useToastQueue(3);
 
-  // Vocabulary hook
-  const { lookupOrAddWord } = useVocabulary();
-  const {
-    lookups,
-    startLookup,
-    startTranslation,
-    dismissLookup,
-    dismissAll,
-  } = useLookupQueue(lookupOrAddWord, formatDefinitionsForDisplay, user?.uid);
+  const { lookups, lookUp, dismissLookup, dismissAll } = useWordBookLookup();
 
   const recentWords = useRecentWords(wordPanelOpen);
 
@@ -224,74 +216,42 @@ function PdfReader({ source }: { source?: PdfSource }) {
     }
   };
 
-  // Queue-based lookup and add to vocabulary
-  const handleLookupWord = () => {
-    const trimmedText = selectedText.trim();
-    if (!trimmedText) return;
+  const startLookUp = (text: string, source?: LookupSource) => {
+    const result = lookUp(text, { sourcePdfName: selectedFile?.name, ...source });
+    if (result === "duplicate") {
+      addToast(t("reader.toast.lookupInProgress", { word: text }), "info");
+    } else if (result === "max_reached") {
+      addToast(t("reader.toast.queueFull"), "error");
+    } else if (result === "not_english") {
+      addToast(t("reader.vocab.englishOnly"), "info");
+    }
+  };
+
+  const lookUpSelection = (text: string) => {
+    if (!text) return;
     clearSearch();
     setWordPanelOpen(true);
-
-    const word = trimmedText.split(/\s+/)[0];
     const passage = selectedPassage(window.getSelection());
-    const result = startLookup(word, {
+    startLookUp(text, {
       sourcePage: passage?.sourcePage,
-      sourceContext: passage?.sourceContext ?? trimmedText,
-      sourcePdfName: selectedFile?.name,
+      sourceContext: passage?.sourceContext ?? selectedText.trim(),
     });
-
-    if (result === "duplicate") {
-      addToast(t("reader.toast.lookupInProgress", { word }), "info");
-    } else if (result === "max_reached") {
-      addToast(t("reader.toast.queueFull"), "error");
-    }
-
     clearSelection();
   };
 
-  // Lookup a word typed directly into the panel's search row
-  const handleLookupTypedWord = (word: string) => {
-    const trimmed = word.trim();
-    if (!trimmed) return;
+  const handleLookupWord = () => lookUpSelection(selectedText.trim().split(/\s+/)[0]);
+  const handleTranslate = () => lookUpSelection(selectedText.trim());
+
+  // Look up text typed directly into the panel's search row
+  const handleLookupTyped = (text: string) => {
+    if (!text.trim()) return;
     setWordPanelOpen(true);
-
-    const result = startLookup(trimmed, {
-      sourcePdfName: selectedFile?.name,
-    });
-
-    if (result === "duplicate") {
-      addToast(t("reader.toast.lookupInProgress", { word: trimmed }), "info");
-    } else if (result === "max_reached") {
-      addToast(t("reader.toast.queueFull"), "error");
-    }
-  };
-
-  // Queue-based sentence translation
-  const translateText = (text: string) => {
-    const result = startTranslation(
-      text,
-      createTranslateFn(user, selectedFile?.name),
-    );
-
-    if (result === "duplicate") {
-      addToast(t("reader.toast.translationInProgress"), "info");
-    } else if (result === "max_reached") {
-      addToast(t("reader.toast.queueFull"), "error");
-    }
-  };
-
-  const handleTranslate = () => {
-    const trimmedText = selectedText.trim();
-    if (!trimmedText) return;
-    clearSearch();
-    setWordPanelOpen(true);
-    translateText(trimmedText);
-    clearSelection();
+    startLookUp(text.trim());
   };
 
   const handleRetryLookup = (item: LookupItem) => {
     dismissLookup(item.id);
-    if (item.type === "word") handleLookupTypedWord(item.word);
-    else translateText(item.word);
+    handleLookupTyped(item.word);
   };
 
   // Streaming definition updates must not invalidate PdfViewer's memoized pages.
@@ -333,7 +293,7 @@ function PdfReader({ source }: { source?: PdfSource }) {
     onDismiss: dismissLookup,
     onDismissAll: dismissAll,
     onSpeak: speak,
-    onLookupWord: handleLookupTypedWord,
+    onLookupWord: handleLookupTyped,
     onRetry: handleRetryLookup,
     recentWords,
     onClose: closeWordPanel,

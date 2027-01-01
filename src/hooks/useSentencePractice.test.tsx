@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
   updateSentenceOrders: vi.fn(),
   fillSentenceTranslation: vi.fn(),
   translateWithAI: vi.fn(),
-  getWordDefinition: vi.fn(),
 }));
 
 vi.mock("./useAuth", () => ({ useAuth: mocks.useAuth }));
@@ -33,7 +32,6 @@ vi.mock("../services/sentencePracticeService", () => ({
 }));
 vi.mock("../services/aiService", () => ({
   translateWithAI: mocks.translateWithAI,
-  getWordDefinition: mocks.getWordDefinition,
 }));
 
 import { useSentencePractice } from "./useSentencePractice";

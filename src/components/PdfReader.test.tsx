@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   usePdfState: vi.fn(),
   prefetchWord: vi.fn(),
+  lookUp: vi.fn(),
   selection: "orbit",
   uid: "",
   clearSelection: vi.fn(),
@@ -12,10 +13,6 @@ const mocks = vi.hoisted(() => ({
   useIsDesktop: vi.fn(),
   vocabularyPanelMode: { current: "docked" as "docked" | "floating" },
   updateVocabularyPanelMode: vi.fn(),
-}));
-
-vi.mock("../utils/translateFactory", () => ({
-  createTranslateFn: () => vi.fn(),
 }));
 
 vi.mock("../hooks/usePdfState", () => ({ usePdfState: mocks.usePdfState }));
@@ -38,17 +35,9 @@ vi.mock("../hooks/useTextSelection", () => ({
     toolbarPosition: null,
   }),
 }));
-vi.mock("../hooks/useVocabulary", () => ({
-  useVocabulary: () => ({ lookupOrAddWord: vi.fn() }),
-  formatDefinitionsForDisplay: vi.fn(),
-}));
-vi.mock("../hooks/useLookupQueue", () => ({
-  useLookupQueue: () => ({
-    lookups: [],
-    startLookup: vi.fn(),
-    startTranslation: vi.fn(),
-    dismissLookup: vi.fn(),
-    dismissAll: vi.fn(),
+vi.mock("../hooks/useWordBookLookup", () => ({
+  useWordBookLookup: () => ({
+    lookups: [], lookUp: mocks.lookUp, dismissLookup: vi.fn(), dismissAll: vi.fn(),
   }),
 }));
 vi.mock("../hooks/useRecentWords", () => ({ useRecentWords: () => [] }));

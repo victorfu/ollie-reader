@@ -13,7 +13,6 @@ import {
   generateGameWords,
   generateSpeechScript,
   generateWordDetails,
-  getWordDefinition,
   parseAndTranslateSentences,
   smartLookup,
   translateWithAI,
@@ -74,7 +73,6 @@ describe("aiService Gemini boundary", () => {
           }),
         ),
       )
-      .mockResolvedValueOnce(response("意思"))
       .mockResolvedValueOnce(response("講稿"))
       .mockResolvedValueOnce(
         response(
@@ -88,7 +86,6 @@ describe("aiService Gemini boundary", () => {
     await translateWithAI("hello");
     await smartLookup("hello there");
     await parseAndTranslateSentences("Hello.");
-    await getWordDefinition("hello");
     await generateSpeechScript("prompt");
     await generateGameWords(1);
 
@@ -99,7 +96,6 @@ describe("aiService Gemini boundary", () => {
       "translation",
       "smart_lookup",
       "sentence_parse",
-      "word_definition",
       "speech_script",
       "game_words",
     ]);

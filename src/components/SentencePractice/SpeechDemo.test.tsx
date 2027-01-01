@@ -44,7 +44,7 @@ it("switches between sentences and the full script without regenerating or repla
     const [paused, setPaused] = useState(false);
     const [index, navigate] = useState(1);
     return <SpeechDemo speech={speech} disabled={index >= 0}
-      sequence={{ index, paused, onLookupChange: vi.fn(), togglePause: () => setPaused(!paused), sentences, navigate, stop: () => navigate(-1), phase: "playing", getWordDefinition: vi.fn() }} />;
+      sequence={{ index, paused, onLookupChange: vi.fn(), togglePause: () => setPaused(!paused), sentences, navigate, stop: () => navigate(-1), phase: "playing", lookupWord: vi.fn() }} />;
   }
   const mode = (name: string) => Array.from(container.querySelectorAll("dialog[open] button"))
     .find(button => button.textContent === name) as HTMLButtonElement;
@@ -92,7 +92,7 @@ it("checks for a saved demo without generating and only forces after confirmatio
   const root = createRoot(container);
   const speech = { id: "s", userId: "u", name: "Sample", createdAt: new Date(), updatedAt: new Date() };
   const sentences = [{ ...speech, speechId: "s", english: "Hello.", chinese: "" }];
-  const sequence = () => ({ index: -1, paused: false, onLookupChange: vi.fn(), togglePause: vi.fn(), sentences, phase: undefined, navigate: vi.fn(), stop: vi.fn(), getWordDefinition: vi.fn() });
+  const sequence = () => ({ index: -1, paused: false, onLookupChange: vi.fn(), togglePause: vi.fn(), sentences, phase: undefined, navigate: vi.fn(), stop: vi.fn(), lookupWord: vi.fn() });
   const render = async (hasMore: boolean) => {
     act(() => root.render(<SpeechDemo speech={speech} sequence={{ ...sequence(), sentences: [...sentences] }} hasMore={hasMore} disabled={false} />));
     await act(async () => vi.advanceTimersByTimeAsync(200));
