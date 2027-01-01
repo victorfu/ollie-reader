@@ -109,19 +109,19 @@ export const SelectionToolbar = memo(
         <WordPreview key={`${text}:${showChinese}`} text={text} saved={saved}
           showChinese={showChinese} availableHeight={position?.availableHeight} />
       )}
-      <div className="mx-auto flex w-fit items-center gap-3 rounded-full border border-accent/20 bg-accent px-3 py-2 text-accent-content shadow-floating sm:px-6 sm:py-3">
-        <div className="flex gap-2">
+      <div className="mx-auto flex w-fit items-center rounded-full border border-accent/20 bg-accent p-1.5 text-accent-content shadow-floating">
+        <div className="flex gap-1.5 pointer-coarse:gap-2">
           {/* Speak button */}
           <button
             type="button"
             onClick={onSpeak}
-            className={`btn btn-circle size-11 border-0 bg-accent-content text-accent hover:bg-accent-content/90 sm:btn-sm tooltip ${tooltip}`}
+            className={`btn btn-circle size-8 border-0 pointer-coarse:size-11 bg-accent-content text-accent hover:bg-accent-content/90 tooltip ${tooltip}`}
             data-tip={t("reader.speak")}
             aria-label={t("reader.selection.speakLabel")}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              className="h-5 w-5"
+              className="size-4 pointer-coarse:size-5"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -140,13 +140,13 @@ export const SelectionToolbar = memo(
             <button
               type="button"
               onClick={onAddToVocabulary}
-              className={`btn btn-circle size-11 border-0 bg-accent-content text-accent hover:bg-accent-content/90 sm:btn-sm tooltip ${tooltip}`}
+              className={`btn btn-circle size-8 border-0 pointer-coarse:size-11 bg-accent-content text-accent hover:bg-accent-content/90 tooltip ${tooltip}`}
               data-tip={t("reader.selection.lookup")}
               aria-label={t("reader.selection.lookupLabel")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
-                className="h-5 w-5"
+                className="size-4 pointer-coarse:size-5"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -166,13 +166,13 @@ export const SelectionToolbar = memo(
             <button
               type="button"
               onClick={onTranslate}
-              className={`btn btn-circle size-11 border-0 bg-accent-content text-accent hover:bg-accent-content/90 sm:btn-sm tooltip ${tooltip}`}
+              className={`btn btn-circle size-8 border-0 pointer-coarse:size-11 bg-accent-content text-accent hover:bg-accent-content/90 tooltip ${tooltip}`}
               data-tip={t("reader.selection.translate")}
               aria-label={t("reader.selection.translateLabel")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
-                className="h-5 w-5"
+                className="size-4 pointer-coarse:size-5"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -191,13 +191,13 @@ export const SelectionToolbar = memo(
           <button
             type="button"
             onClick={onClear}
-            className={`btn btn-circle size-11 border-0 bg-accent-content/20 text-accent-content hover:bg-accent-content/30 sm:btn-sm tooltip ${tooltip}`}
+            className={`btn btn-circle size-8 border-0 pointer-coarse:size-11 bg-accent-content/20 text-accent-content hover:bg-accent-content/30 tooltip ${tooltip}`}
             data-tip={t("reader.selection.clear")}
             aria-label={t("reader.selection.clearLabel")}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              className="h-4 w-4"
+              className="size-3.5 pointer-coarse:size-4"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
