@@ -7,6 +7,9 @@ import { SpeechDemo } from "./SpeechDemo";
 vi.mock("../../hooks/useSpeechState", () => ({
   useSpeechState: () => ({ stopSpeaking: vi.fn() }),
 }));
+vi.mock("../../hooks/useAudioUploads", () => ({
+  useAudioUploads: () => ({ uploads: [], loading: false, uploading: false, uploadAudio: vi.fn() }),
+}));
 vi.mock("../../services/speechDemo", () => ({ createSpeechDemo: vi.fn(), hasSpeechDemo: vi.fn() }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })

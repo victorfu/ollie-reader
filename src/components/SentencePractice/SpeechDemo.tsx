@@ -11,6 +11,7 @@ import type { LookupOrAddWord } from "../../hooks/useLookupQueue";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, hasSpeechDemo, type DemoResult, type DemoStage } from "../../services/speechDemo";
 import type { PracticeSentence, Speech } from "../../types/sentencePractice";
+import { SaveToLibraryButton } from "./SaveToLibraryButton";
 import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
 import { lazyWithReload } from "../../utils/lazyWithReload";
 import { logger } from "../../utils/logger";
@@ -212,9 +213,9 @@ export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoPr
         aria-label={t("practice.demo.title")}
         onCancel={(event) => { event.preventDefault(); close(); }}
       >
-        <div className="modal-box rounded-2xl border border-border-hairline bg-base-100 shadow-xl">
+        <div className="modal-box rounded-2xl border border-border-hairline bg-base-100 shadow-floating">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{t("practice.demo.title")}</h2>
+            <h2 className="text-lg font-semibold tracking-tight">{t("practice.demo.title")}</h2>
             <button type="button" className="btn btn-circle btn-ghost size-11" onClick={close}
               aria-label={t("practice.sentence.close")}>
               <X size={20} />
@@ -235,7 +236,7 @@ export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoPr
                   ? t("practice.demo.progress", { current: state.done + 1, total: state.total })
                   : t(`practice.demo.${state.stage}`)}
               </p>
-              <progress className="progress progress-neutral mt-3 w-full"
+              <progress className="progress progress-primary mt-3 w-full"
                 max={state.total || 1} value={state.total ? state.done : undefined} />
               <div className="modal-action">
                 <button type="button" className="btn min-h-11" onClick={close}>
@@ -252,7 +253,7 @@ export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoPr
                   <RefreshCw size={18} aria-hidden />
                   {t("practice.demo.force")}
                 </button>
-                <button type="button" className="btn btn-neutral min-h-11" onClick={() => start(state.fullscreen ? "fullscreen" : "play")}>
+                <button type="button" className="btn btn-primary min-h-11 active:scale-[0.98]" onClick={() => start(state.fullscreen ? "fullscreen" : "play")}>
                   {t("practice.demo.retry")}
                 </button>
               </div>
@@ -260,7 +261,7 @@ export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoPr
           )}
           {state?.phase === "ready" && (
             <>
-              <p role="status" className="mb-3 text-sm">
+              <p role="status" className="mb-3 text-sm text-muted-foreground">
                 {state.result.source === "local" ? t("practice.demo.local")
                   : state.result.source === "cloud" ? t("practice.demo.cloud")
                   : state.result.source === "saved" ? t("practice.demo.saved")
@@ -289,8 +290,9 @@ export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoPr
                     {state.retrying ? t("practice.demo.uploading") : t("practice.demo.retryUpload")}
                   </button>
                 )}
+                <SaveToLibraryButton key={state.url} audio={state.result.audio} title={title} />
                 <Tooltip content={t("practice.demo.download")} position="left">
-                  <a className="btn btn-neutral btn-square size-11" href={state.url}
+                  <a className="btn btn-ghost btn-square size-11" href={state.url}
                     download={`${filename}.mp3`} aria-label={t("practice.demo.download")}>
                     <Download size={20} aria-hidden />
                   </a>

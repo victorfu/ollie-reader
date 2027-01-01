@@ -128,7 +128,7 @@ export function SpeechDemoPlayer({ url, userId, recording, script, sentenceView,
       />
       <div className="flex flex-wrap items-center justify-between gap-1">
         <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
-          <input type="checkbox" role="switch" className="toggle toggle-sm toggle-neutral"
+          <input type="checkbox" role="switch" className="toggle toggle-sm toggle-accent"
             checked={showCaptions} onChange={event => setShowCaptions(event.target.checked)} />
           {t("listening.captions.title")}
         </label>
@@ -200,7 +200,7 @@ export function SpeechDemoPlayer({ url, userId, recording, script, sentenceView,
       <div className="flex items-center gap-2 text-xs font-medium tabular-nums">
         <span>{formatTime(time)}</span>
         <input
-          className="h-11 min-w-0 flex-1 cursor-pointer accent-current"
+          className="h-11 min-w-0 flex-1 cursor-pointer accent-accent"
           type="range" min={0} max={duration} step={0.1} value={time}
           aria-label={t("listening.player.progress")} aria-valuetext={formatTime(time)}
           disabled={!duration} onChange={event => seek(event.target.valueAsNumber)}
@@ -218,7 +218,7 @@ export function SpeechDemoPlayer({ url, userId, recording, script, sentenceView,
           onClick={() => seek(audio.current!.currentTime - 5)}>
           <RotateCcw size={22} /><span className="absolute mt-0.5 text-[10px]">5</span>
         </button>
-        <button type="button" className="btn btn-neutral btn-circle size-12 shadow-sm"
+        <button type="button" className="btn btn-primary btn-circle size-12 active:scale-[0.98]"
           aria-label={playLabel} title={playLabel} onClick={toggle}>
           {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
         </button>
@@ -227,7 +227,7 @@ export function SpeechDemoPlayer({ url, userId, recording, script, sentenceView,
           onClick={() => seek(audio.current!.currentTime + 5)}>
           <RotateCw size={22} /><span className="absolute mt-0.5 text-[10px]">5</span>
         </button>
-        <button type="button" className={`${iconButton} ${loop ? "bg-base-300 text-base-content" : ""}`}
+        <button type="button" className={`${iconButton} ${loop ? "bg-accent-tint text-accent" : ""}`}
           aria-label={t("practice.demo.loop")} title={t("practice.demo.loop")}
           aria-pressed={loop} onClick={() => setLoop(!loop)}>
           <Repeat1 size={20} />
@@ -240,7 +240,7 @@ export function SpeechDemoPlayer({ url, userId, recording, script, sentenceView,
         <label className="flex items-center gap-1 text-muted-foreground">
           {volume ? <Volume2 size={16} /> : <VolumeX size={16} />}
           <input type="range" min={0} max={1} step={0.05} value={volume}
-            aria-label={t("practice.demo.volume")} className="h-11 w-16 cursor-pointer accent-current sm:w-24"
+            aria-label={t("practice.demo.volume")} className="h-11 w-16 cursor-pointer accent-accent sm:w-24"
             onChange={event => {
               const media = audio.current!;
               media.volume = event.target.valueAsNumber;
@@ -256,7 +256,7 @@ export function SpeechDemoPlayer({ url, userId, recording, script, sentenceView,
         <div className="grid flex-1 grid-cols-2 gap-1 min-[360px]:grid-cols-4">
           {[70, 85, 90, 100].map(value => (
             <button key={value} type="button" aria-pressed={speed === value}
-              className={`btn min-h-11 min-w-0 px-0 text-sm tabular-nums ${speed === value ? "btn-neutral" : "bg-base-100"}`}
+              className={`btn min-h-11 min-w-0 px-0 text-sm tabular-nums ${speed === value ? "border-accent/40 bg-accent-tint text-accent" : "bg-base-100"}`}
               onClick={() => changeSpeed(value)}>
               {rateLabel(value)}
             </button>
