@@ -89,7 +89,8 @@ export const pickFiles: PickFiles = async ({ multiple, locale }) => {
               name: doc[google.picker.Document.NAME] ?? "Google Drive.pdf",
               size: Number((doc as { sizeBytes?: number | string }).sizeBytes) || undefined,
               download: () => fetchBytes(
-                `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, accessToken),
+                `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`,
+                token?.uid === auth.currentUser?.uid && token ? token.value : accessToken),
             };
           }));
         } else if (action === google.picker.Action.CANCEL) resolve(null);

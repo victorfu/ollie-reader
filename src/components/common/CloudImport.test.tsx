@@ -34,17 +34,29 @@ it("shows nothing when no provider is set up", async () => {
   expect(host.innerHTML).toBe("");
 });
 
-it("imports what was picked and names what could not be downloaded", async () => {
+it("imports what was picked, and retries only what could not be downloaded", async () => {
   const file = new File([""], "a.pdf");
   m.pick.mockResolvedValue([{ name: "a.pdf" }, { name: "b.pdf" }]);
-  m.download.mockResolvedValue({ files: [file], failed: ["b.pdf"] });
+  const missing = { name: "b.pdf" };
+  m.download.mockResolvedValueOnce({ files: [file], failed: [missing], error: { problem: "access", code: "404 notFound" } });
   await render();
   await click("從雲端匯入");
   expect(m.prepare).toHaveBeenCalledTimes(2);
   await click("Google Drive");
   expect(m.pick).toHaveBeenCalledWith({ multiple: true, locale: "zh-TW" });
   expect(onFiles).toHaveBeenCalledWith([file]);
-  expect(onError).toHaveBeenCalledWith("無法下載：b.pdf");
+  const dialog = host.querySelector("dialog")!.textContent;
+  expect(dialog).toContain("1 個檔案無法下載");
+  expect(dialog).toContain("(404 notFound)");
+  expect(dialog).toContain("b.pdf");
+
+  const late = new File([""], "b.pdf");
+  m.download.mockResolvedValueOnce({ files: [late], failed: [] });
+  await click("重試");
+  expect(m.download.mock.lastCall![0]).toEqual([missing]);
+  expect(onFiles).toHaveBeenLastCalledWith([late]);
+  expect(host.querySelector("dialog")).toBeNull();
+  expect(onError).not.toHaveBeenCalled();
 });
 
 it("asks for one more click when the browser blocks the window", async () => {

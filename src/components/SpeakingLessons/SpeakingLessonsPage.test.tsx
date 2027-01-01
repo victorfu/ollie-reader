@@ -157,6 +157,47 @@ it("does not enqueue anything when only review sheets are picked", async () => {
   expect(host.textContent).toContain("已略過 1 個檔案");
 });
 
+/** Dispatches a drag event carrying files, as the browser does for a drop from the desktop. */
+async function drag(type: string, entries: unknown[] = [], types = ["Files"]) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.assign(event, { relatedTarget: null, dataTransfer: { types, items: entries.map((entry) => entry instanceof File
+    ? { webkitGetAsEntry: (): null => null, getAsFile: () => entry }
+    : { webkitGetAsEntry: (): unknown => entry }) } });
+  await act(async () => { window.dispatchEvent(event); });
+  return event.defaultPrevented;
+}
+const fileEntry = (name: string) => ({ isFile: true, file: (done: (file: File) => void) => done(new File([""], name)) });
+const folderEntry = (...batches: unknown[][]) => ({
+  isFile: false, createReader: () => ({ readEntries: (done: (entries: unknown[]) => void) => done(batches.shift() ?? []) }),
+});
+
+it("imports dropped PDFs and whole folders, newest first", async () => {
+  mocks.lessons = [];
+  await render();
+  expect(await drag("dragover")).toBe(true);
+  expect(host.textContent).toContain("放開就能匯入");
+  await drag("drop", [
+    new File([""], "20260101_1900_1_A.pdf"),
+    folderEntry([fileEntry("20260303_1900_3_C.pdf")], [fileEntry("20260303_1900_3_C_複習.pdf"), folderEntry([fileEntry("20260202_1900_2_B.pdf")])]),
+  ]);
+  expect(host.textContent).not.toContain("放開就能匯入");
+  expect(mocks.enqueue.mock.calls[0][0].map((f: File) => f.name))
+    .toEqual(["20260303_1900_3_C.pdf", "20260202_1900_2_B.pdf", "20260101_1900_1_A.pdf"]);
+  expect(host.textContent).toContain("已略過 1 個檔案");
+});
+
+it("leaves dragged text alone and reports files that cannot be read", async () => {
+  mocks.lessons = [];
+  await render();
+  expect(await drag("dragover", [], ["text/plain"])).toBe(false);
+  await drag("dragover");
+  await drag("dragleave");
+  expect(host.textContent).not.toContain("放開就能匯入");
+  await drag("drop", [{ isFile: true, file: (_: unknown, fail: (e: Error) => void) => fail(new Error("gone")) }]);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("無法讀取拖曳的檔案");
+  expect(mocks.enqueue).not.toHaveBeenCalled();
+});
+
 it("reloads the list once when the queue is finished, not after every file", async () => {
   mocks.lessons = [];
   mocks.items = [{ fileName: "a", state: "done" }, { fileName: "b", state: "uploading" }];

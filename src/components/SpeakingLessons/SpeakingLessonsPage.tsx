@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { FolderUp, GraduationCap, ListChecks, Play, Plus, Search, Trash2 } from "lucide-react";
+import { FileUp, FolderUp, GraduationCap, ListChecks, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useSpeakingLessons } from "../../hooks/useSpeakingLessons";
 import { useLessonUpload } from "../../hooks/useLessonUpload";
 import { useCoverUrls } from "../../hooks/useCoverUrls";
+import { useFileDrop } from "../../hooks/useFileDrop";
 import { useLanguage } from "../../hooks/useLanguage";
 import type { LessonCategory, SpeakingLesson } from "../../types/speakingLesson";
 import type { MessageKey } from "../../i18n/translate";
@@ -23,6 +24,9 @@ const PARALLEL_DELETES = 4;
 /** Missing from React's input types. */
 const FOLDER_PICKER = { webkitdirectory: "" };
 
+/** A folder comes in no useful order, but OIKID names start with the class date. */
+const newestFirst = (files: File[]) => [...files].sort((a, b) => b.name.localeCompare(a.name));
+
 const FILTERS: { value: Filter; labelKey: MessageKey }[] = [
   { value: "all", labelKey: "speaking.filter.all" },
   { value: "regular", labelKey: "speaking.filter.lesson" },
@@ -39,7 +43,7 @@ export default function SpeakingLessonsPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [skipped, setSkipped] = useState(0);
-  const [cloudError, setCloudError] = useState("");
+  const [importError, setImportError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
 
@@ -111,17 +115,19 @@ export default function SpeakingLessonsPage() {
 
   const importFiles = (picked: File[]) => {
     const files = picked.filter((f) => isLessonMaterial(f.name));
-    setCloudError("");
+    setImportError("");
     setSkipped(picked.length - files.length);
     if (files.length > 0) enqueue(files);
   };
   const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
-    // A folder comes in no useful order; OIKID names start with the class date, so go newest first.
-    if (event.target.hasAttribute("webkitdirectory")) picked.sort((a, b) => b.name.localeCompare(a.name));
-    importFiles(picked);
+    importFiles(event.target.hasAttribute("webkitdirectory") ? newestFirst(picked) : picked);
     event.target.value = "";
   };
+  const dragging = useFileDrop((files) => importFiles(newestFirst(files)), (e) => {
+    logger.error("Dropped files could not be read", e);
+    setImportError(t("speaking.drop.failed"));
+  });
 
   const showHero = hero && !selectedIds && filter === "all" && !query.trim();
 
@@ -136,7 +142,7 @@ export default function SpeakingLessonsPage() {
           <p className="text-muted-foreground"><T k="speaking.subtitle" /></p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <CloudImport multiple iconOnly className="btn btn-outline btn-square size-11" onError={setCloudError}
+          <CloudImport multiple iconOnly className="btn btn-outline btn-square size-11" onError={setImportError}
             onFiles={importFiles} />
           <button type="button" onClick={() => folderInput.current?.click()} className="btn btn-outline btn-square size-11"
             title={t("speaking.import")} aria-label={t("speaking.import")}>
@@ -154,7 +160,7 @@ export default function SpeakingLessonsPage() {
       {skipped > 0 && (
         <p role="status" className="text-sm text-muted-foreground"><T k="speaking.import.skipped" params={{ count: skipped }} /></p>
       )}
-      {cloudError && <p role="alert" className="text-sm text-error">{cloudError}</p>}
+      {importError && <p role="alert" className="text-sm text-error">{importError}</p>}
       <UploadQueue items={items} />
 
       {showHero && (
@@ -265,6 +271,15 @@ export default function SpeakingLessonsPage() {
           <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={() => setSelectedIds(null)}>
             <T k="common.cancel" />
           </button>
+        </div>
+      )}
+
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-base-100/80 p-4">
+          <p className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-accent bg-base-100 px-10 py-8 text-center text-lg font-semibold shadow-floating">
+            <FileUp size={32} className="text-accent" aria-hidden />
+            <T k="speaking.drop" />
+          </p>
         </div>
       )}
 

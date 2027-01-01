@@ -15,7 +15,7 @@ vi.mock("@azure/msal-browser", async (original) => ({
   },
 }));
 
-import { downloadCloudFiles } from "./cloudPicker";
+import { CloudDownloadError, downloadCloudFiles, fetchBytes } from "./cloudPicker";
 
 const fetchMock = vi.fn();
 const options = { multiple: true, locale: "zh-TW" };
@@ -29,14 +29,45 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
-it("keeps what downloads and names what does not", async () => {
-  const good = { name: "a.pdf", download: async () => new Blob(["a"]) };
-  const bad = { name: "b.pdf", download: async () => { throw new Error("gone"); } };
-  const huge = { name: "c.pdf", size: 51 * 1024 * 1024, download: vi.fn() };
-  const { files, failed } = await downloadCloudFiles([bad, good, huge]);
+const cloudFile = (name: string, download: () => Promise<Blob>, size?: number) => ({ name, size, download });
+
+it("keeps what downloads and says why the rest did not", async () => {
+  vi.useFakeTimers();
+  const missing = vi.fn(() => fetchBytes("https://drive.example/b?secret"));
+  const huge = vi.fn();
+  fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: { errors: [{ reason: "notFound" }] } }), { status: 404 }));
+  const progress = vi.fn();
+  const pending = downloadCloudFiles([
+    cloudFile("c.pdf", huge, 51 * 1024 * 1024), cloudFile("a.pdf", async () => new Blob(["a"])), cloudFile("b.pdf", missing),
+  ], progress);
+  await vi.runAllTimersAsync();
+  const { files, failed, error } = await pending;
   expect(files.map(({ name, type }) => [name, type])).toEqual([["a.pdf", "application/pdf"]]);
-  expect(failed).toEqual(["b.pdf", "c.pdf"]);
-  expect(huge.download).not.toHaveBeenCalled();
+  expect(failed.map(({ name }) => name)).toEqual(["c.pdf", "b.pdf"]);
+  expect(error).toMatchObject({ problem: "access", code: "404 notFound" });
+  expect(error!.message).not.toContain("secret");
+  expect(missing).toHaveBeenCalledTimes(2);
+  expect(huge).not.toHaveBeenCalled();
+  expect(progress).toHaveBeenLastCalledWith(3);
+  vi.useRealTimers();
+});
+
+it("waits and tries again when the provider limits downloads", async () => {
+  vi.useFakeTimers();
+  const limited = () => new Response(JSON.stringify({ error: { errors: [{ reason: "userRateLimitExceeded" }] } }), { status: 403 });
+  fetchMock.mockResolvedValueOnce(limited()).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const pending = downloadCloudFiles([cloudFile("a.pdf", () => fetchBytes("https://drive.example/a"))]);
+  await vi.runAllTimersAsync();
+  expect(await pending).toMatchObject({ files: [{ name: "a.pdf" }], failed: [] });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  vi.useRealTimers();
+});
+
+it("stops early when every file fails the same way, keeping all of them for a retry", async () => {
+  const denied = vi.fn(async () => { throw new CloudDownloadError("signIn", "401"); });
+  const { failed } = await downloadCloudFiles(Array.from({ length: 200 }, (_, i) => cloudFile(`${i}.pdf`, denied)));
+  expect(failed).toHaveLength(200);
+  expect(denied).toHaveBeenCalledTimes(6);
 });
 
 /** Opens the OneDrive picker with a stand-in window, and returns the picker's end of the channel. */
