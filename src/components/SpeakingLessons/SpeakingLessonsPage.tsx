@@ -9,6 +9,8 @@ import { useLanguage } from "../../hooks/useLanguage";
 import type { LessonCategory, SpeakingLesson } from "../../types/speakingLesson";
 import type { MessageKey } from "../../i18n/translate";
 import { isLessonMaterial } from "../../utils/oikidMaterialName";
+import type { CloudFile } from "../../services/cloudPicker";
+import { setAsideImported } from "../../services/importedMaterials";
 import { deleteLesson } from "../../services/speakingLessonService";
 import { logger } from "../../utils/logger";
 import { CloudImport } from "../common/CloudImport";
@@ -39,10 +41,11 @@ const FILTERS: { value: Filter; labelKey: MessageKey }[] = [
 export default function SpeakingLessonsPage() {
   const { t } = useLanguage();
   const { lessons, isLoading, error, refresh } = useSpeakingLessons();
-  const { items, enqueue, retry, reprepare } = useLessonUpload();
+  const { items, enqueue, retry, reprepare, resolveDifferent } = useLessonUpload();
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [skipped, setSkipped] = useState(0);
+  const [imported, setImported] = useState(0);
   const [importError, setImportError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
@@ -113,11 +116,23 @@ export default function SpeakingLessonsPage() {
     if (!failed.size) setConfirming(false);
   };
 
-  const importFiles = (picked: File[]) => {
+  const materialsIn = <F extends { name: string }>(picked: F[]): F[] => {
     const files = picked.filter((f) => isLessonMaterial(f.name));
     setImportError("");
+    setImported(0);
     setSkipped(picked.length - files.length);
+    return files;
+  };
+  const importFiles = (picked: File[]) => {
+    const files = materialsIn(picked);
     if (files.length > 0) enqueue(files);
+  };
+  const chooseCloudFiles = async (picked: CloudFile[]) => {
+    const { wanted, imported } = await setAsideImported(materialsIn(picked));
+    setImported(imported);
+    // Setting files aside may have added class dates.
+    if (imported > 0) void refresh();
+    return wanted;
   };
   const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
@@ -143,7 +158,7 @@ export default function SpeakingLessonsPage() {
         </div>
         <div className="flex shrink-0 gap-2">
           <CloudImport multiple iconOnly className="btn btn-outline btn-square size-11" onError={setImportError}
-            onFiles={importFiles} />
+            choose={chooseCloudFiles} onFiles={enqueue} />
           <button type="button" onClick={() => folderInput.current?.click()} className="btn btn-outline btn-square size-11"
             title={t("speaking.import")} aria-label={t("speaking.import")}>
             <FolderUp size={20} aria-hidden />
@@ -160,8 +175,11 @@ export default function SpeakingLessonsPage() {
       {skipped > 0 && (
         <p role="status" className="text-sm text-muted-foreground"><T k="speaking.import.skipped" params={{ count: skipped }} /></p>
       )}
+      {imported > 0 && (
+        <p role="status" className="text-sm text-muted-foreground"><T k="speaking.import.imported" params={{ count: imported }} /></p>
+      )}
       {importError && <p role="alert" className="text-sm text-error">{importError}</p>}
-      <UploadQueue items={items} />
+      <UploadQueue items={items} onResolve={resolveDifferent} />
 
       {showHero && (
         <section

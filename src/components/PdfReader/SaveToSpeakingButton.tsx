@@ -56,7 +56,8 @@ export function SaveToSpeakingButton({ file, lessonId, onNotify }: SaveToSpeakin
     // OIKID review sheets share their lesson's name, so they cannot be lessons of their own.
     if (!isLessonMaterial(file.name)) return onNotify(t("reader.speaking.reviewSheet"), "info", 6000);
     setSubmitted(file);
-    enqueue([file]);
+    // Another PDF of this name is no reason to lose either one.
+    enqueue([file], "copy");
   };
 
   const label = t(busy ? `speaking.queue.${item.state}` : "reader.speaking.save");

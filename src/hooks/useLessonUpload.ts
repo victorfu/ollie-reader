@@ -13,6 +13,7 @@ import { buildPreparePayload, renderPdf } from "../services/speakingMaterialProc
 import { parseMaterialFileName, type ParsedMaterial } from "../utils/oikidMaterialName";
 import type { SpeakingLesson } from "../types/speakingLesson";
 import { logger } from "../utils/logger";
+import { sha256Hex } from "../utils/sha256";
 
 export interface UploadItem {
   fileName: string;
@@ -21,10 +22,15 @@ export interface UploadItem {
   error?: string;
   /** The lesson was already there, so this file was not uploaded. */
   existing?: boolean;
+  /** A lesson of this name has another PDF. Nothing is changed until `resolveDifferent`. */
+  differs?: boolean;
 }
 
+/** What to do with a PDF whose lesson name is taken by another PDF. */
+export type DifferentChoice = "replace" | "copy";
+
 type Job =
-  | { kind: "file"; fileName: string; file: File }
+  | { kind: "file"; fileName: string; file: File; different?: DifferentChoice }
   | { kind: "reprepare"; fileName: string; lessonId: string };
 
 function metaOf(lesson: SpeakingLesson): ParsedMaterial {
@@ -41,7 +47,7 @@ function metaOf(lesson: SpeakingLesson): ParsedMaterial {
 
 export function useLessonUpload() {
   const [items, setItems] = useState<UploadItem[]>([]);
-  const files = useRef(new Map<string, File>());
+  const files = useRef(new Map<string, { file: File; different?: DifferentChoice }>());
   const queue = useRef<Promise<void>>(Promise.resolve());
   const active = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -117,23 +123,40 @@ export function useLessonUpload() {
         }
         const meta = parseMaterialFileName(job.file.name, new Date());
         patch(fileName, { lessonId: meta.lessonId });
-        const existing = await getLesson(meta.lessonId);
-        if (existing?.pdfFileId) {
-          await addClassToLesson(meta.lessonId, meta.classId, meta.classDate);
-          patch(fileName, { state: "done", existing: true });
-          return;
+        let lessonId = meta.lessonId;
+        let previous = await getLesson(lessonId);
+        if (previous?.pdfFileId) {
+          const contentId = await sha256Hex(job.file);
+          const copyId = `${lessonId}-${contentId.slice(0, 8)}`;
+          const same = previous.pdfFileId === contentId ? previous : await getLesson(copyId);
+          if (same) {
+            // Without a class in its name the date is only today's, not a class that took place.
+            if (meta.classId) await addClassToLesson(same.id, meta.classId, meta.classDate);
+            patch(fileName, { state: "done", existing: true, lessonId: same.id });
+            return;
+          }
+          if (!job.different) {
+            patch(fileName, { state: "done", differs: true });
+            return;
+          }
+          if (job.different === "copy") {
+            lessonId = copyId;
+            previous = null;
+            patch(fileName, { lessonId });
+          }
         }
+        const classDates = [...new Set([...(previous?.classDates ?? []), ...(previous && !meta.classId ? [] : [meta.classDate])])];
 
         patch(fileName, { state: "rendering" });
         const pages = await renderPdf(job.file);
         patch(fileName, { state: "uploading" });
         const pdfFileId = await savePdfFile(job.file);
-        const coverPath = await uploadCover(meta.lessonId, pages[0].image);
+        const coverPath = await uploadCover(lessonId, pages[0].image);
         const lesson: SpeakingLesson = {
-          id: meta.lessonId,
-          classIds: meta.classId ? [meta.classId] : [],
-          classDates: [meta.classDate],
-          latestClassDate: meta.classDate,
+          id: lessonId,
+          classIds: [...new Set([...(previous?.classIds ?? []), ...(meta.classId ? [meta.classId] : [])])],
+          classDates,
+          latestClassDate: [...classDates, previous?.latestClassDate ?? ""].sort().pop() || meta.classDate,
           category: meta.category,
           level: meta.level,
           unit: meta.unit,
@@ -145,7 +168,7 @@ export function useLessonUpload() {
           coverPath,
           pageTexts: pages.map((p) => p.text),
           status: "uploaded",
-          sessionCount: existing?.sessionCount ?? 0,
+          sessionCount: previous?.sessionCount ?? 0,
         };
         await saveLesson(lesson);
         patch(fileName, { state: "done" });
@@ -182,11 +205,24 @@ export function useLessonUpload() {
   );
 
   const enqueue = useCallback(
-    (selected: File[]) => {
+    (selected: File[], different?: DifferentChoice) => {
       for (const file of selected) {
-        files.current.set(file.name, file);
-        start({ kind: "file", fileName: file.name, file }, { fileName: file.name, state: "queued" });
+        // Folders can hold different files of one name; each gets its own row.
+        let fileName = file.name;
+        for (let n = 2; active.current.has(fileName); n++) fileName = `${file.name} (${n})`;
+        files.current.set(fileName, { file, different });
+        start({ kind: "file", fileName, file, different }, { fileName, state: "queued" });
       }
+    },
+    [start],
+  );
+
+  const resolveDifferent = useCallback(
+    (fileName: string, different: DifferentChoice) => {
+      const file = files.current.get(fileName)?.file;
+      if (!file) return;
+      files.current.set(fileName, { file, different });
+      start({ kind: "file", fileName, file, different }, { fileName, state: "queued" });
     },
     [start],
   );
@@ -195,9 +231,9 @@ export function useLessonUpload() {
     (fileName: string) => {
       const item = items.find((i) => i.fileName === fileName);
       if (!item || item.state !== "failed") return;
-      const file = files.current.get(fileName);
-      if (file) {
-        start({ kind: "file", fileName, file }, { fileName, state: "queued" });
+      const stored = files.current.get(fileName);
+      if (stored) {
+        start({ kind: "file", fileName, ...stored }, { fileName, state: "queued" });
       } else if (item.lessonId) {
         start(
           { kind: "reprepare", fileName, lessonId: item.lessonId },
@@ -216,5 +252,5 @@ export function useLessonUpload() {
     [start],
   );
 
-  return { items, enqueue, retry, reprepare };
+  return { items, enqueue, retry, reprepare, resolveDifferent };
 }

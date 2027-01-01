@@ -13,12 +13,17 @@ const mocks = vi.hoisted(() => ({
   items: [] as unknown[],
   signed: vi.fn(),
   deleteLesson: vi.fn(),
+  resolveDifferent: vi.fn(),
+  setAside: vi.fn(),
+  cloud: null as null | { choose: (files: unknown[]) => Promise<unknown[]>; onFiles: (files: unknown[]) => void },
 }));
+vi.mock("../../services/importedMaterials", () => ({ setAsideImported: mocks.setAside }));
+vi.mock("../common/CloudImport", () => ({ CloudImport: (props: typeof mocks.cloud) => { mocks.cloud = props; return null; } }));
 vi.mock("../../hooks/useSpeakingLessons", () => ({
   useSpeakingLessons: () => ({ lessons: mocks.lessons, isLoading: false, refresh: mocks.refresh }),
 }));
 vi.mock("../../hooks/useLessonUpload", () => ({
-  useLessonUpload: () => ({ items: mocks.items, enqueue: mocks.enqueue, retry: mocks.retry, reprepare: mocks.reprepare }),
+  useLessonUpload: () => ({ items: mocks.items, enqueue: mocks.enqueue, retry: mocks.retry, reprepare: mocks.reprepare, resolveDifferent: mocks.resolveDifferent }),
 }));
 vi.mock("../../services/speakingLessonService", () => ({ getSignedUrl: mocks.signed, deleteLesson: mocks.deleteLesson }));
 import SpeakingLessonsPage from "./SpeakingLessonsPage";
@@ -196,6 +201,38 @@ it("leaves dragged text alone and reports files that cannot be read", async () =
   await drag("drop", [{ isFile: true, file: (_: unknown, fail: (e: Error) => void) => fail(new Error("gone")) }]);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("無法讀取拖曳的檔案");
   expect(mocks.enqueue).not.toHaveBeenCalled();
+});
+
+it("downloads only cloud files that are not lessons yet", async () => {
+  mocks.lessons = [];
+  await render();
+  const [a, b, review] = ["A.pdf", "B.pdf", "A_複習.pdf"].map((name) => ({ name }));
+  mocks.setAside.mockResolvedValue({ wanted: [b], imported: 1 });
+  let wanted: unknown;
+  await act(async () => { wanted = await mocks.cloud!.choose([a, b, review]); });
+  expect(mocks.setAside).toHaveBeenCalledWith([a, b]);
+  expect(wanted).toEqual([b]);
+  expect(host.textContent).toContain("已略過 1 個匯入過的檔案");
+  expect(host.textContent).toContain("已略過 1 個檔案");
+});
+
+it("marks files that were there already, and asks about ones that differ", async () => {
+  mocks.lessons = [];
+  mocks.items = [
+    { fileName: "a.pdf", state: "done", existing: true }, { fileName: "b.pdf", state: "done", differs: true },
+    ...["c", "d", "e", "f"].map((fileName) => ({ fileName, state: "done" })),
+  ];
+  await render();
+  expect(host.textContent).toContain("1 個已經有了");
+  expect(host.textContent).toContain("b.pdf");
+  expect(host.textContent).not.toContain("a.pdf");
+  const press = (text: string) => click(Array.from(host.querySelectorAll("button")).find((el) => el.textContent === text) ?? null);
+  press("取代舊的");
+  press("另存一堂");
+  expect(mocks.resolveDifferent.mock.calls).toEqual([["b.pdf", "replace"], ["b.pdf", "copy"]]);
+  mocks.items = [{ fileName: "a.pdf", state: "done", existing: true }];
+  await render();
+  expect(host.textContent).toContain("a.pdf已經有了");
 });
 
 it("reloads the list once when the queue is finished, not after every file", async () => {

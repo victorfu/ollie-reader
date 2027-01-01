@@ -21,12 +21,14 @@ interface CloudImportProps {
   /** Names the button in its tooltip instead of beside the icon. */
   iconOnly?: boolean;
   multiple?: boolean;
+  /** Picks out what is worth downloading. */
+  choose?: (picked: CloudFile[]) => Promise<CloudFile[]>;
   onFiles: (files: File[]) => void;
   onError: (message: string) => void;
 }
 
 /** Menu for choosing PDFs in Google Drive or OneDrive. Shows nothing when neither is set up. */
-export function CloudImport({ className, iconOnly, multiple = false, onFiles, onError }: CloudImportProps) {
+export function CloudImport({ className, iconOnly, multiple = false, choose, onFiles, onError }: CloudImportProps) {
   const { t, language } = useLanguage();
   const trigger = useRef<HTMLButtonElement>(null);
   const pickers = useRef<Partial<Record<CloudProvider, Promise<PickFiles>>>>({});
@@ -59,7 +61,9 @@ export function CloudImport({ className, iconOnly, multiple = false, onFiles, on
     try {
       const pickFiles = await (pickers.current[provider] ?? prepareCloudPicker(provider));
       const picked = await pickFiles({ multiple, locale: language });
-      if (picked?.length) await download(picked);
+      if (!picked?.length) return;
+      const wanted = choose ? await choose(picked) : picked;
+      if (wanted.length) await download(wanted);
     } catch (error) {
       if (error instanceof PopupBlockedError) return setBlocked(provider);
       logger.error("Cloud import failed", error);

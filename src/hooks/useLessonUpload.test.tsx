@@ -15,7 +15,10 @@ const m = vi.hoisted(() => ({
   savePdfFile: vi.fn(),
   uploadCover: vi.fn(),
   openPdfFile: vi.fn(),
+  sha256Hex: vi.fn(),
 }));
+
+vi.mock("../utils/sha256", () => ({ sha256Hex: m.sha256Hex }));
 
 vi.mock("../services/pdfFileService", () => ({ savePdfFile: m.savePdfFile, openPdfFile: m.openPdfFile }));
 
@@ -82,6 +85,7 @@ describe("useLessonUpload", () => {
     m.getLesson.mockResolvedValue(null);
     m.saveLesson.mockResolvedValue(undefined);
     m.savePdfFile.mockResolvedValue("pdf1");
+    m.sha256Hex.mockResolvedValue("pdf1");
     m.uploadCover.mockImplementation(async (id: string) => `p/${id}/cover.webp`);
     m.markLessonReady.mockResolvedValue(undefined);
     m.setLessonStatus.mockResolvedValue(undefined);
@@ -154,6 +158,65 @@ describe("useLessonUpload", () => {
     expect(m.renderPdf).not.toHaveBeenCalled();
     expect(m.requestTopicCard).not.toHaveBeenCalled();
     expect(latest.items[0]).toMatchObject({ state: "done", existing: true });
+  });
+
+  it("re-uploading a file without a class in its name adds no class date", async () => {
+    m.getLesson.mockResolvedValue({ id: "unit-1", status: "ready", pdfFileId: "pdf1" });
+    act(() => latest.enqueue([file("Unit 1.pdf")]));
+    await settle();
+    expect(latest.items[0]).toMatchObject({ state: "done", existing: true });
+    expect(m.addClassToLesson).not.toHaveBeenCalled();
+  });
+
+  describe("when the lesson has another PDF", () => {
+    const stored = { id: lessonId, status: "ready", pdfFileId: "old", classIds: ["1"], classDates: ["2026-12-01T10:00"],
+      latestClassDate: "2026-12-01T10:00", sessionCount: 3, topicCard };
+    const copyId = `${lessonId}-newconte`;
+    beforeEach(() => {
+      m.getLesson.mockImplementation(async (id: string) => (id === lessonId ? stored : null));
+      m.sha256Hex.mockResolvedValue("newcontent");
+      m.savePdfFile.mockResolvedValue("newcontent");
+    });
+
+    it("asks before changing anything", async () => {
+      act(() => latest.enqueue([file()]));
+      await settle();
+      expect(latest.items[0]).toMatchObject({ state: "done", differs: true });
+      expect(m.savePdfFile).not.toHaveBeenCalled();
+      expect(m.addClassToLesson).not.toHaveBeenCalled();
+    });
+
+    it("replaces the PDF and keeps the class records", async () => {
+      act(() => latest.enqueue([file()]));
+      await settle();
+      act(() => latest.resolveDifferent(fileName, "replace"));
+      await settle();
+      expect(latest.items).toHaveLength(1);
+      expect(latest.items[0].differs).toBeUndefined();
+      const saved = m.saveLesson.mock.calls[0][0];
+      expect(saved).toMatchObject({ id: lessonId, pdfFileId: "newcontent", status: "uploaded", sessionCount: 3,
+        classIds: ["1", "12345"], classDates: ["2026-12-01T10:00", "2026-11-01T10:00"], latestClassDate: "2026-12-01T10:00" });
+      expect(saved.topicCard).toBeUndefined();
+    });
+
+    it("keeps both, and knows the copy the next time", async () => {
+      act(() => latest.enqueue([file()], "copy"));
+      await settle();
+      expect(m.saveLesson.mock.calls[0][0]).toMatchObject({ id: copyId, sessionCount: 0, classIds: ["12345"] });
+      expect(latest.items[0]).toMatchObject({ state: "done", lessonId: copyId });
+
+      m.getLesson.mockImplementation(async (id: string) => (id === lessonId ? stored : { id, pdfFileId: "newcontent" }));
+      act(() => latest.enqueue([file()]));
+      await settle();
+      expect(m.saveLesson).toHaveBeenCalledTimes(1);
+      expect(latest.items[0]).toMatchObject({ existing: true, lessonId: copyId });
+    });
+  });
+
+  it("does not lose a second file of the same name", async () => {
+    act(() => latest.enqueue([file("Unit 1.pdf"), file("Unit 1.pdf")]));
+    await settle();
+    expect(latest.items.map((i) => i.fileName)).toEqual(["Unit 1.pdf", "Unit 1.pdf (2)"]);
   });
 
   it("a failed first prepare marks the lesson failed; retry prepares again from storage", async () => {

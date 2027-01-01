@@ -30,7 +30,7 @@ it("saves the open PDF, shows progress, then links to the lesson", () => {
   const file = pdf();
   render(file);
   act(() => button().click());
-  expect(upload.enqueue).toHaveBeenCalledWith([file]);
+  expect(upload.enqueue).toHaveBeenCalledWith([file], "copy");
   render(file, { fileName: "story.pdf", state: "uploading" });
   expect(button().disabled).toBe(true);
   expect(button().getAttribute("aria-label")).toBe("上傳中");
