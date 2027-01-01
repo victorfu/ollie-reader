@@ -17,6 +17,7 @@
     "build-cefr": "node scripts/build-cefr-levels.mjs"
   },
   "dependencies": {
+    "@azure/msal-browser": "^5.32.1",
     "@breezystack/lamejs": "^1.2.7",
     "@react-three/fiber": "^9.8.2",
     "@supabase/supabase-js": "^2.108.2",
@@ -39,6 +40,8 @@
     "@eslint/js": "^9.39.2",
     "@firebase/rules-unit-testing": "^5.0.1",
     "@tailwindcss/postcss": "^4.1.18",
+    "@types/google.accounts": "^0.0.18",
+    "@types/google.picker": "^0.0.52",
     "@types/node": "^25.2.2",
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",

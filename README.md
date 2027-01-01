@@ -23,6 +23,7 @@ cp -n server/.env.example server/.env.local
 | --- | --- |
 | [Web 範本](.env.development.example) | 填入 Firebase Web 設定與 reCAPTCHA v3 site key。啟用 Google 登入、Firestore、App Check 及 Firebase AI Logic。登入帳號須有 `allowedUsers/{email}` 文件。 |
 | [Supabase 用戶端](src/utils/supabaseClient.ts) | 設定 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_PUBLISHABLE_KEY`。私人音訊使用 `ollie-reader` bucket、Firebase 第三方驗證與依 UID 隔離的 Storage RLS。 |
+| [雲端匯入](src/services/cloudPicker.ts) | 選填，沒設定的服務不會顯示。Google：在 Firebase 同一個 Google Cloud 專案啟用 Picker API 與 Drive API，建立網頁用的 OAuth 用戶端和 API 金鑰。金鑰限制網站時須加入 `https://docs.google.com/*`。OneDrive 只支援個人帳號：在 Microsoft Entra 註冊單頁應用程式，重新導向 URI 填 `<網址>/ms-auth.html`，委派權限加入 `Files.Read`。兩邊都要登記本機與正式網址。 |
 | [API 範本](server/.env.example) | `FIREBASE_PROJECT_ID` 需與 Web 一致。OpenAI、OIKID 和 Podcast 字幕代理的設定見 [API 說明](server/README.md)。 |
 
 `VITE_*` 會進入瀏覽器。OpenAI 金鑰、OIKID 帳密和 Supabase 特權金鑰不得放在 Web 環境檔。修改前端設定後重啟 Vite 或重新建置。

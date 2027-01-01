@@ -20,6 +20,11 @@ interface ImportMetaEnv {
   readonly VITE_ETTS_API_BASE_URL?: string;
   readonly VITE_PODCAST_API_BASE_URL?: string;
 
+  // Google Drive and OneDrive import; a provider without its settings is hidden
+  readonly VITE_GOOGLE_CLIENT_ID?: string;
+  readonly VITE_GOOGLE_PICKER_API_KEY?: string;
+  readonly VITE_MICROSOFT_CLIENT_ID?: string;
+
   // Supabase Storage（前端直連）
   readonly VITE_SUPABASE_URL: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY: string;

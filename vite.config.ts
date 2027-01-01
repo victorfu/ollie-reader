@@ -11,7 +11,7 @@ export default defineConfig({
   optimizeDeps: {
     // Vite scans every HTML file under the root by default. The extension's
     // pages would then pull a second React from extension/node_modules.
-    entries: ["index.html"],
+    entries: ["index.html", "ms-auth.html"],
     // Whistle resolves its worker and WASM relative to import.meta.url, which
     // dependency pre-bundling would break in development.
     exclude: ["cactus-needle"],
@@ -98,6 +98,9 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: { input: ["index.html", "ms-auth.html"] },
+  },
   test: {
     environment: "jsdom",
     globals: true,

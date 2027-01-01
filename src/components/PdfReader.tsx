@@ -26,6 +26,7 @@ import { WordPanel } from "./PdfReader/WordPanel";
 import { WordPanelDock } from "./PdfReader/WordPanelDock";
 import { useIsDesktop } from "../hooks/useMediaQuery";
 import { BookshelfPicker } from "./common/BookshelfPicker";
+import { CloudImport } from "./common/CloudImport";
 import { MarkNoteSheet } from "./PdfReader/MarkNoteSheet";
 import { MarkToolBar } from "./PdfReader/MarkToolBar";
 import { useBookMarks } from "../hooks/useBookMarks";
@@ -343,10 +344,17 @@ function PdfReader({ source }: { source?: PdfSource }) {
     );
   }, [selectedFile, speechSupported, pdfUrl, handleFileChange, clearPdfCache, isClearingCache, addToast, t]);
 
+  const cloudImport = useCallback((iconOnly: boolean) => (
+    <CloudImport iconOnly={iconOnly}
+      className={iconOnly ? "btn btn-ghost btn-sm btn-square pointer-coarse:size-11" : "btn btn-ghost min-h-11 gap-2"}
+      onFiles={([file]) => openBook(file)} onError={(message) => addToast(message, "error")} />
+  ), [openBook, addToast]);
+
   const headerActions = useMemo(() => (
     <div className="flex flex-wrap items-center gap-2">
       {uploadArea}
       <BookshelfPicker iconOnly className="btn btn-ghost btn-sm btn-square pointer-coarse:size-11" onPick={openBook} />
+      {cloudImport(true)}
       {selectedFile && (
         <SaveToSpeakingButton file={selectedFile} onNotify={addToast}
           lessonId={lessonBook?.file === selectedFile ? lessonBook.lessonId : undefined} />
@@ -364,7 +372,7 @@ function PdfReader({ source }: { source?: PdfSource }) {
         <span role="status" className="text-xs text-warning-content bg-warning/30 rounded-md px-2 py-1">{t("reader.marks.unsaved")}</span>
       )}
     </div>
-  ), [uploadArea, selectedFile, openBook, lessonBook, addToast, bookMarks.ready, bookMarks.unsaved, tool, toggleTool, clearSelection, t]);
+  ), [uploadArea, selectedFile, openBook, cloudImport, lessonBook, addToast, bookMarks.ready, bookMarks.unsaved, tool, toggleTool, clearSelection, t]);
 
   // One prop bag, one source of truth: whichever shell is mounted receives the
   // exact same panel state.
@@ -405,6 +413,7 @@ function PdfReader({ source }: { source?: PdfSource }) {
         <div className="relative shrink-0">
           {uploadArea}
           <BookshelfPicker className="btn btn-ghost min-h-11 gap-2" onPick={openBook} />
+          {cloudImport(false)}
         </div>
       )}
 

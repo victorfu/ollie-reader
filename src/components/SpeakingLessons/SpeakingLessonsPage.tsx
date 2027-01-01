@@ -10,6 +10,7 @@ import type { MessageKey } from "../../i18n/translate";
 import { isLessonMaterial } from "../../utils/oikidMaterialName";
 import { deleteLesson } from "../../services/speakingLessonService";
 import { logger } from "../../utils/logger";
+import { CloudImport } from "../common/CloudImport";
 import { ConfirmModal } from "../common/ConfirmModal";
 import { T } from "../common/T";
 import { LessonCard } from "./LessonCard";
@@ -38,6 +39,7 @@ export default function SpeakingLessonsPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [skipped, setSkipped] = useState(0);
+  const [cloudError, setCloudError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
 
@@ -107,13 +109,17 @@ export default function SpeakingLessonsPage() {
     if (!failed.size) setConfirming(false);
   };
 
-  const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = Array.from(event.target.files ?? []);
+  const importFiles = (picked: File[]) => {
     const files = picked.filter((f) => isLessonMaterial(f.name));
-    // A folder comes in no useful order; OIKID names start with the class date, so go newest first.
-    if (event.target.hasAttribute("webkitdirectory")) files.sort((a, b) => b.name.localeCompare(a.name));
+    setCloudError("");
     setSkipped(picked.length - files.length);
     if (files.length > 0) enqueue(files);
+  };
+  const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(event.target.files ?? []);
+    // A folder comes in no useful order; OIKID names start with the class date, so go newest first.
+    if (event.target.hasAttribute("webkitdirectory")) picked.sort((a, b) => b.name.localeCompare(a.name));
+    importFiles(picked);
     event.target.value = "";
   };
 
@@ -121,22 +127,24 @@ export default function SpeakingLessonsPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-2">
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-2">
           <h1 className="flex items-center gap-3 text-3xl font-semibold tracking-tight">
             <GraduationCap className="shrink-0" />
             <T k="speaking.title" />
           </h1>
           <p className="text-muted-foreground"><T k="speaking.subtitle" /></p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => folderInput.current?.click()} className="btn btn-outline min-h-11 gap-2">
-            <FolderUp size={16} aria-hidden />
-            <T k="speaking.import" />
+        <div className="flex shrink-0 gap-2">
+          <CloudImport multiple iconOnly className="btn btn-outline btn-square size-11" onError={setCloudError}
+            onFiles={importFiles} />
+          <button type="button" onClick={() => folderInput.current?.click()} className="btn btn-outline btn-square size-11"
+            title={t("speaking.import")} aria-label={t("speaking.import")}>
+            <FolderUp size={20} aria-hidden />
           </button>
-          <button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary min-h-11 gap-2">
-            <Plus size={16} aria-hidden />
-            <T k="speaking.add" />
+          <button type="button" onClick={() => fileInput.current?.click()} className="btn btn-primary btn-square size-11"
+            title={t("speaking.add")} aria-label={t("speaking.add")}>
+            <Plus size={20} aria-hidden />
           </button>
         </div>
         <input ref={fileInput} type="file" accept="application/pdf" multiple hidden onChange={handleFiles} />
@@ -146,6 +154,7 @@ export default function SpeakingLessonsPage() {
       {skipped > 0 && (
         <p role="status" className="text-sm text-muted-foreground"><T k="speaking.import.skipped" params={{ count: skipped }} /></p>
       )}
+      {cloudError && <p role="alert" className="text-sm text-error">{cloudError}</p>}
       <UploadQueue items={items} />
 
       {showHero && (

@@ -7,4 +7,8 @@
  * vite.config.ts 與測試共用此清單;workbox 是用 url.pathname + url.search
  * (百分比編碼後) 來比對。
  */
-export const NAVIGATE_FALLBACK_DENYLIST: RegExp[] = [/^\/exams\//];
+export const NAVIGATE_FALLBACK_DENYLIST: RegExp[] = [
+  /^\/exams\//,
+  // The Microsoft sign-in window returns here with its result in the address.
+  /^\/ms-auth\.html/,
+];

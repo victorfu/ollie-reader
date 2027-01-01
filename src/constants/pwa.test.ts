@@ -24,6 +24,10 @@ describe("NAVIGATE_FALLBACK_DENYLIST", () => {
     }
   });
 
+  it("放行 Microsoft 登入視窗的返回頁", () => {
+    expect(matchesDenylist("/ms-auth.html?code=x&state=y")).toBe(true);
+  });
+
   it("SPA 路由仍走 fallback(不得誤擋)", () => {
     for (const route of ["/", "/exam", "/games/sweetheart", "/reader"]) {
       expect(matchesDenylist(route), `${route} 不應命中 denylist`).toBe(false);

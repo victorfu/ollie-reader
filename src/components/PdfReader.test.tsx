@@ -109,6 +109,10 @@ vi.mock("./common/BookshelfPicker", () => ({
   BookshelfPicker: ({ onPick }: { onPick: (file: File) => void }) =>
     <button data-testid="bookshelf" onClick={() => onPick(new File(["x"], "old.pdf"))} />,
 }));
+vi.mock("./common/CloudImport", () => ({
+  CloudImport: ({ onFiles }: { onFiles: (files: File[]) => void }) =>
+    <button type="button" data-testid="cloud" onClick={() => onFiles([new File([], "cloud.pdf")])} />,
+}));
 vi.mock("./PdfReader/BookingRecordsDrawer", () => ({
   BookingRecordsDrawer: () => null,
 }));
@@ -268,12 +272,14 @@ describe("PdfReader PDF-only state", () => {
     expect(host.querySelector("textarea")).toBeNull();
   });
 
-  it("opens a book from the bookshelf", () => {
+  it("opens a book from the bookshelf or a cloud drive", () => {
     const handleFileChange = vi.fn();
     mocks.usePdfState.mockReturnValue({ ...mocks.usePdfState(), pdfUrl: null, selectedFile: null, handleFileChange });
     act(() => root.render(<PdfReader />));
     act(() => host.querySelector<HTMLButtonElement>('[data-testid="bookshelf"]')!.click());
     expect(handleFileChange.mock.lastCall![0].name).toBe("old.pdf");
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="cloud"]')!.click());
+    expect(handleFileChange.mock.lastCall![0].name).toBe("cloud.pdf");
   });
 
   it("offers to save the open PDF as a speaking lesson", () => {

@@ -3,19 +3,29 @@ import { MoreHorizontal, type LucideIcon } from "lucide-react";
 
 // Room for the longest menu; less than this below the button opens it upwards.
 const MENU_SPACE = 320;
+const MENU_WIDTH = 192;
 
 interface SpeechMenuProps {
   label: string;
   icon?: LucideIcon;
   /** The menu button, which takes focus back after an action elsewhere on the page. */
   triggerRef: RefObject<HTMLButtonElement | null>;
+  triggerClass?: string;
+  /** Names the button beside its icon as well as in its tooltip. */
+  showLabel?: boolean;
+  busy?: boolean;
+  onOpen?: () => void;
   children: (close: () => void) => ReactNode;
 }
 
-/** Occasional actions for a speech or one of its sentences. Items stay mounted so closing never cancels their work. */
-export function SpeechMenu({ label, icon: Icon = MoreHorizontal, triggerRef, children }: SpeechMenuProps) {
+/** Occasional actions behind one button. Items stay mounted so closing never cancels their work. */
+export function SpeechMenu({
+  label, icon: Icon = MoreHorizontal, triggerRef, triggerClass = "btn btn-circle btn-ghost size-11 text-base-content/75",
+  showLabel, busy, onOpen, children,
+}: SpeechMenuProps) {
   const [open, setOpen] = useState(false);
   const [above, setAbove] = useState(false);
+  const [fromLeft, setFromLeft] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
   const close = () => setOpen(false);
@@ -50,17 +60,21 @@ export function SpeechMenu({ label, icon: Icon = MoreHorizontal, triggerRef, chi
         onClick={event => {
           const rect = event.currentTarget.getBoundingClientRect();
           setAbove(window.innerHeight - rect.bottom < MENU_SPACE && rect.top > MENU_SPACE);
+          setFromLeft(rect.right < MENU_WIDTH);
+          if (!open) onOpen?.();
           setOpen(!open);
         }}
-        className="btn btn-circle btn-ghost size-11 text-base-content/75"
+        disabled={busy}
+        className={triggerClass}
       >
-        <Icon size={20} aria-hidden />
+        {busy ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <Icon size={showLabel ? 16 : 20} aria-hidden />}
+        {showLabel && label}
       </button>
       <div
         role="group"
         aria-label={label}
         hidden={!open}
-        className={`absolute right-0 z-50 w-48 rounded-xl border border-border-hairline bg-base-100 p-1 shadow-floating ${above ? "bottom-full mb-1" : "top-full mt-1"}`}
+        className={`absolute ${fromLeft ? "left-0" : "right-0"} z-50 w-48 rounded-xl border border-border-hairline bg-base-100 p-1 shadow-floating ${above ? "bottom-full mb-1" : "top-full mt-1"}`}
       >
         {children(close)}
       </div>
