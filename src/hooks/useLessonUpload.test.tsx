@@ -14,7 +14,11 @@ const m = vi.hoisted(() => ({
   renderPdf: vi.fn(),
   buildPreparePayload: vi.fn(),
   loadStoredPages: vi.fn(),
+  savePdfFile: vi.fn(),
+  linkLessonPdf: vi.fn(),
 }));
+
+vi.mock("../services/pdfFileService", () => ({ savePdfFile: m.savePdfFile }));
 
 vi.mock("../services/speakingLessonService", () => ({
   getLesson: m.getLesson,
@@ -25,6 +29,7 @@ vi.mock("../services/speakingLessonService", () => ({
   uploadPageImage: m.uploadPageImage,
   requestTopicCard: m.requestTopicCard,
   getSignedUrl: m.getSignedUrl,
+  linkLessonPdf: m.linkLessonPdf,
 }));
 vi.mock("../services/speakingMaterialProcessor", () => ({
   renderPdf: m.renderPdf,
@@ -32,6 +37,7 @@ vi.mock("../services/speakingMaterialProcessor", () => ({
   loadStoredPages: m.loadStoredPages,
 }));
 
+import { LESSON_COPY_MARK } from "../utils/lessonCopy";
 import { useLessonUpload } from "./useLessonUpload";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,6 +85,7 @@ describe("useLessonUpload", () => {
     vi.clearAllMocks();
     m.getLesson.mockResolvedValue(null);
     m.saveLesson.mockResolvedValue(undefined);
+    m.savePdfFile.mockResolvedValue("pdf1");
     m.markLessonReady.mockResolvedValue(undefined);
     m.setLessonStatus.mockResolvedValue(undefined);
     m.addClassToLesson.mockResolvedValue(undefined);
@@ -117,6 +124,31 @@ describe("useLessonUpload", () => {
       pageTexts: ["t0", "t1"],
     });
     expect(m.requestTopicCard).not.toHaveBeenCalled();
+  });
+
+  it("keeps the original PDF for new and existing lessons, without failing the lesson", async () => {
+    const pdf = file();
+    act(() => latest.enqueue([pdf]));
+    await settle();
+    expect(m.savePdfFile).toHaveBeenCalledWith(pdf);
+    expect(m.saveLesson.mock.calls[0][0].pdfFileId).toBe("pdf1");
+    m.getLesson.mockResolvedValue({ id: lessonId, status: "ready", pagePaths: ["a"] });
+    act(() => latest.enqueue([pdf]));
+    await settle();
+    expect(m.linkLessonPdf).toHaveBeenCalledExactlyOnceWith(lessonId, "pdf1");
+    m.savePdfFile.mockRejectedValueOnce(new Error("full"));
+    act(() => latest.enqueue([pdf]));
+    await settle();
+    expect(latest.items[0]).toMatchObject({ state: "done", existing: true, fileNotSaved: true });
+    expect(m.linkLessonPdf).toHaveBeenCalledOnce();
+  });
+
+  it("never stores a PDF rebuilt from a lesson as its original", async () => {
+    m.getLesson.mockResolvedValue({ id: lessonId, status: "ready", pagePaths: ["a"] });
+    act(() => latest.enqueue([new File(["%PDF", LESSON_COPY_MARK], fileName)]));
+    await settle();
+    expect(latest.items[0]).toMatchObject({ state: "done", fileNotSaved: undefined });
+    expect(m.savePdfFile).not.toHaveBeenCalled();
   });
 
   it("re-uploading an existing ready lesson only calls addClassToLesson", async () => {

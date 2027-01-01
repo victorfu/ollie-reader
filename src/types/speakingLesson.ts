@@ -16,6 +16,8 @@ export interface SpeakingLesson {
   titleEn: string;
   titleZh?: string;
   sourceFileName: string;
+  /** The original PDF in `pdfFiles`; lessons made before it was kept have only page images. */
+  pdfFileId?: string;
   pageCount: number;
   coverPath?: string;
   pagePaths: string[];

@@ -94,7 +94,13 @@ vi.mock("./PdfReader/PdfViewer", () => ({
 vi.mock("./PdfReader/SaveToSpeakingButton", () => ({
   SaveToSpeakingButton: ({ file }: { file: File }) => <div data-testid="save-to-speaking">{file.name}</div>,
 }));
-vi.mock("./PdfReader/UploadArea", () => ({ UploadArea: () => <div /> }));
+vi.mock("./PdfReader/UploadArea", () => ({
+  UploadArea: () => <div />,
+}));
+vi.mock("./common/BookshelfPicker", () => ({
+  BookshelfPicker: ({ onPick }: { onPick: (file: File) => void }) =>
+    <button data-testid="bookshelf" onClick={() => onPick(new File(["x"], "old.pdf"))} />,
+}));
 vi.mock("./PdfReader/BookingRecordsDrawer", () => ({
   BookingRecordsDrawer: () => null,
 }));
@@ -235,6 +241,14 @@ describe("PdfReader PDF-only state", () => {
     expect(host.querySelector('[data-testid="pdf-viewer"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="selection-toolbar"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="開啟生詞本"]')).not.toBeNull();
+  });
+
+  it("opens a book from the bookshelf", () => {
+    const handleFileChange = vi.fn();
+    mocks.usePdfState.mockReturnValue({ ...mocks.usePdfState(), pdfUrl: null, selectedFile: null, handleFileChange });
+    act(() => root.render(<PdfReader />));
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="bookshelf"]')!.click());
+    expect(handleFileChange.mock.lastCall![0].name).toBe("old.pdf");
   });
 
   it("offers to save the open PDF as a speaking lesson", () => {

@@ -3,13 +3,16 @@ import {
   addClassToLesson,
   getLesson,
   getSignedUrl,
+  linkLessonPdf,
   markLessonReady,
   requestTopicCard,
   saveLesson,
   setLessonStatus,
   uploadPageImage,
 } from "../services/speakingLessonService";
+import { savePdfFile } from "../services/pdfFileService";
 import { buildPreparePayload, loadStoredPages, renderPdf } from "../services/speakingMaterialProcessor";
+import { isLessonCopy } from "../utils/lessonCopy";
 import { parseMaterialFileName, type ParsedMaterial } from "../utils/oikidMaterialName";
 import type { SpeakingLesson } from "../types/speakingLesson";
 import { logger } from "../utils/logger";
@@ -21,6 +24,8 @@ export interface UploadItem {
   error?: string;
   /** The lesson was already there, so this file was not uploaded. */
   existing?: boolean;
+  /** The lesson is saved, but its original PDF could not be kept. */
+  fileNotSaved?: boolean;
 }
 
 type Job =
@@ -37,6 +42,17 @@ function metaOf(lesson: SpeakingLesson): ParsedMaterial {
     titleEn: lesson.titleEn,
     titleZh: lesson.titleZh,
   };
+}
+
+/** Keeps the original PDF for the reader. The lesson works without it, so this never fails the upload. */
+async function keepOriginal(file: File): Promise<Pick<UploadItem, "fileNotSaved"> & { pdfFileId?: string }> {
+  try {
+    if (await isLessonCopy(file)) return {};
+    return { pdfFileId: await savePdfFile(file) };
+  } catch (error) {
+    logger.error("Saving the lesson PDF failed", error);
+    return { fileNotSaved: true };
+  }
 }
 
 export function useLessonUpload() {
@@ -116,7 +132,10 @@ export function useLessonUpload() {
         const existing = await getLesson(meta.lessonId);
         if (existing && (existing.status === "ready" || existing.pagePaths.length > 0)) {
           await addClassToLesson(meta.lessonId, meta.classId, meta.classDate);
-          patch(fileName, { state: "done", existing: true });
+          const { pdfFileId, fileNotSaved } = await keepOriginal(job.file);
+          // Lessons are matched by name, so a kept original is never swapped for another PDF.
+          if (pdfFileId && !existing.pdfFileId) await linkLessonPdf(meta.lessonId, pdfFileId);
+          patch(fileName, { state: "done", existing: true, fileNotSaved });
           return;
         }
 
@@ -125,6 +144,7 @@ export function useLessonUpload() {
         patch(fileName, { state: "uploading" });
         const pagePaths: string[] = [];
         for (const page of pages) pagePaths.push(await uploadPageImage(meta.lessonId, page.pageIndex, page.image));
+        const { pdfFileId, fileNotSaved } = await keepOriginal(job.file);
         const lesson: SpeakingLesson = {
           id: meta.lessonId,
           classIds: meta.classId ? [meta.classId] : [],
@@ -136,6 +156,7 @@ export function useLessonUpload() {
           titleEn: meta.titleEn,
           titleZh: meta.titleZh,
           sourceFileName: job.file.name,
+          pdfFileId,
           pageCount: pages.length,
           coverPath: pagePaths[0],
           pagePaths,
@@ -144,7 +165,7 @@ export function useLessonUpload() {
           sessionCount: existing?.sessionCount ?? 0,
         };
         await saveLesson(lesson);
-        patch(fileName, { state: "done" });
+        patch(fileName, { state: "done", fileNotSaved });
       } catch (error) {
         logger.error("Lesson upload failed", error);
         patch(fileName, { state: "failed", error: error instanceof Error ? error.message : String(error) });

@@ -23,6 +23,7 @@ import { SelectionToolbar } from "./PdfReader/SelectionToolbar";
 import { WordPanel } from "./PdfReader/WordPanel";
 import { WordPanelDock } from "./PdfReader/WordPanelDock";
 import { useIsDesktop } from "../hooks/useMediaQuery";
+import { BookshelfPicker } from "./common/BookshelfPicker";
 import { ToastContainer } from "./common/ToastContainer";
 import { useToastQueue } from "../hooks/useToastQueue";
 import { BookingRecordsDrawer } from "./PdfReader/BookingRecordsDrawer";
@@ -255,6 +256,12 @@ function PdfReader({ source }: { source?: PdfSource }) {
     handleLookupTyped(item.word);
   };
 
+  const [lessonBook, setLessonBook] = useState<{ file: File; lessonId: string } | null>(null);
+  const openBook = useCallback((file: File, lessonId?: string) => {
+    setLessonBook(lessonId ? { file, lessonId } : null);
+    handleFileChange(file);
+  }, [handleFileChange]);
+
   // Streaming definition updates must not invalidate PdfViewer's memoized pages.
   const uploadArea = useMemo(() => {
     const handleClearCache = async () => {
@@ -289,9 +296,13 @@ function PdfReader({ source }: { source?: PdfSource }) {
   const headerActions = useMemo(() => (
     <div className="flex flex-wrap items-center gap-2">
       {uploadArea}
-      {selectedFile && <SaveToSpeakingButton file={selectedFile} onNotify={addToast} />}
+      <BookshelfPicker iconOnly className="btn btn-ghost btn-sm btn-square pointer-coarse:size-11" onPick={openBook} />
+      {selectedFile && (
+        <SaveToSpeakingButton file={selectedFile} onNotify={addToast}
+          lessonId={lessonBook?.file === selectedFile ? lessonBook.lessonId : undefined} />
+      )}
     </div>
-  ), [uploadArea, selectedFile, addToast]);
+  ), [uploadArea, selectedFile, openBook, lessonBook, addToast]);
 
   // One prop bag, one source of truth: whichever shell is mounted receives the
   // exact same panel state.
@@ -331,6 +342,7 @@ function PdfReader({ source }: { source?: PdfSource }) {
       {!pdfUrl && (
         <div className="relative shrink-0">
           {uploadArea}
+          <BookshelfPicker className="btn btn-ghost min-h-11 gap-2" onPick={openBook} />
         </div>
       )}
 

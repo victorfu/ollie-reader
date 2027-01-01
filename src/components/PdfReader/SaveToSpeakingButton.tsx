@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, Save } from "lucide-react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useLessonUpload } from "../../hooks/useLessonUpload";
 import type { ToastItem } from "../../hooks/useToastQueue";
+import { Tooltip } from "../common/Tooltip";
 import { isLessonMaterial } from "../../utils/oikidMaterialName";
 
 interface SaveToSpeakingButtonProps {
   file: File;
+  /** Set when the PDF was opened from this lesson. */
+  lessonId?: string;
   onNotify: (message: string, type: ToastItem["type"], duration?: number) => void;
 }
 
-const buttonClass = "btn btn-ghost btn-sm gap-1.5 pointer-coarse:min-h-11";
+const buttonClass = "btn btn-ghost btn-sm btn-square pointer-coarse:size-11";
 
-/** Saves the open PDF as a speaking lesson. The upload carries on if the reader is left. */
-export function SaveToSpeakingButton({ file, onNotify }: SaveToSpeakingButtonProps) {
+/** Saves the open PDF to the bookshelf, which is the list of speaking lessons. The upload carries on if the reader is left. */
+export function SaveToSpeakingButton({ file, lessonId, onNotify }: SaveToSpeakingButtonProps) {
   const { t } = useLanguage();
   const { items, enqueue } = useLessonUpload();
   // Compared by identity: another PDF may have the same name.
@@ -36,12 +39,15 @@ export function SaveToSpeakingButton({ file, onNotify }: SaveToSpeakingButtonPro
 
   const item = submitted === file ? items.find(({ fileName }) => fileName === file.name) : undefined;
 
-  if (item?.state === "done" && item.lessonId) {
+  const savedAs = lessonId ?? (item?.state === "done" ? item.lessonId : undefined);
+  if (savedAs) {
     return (
-      <Link to={`/speaking/${item.lessonId}`} className={`${buttonClass} text-accent`}>
-        <GraduationCap size={16} aria-hidden />
-        {t("reader.speaking.open")}
-      </Link>
+      <Tooltip content={t("reader.speaking.open")} position="bottom">
+        <Link to={`/speaking/${savedAs}`} className={`${buttonClass} bg-accent-tint text-accent`}
+          aria-label={t("reader.speaking.open")}>
+          <GraduationCap size={18} aria-hidden />
+        </Link>
+      </Tooltip>
     );
   }
 
@@ -53,12 +59,15 @@ export function SaveToSpeakingButton({ file, onNotify }: SaveToSpeakingButtonPro
     enqueue([file]);
   };
 
+  const label = t(busy ? `speaking.queue.${item.state}` : "reader.speaking.save");
   return (
-    <button type="button" className={buttonClass} disabled={busy} onClick={save}>
-      {busy
-        ? <span className="loading loading-spinner loading-xs" aria-hidden />
-        : <GraduationCap size={16} aria-hidden />}
-      <span aria-live="polite">{t(busy ? `speaking.queue.${item.state}` : "reader.speaking.save")}</span>
-    </button>
+    <Tooltip content={label} position="bottom">
+      <button type="button" className={buttonClass} disabled={busy} onClick={save} aria-label={label}>
+        {busy
+          ? <span className="loading loading-spinner loading-xs" aria-hidden />
+          : <Save size={18} aria-hidden />}
+      </button>
+      <span role="status" className="sr-only">{busy && label}</span>
+    </Tooltip>
   );
 }

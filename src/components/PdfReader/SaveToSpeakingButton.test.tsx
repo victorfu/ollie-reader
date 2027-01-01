@@ -33,7 +33,7 @@ it("saves the open PDF, shows progress, then links to the lesson", () => {
   expect(upload.enqueue).toHaveBeenCalledWith([file]);
   render(file, { fileName: "story.pdf", state: "uploading" });
   expect(button().disabled).toBe(true);
-  expect(button().textContent).toBe("上傳中");
+  expect(button().getAttribute("aria-label")).toBe("上傳中");
   const done: UploadItem = { fileName: "story.pdf", state: "done", lessonId: "story" };
   render(file, done);
   expect(host.querySelector("a")?.getAttribute("href")).toBe("/speaking/story");
@@ -42,7 +42,7 @@ it("saves the open PDF, shows progress, then links to the lesson", () => {
   expect(notify.mock.calls[0][1]).toBe("success");
   // Another PDF with the same name has not been saved.
   render(pdf(), done);
-  expect(button().textContent).toBe("存到口說課");
+  expect(button().getAttribute("aria-label")).toBe("存到書櫃");
 });
 
 it("says when the lesson already exists, and explains a failure that can be retried", () => {
@@ -55,6 +55,11 @@ it("says when the lesson already exists, and explains a failure that can be retr
   expect(upload.enqueue).toHaveBeenCalledTimes(2);
   render(file, { fileName: "story.pdf", state: "done", lessonId: "story", existing: true });
   expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("已有"), "info");
+});
+
+it("links straight to the lesson a book was opened from", () => {
+  act(() => root.render(<MemoryRouter><SaveToSpeakingButton file={pdf()} lessonId="l1" onNotify={notify} /></MemoryRouter>));
+  expect(host.querySelector("a")?.getAttribute("href")).toBe("/speaking/l1");
 });
 
 it("does not save a review sheet over its lesson", () => {

@@ -78,6 +78,7 @@ function fromLessonData(id: string, data: DocumentData, pageTexts: string[]): Sp
     titleEn: data.titleEn,
     titleZh: data.titleZh,
     sourceFileName: data.sourceFileName ?? "",
+    pdfFileId: data.pdfFileId,
     pageCount: data.pageCount ?? 0,
     coverPath: data.coverPath,
     pagePaths: data.pagePaths ?? [],
@@ -158,6 +159,10 @@ export async function saveLesson(lesson: SpeakingLesson): Promise<void> {
 /** Status transition only; never rewrites the rest of the doc. */
 export async function setLessonStatus(lessonId: string, status: SpeakingLesson["status"]): Promise<void> {
   await updateDoc(lessonDoc(requireUid(), lessonId), { status });
+}
+
+export async function linkLessonPdf(lessonId: string, pdfFileId: string): Promise<void> {
+  await updateDoc(lessonDoc(requireUid(), lessonId), { pdfFileId });
 }
 
 export async function markLessonReady(

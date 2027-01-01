@@ -12,7 +12,7 @@ export function UploadQueue({ items }: { items: UploadItem[] }) {
   const failed = items.filter((i) => i.state === "failed").length;
   const processed = items.filter((i) => i.state === "done").length + failed;
   const long = items.length > MAX_LISTED;
-  const listed = long ? items.filter((i) => i.state !== "done" && i.state !== "queued") : items;
+  const listed = long ? items.filter((i) => (i.state !== "done" || i.fileNotSaved) && i.state !== "queued") : items;
   return (
     <div className="space-y-2">
       {long && (
@@ -30,7 +30,7 @@ export function UploadQueue({ items }: { items: UploadItem[] }) {
             )}
             <span className="min-w-0 flex-1 truncate">{item.fileName}</span>
             <span className="shrink-0 text-xs text-muted-foreground" title={item.error}>
-              <T k={`speaking.queue.${item.state}`} />
+              <T k={item.fileNotSaved ? "speaking.queue.fileNotSaved" : `speaking.queue.${item.state}`} />
             </span>
           </li>
         ))}
