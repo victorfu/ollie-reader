@@ -19,6 +19,8 @@ export interface UploadItem {
   lessonId?: string;
   state: "queued" | "rendering" | "uploading" | "preparing" | "done" | "failed";
   error?: string;
+  /** The lesson was already there, so this file was not uploaded. */
+  existing?: boolean;
 }
 
 type Job =
@@ -114,7 +116,7 @@ export function useLessonUpload() {
         const existing = await getLesson(meta.lessonId);
         if (existing && (existing.status === "ready" || existing.pagePaths.length > 0)) {
           await addClassToLesson(meta.lessonId, meta.classId, meta.classDate);
-          patch(fileName, { state: "done" });
+          patch(fileName, { state: "done", existing: true });
           return;
         }
 

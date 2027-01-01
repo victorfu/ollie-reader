@@ -16,6 +16,7 @@ import { useRecentWords } from "../hooks/useRecentWords";
 import { useAuth } from "../hooks/useAuth";
 import { useSettings } from "../hooks/useSettings";
 import { useVocabularySearch } from "../hooks/useVocabularySearch";
+import { SaveToSpeakingButton } from "./PdfReader/SaveToSpeakingButton";
 import { UploadArea } from "./PdfReader/UploadArea";
 import { PdfViewer } from "./PdfReader/PdfViewer";
 import { SelectionToolbar } from "./PdfReader/SelectionToolbar";
@@ -285,6 +286,13 @@ function PdfReader({ source }: { source?: PdfSource }) {
     );
   }, [selectedFile, speechSupported, pdfUrl, handleFileChange, clearPdfCache, isClearingCache, addToast, t]);
 
+  const headerActions = useMemo(() => (
+    <div className="flex flex-wrap items-center gap-2">
+      {uploadArea}
+      {selectedFile && <SaveToSpeakingButton file={selectedFile} onNotify={addToast} />}
+    </div>
+  ), [uploadArea, selectedFile, addToast]);
+
   // One prop bag, one source of truth: whichever shell is mounted receives the
   // exact same panel state.
   const wordPanelProps = {
@@ -373,7 +381,7 @@ function PdfReader({ source }: { source?: PdfSource }) {
               speakingText={speakingText}
               initialScrollPosition={initialScrollPosition}
               onScrollPositionChange={saveScrollPosition}
-              headerActions={uploadArea}
+              headerActions={headerActions}
             />
           </div>
 

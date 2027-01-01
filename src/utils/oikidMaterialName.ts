@@ -54,6 +54,15 @@ function slugify(title: string): string {
   return slug || `m-${shortHash(title)}`;
 }
 
+/** Names in any format: "動物 Unit 1" and "食物 Unit 1" differ only in what a slug drops. */
+function freeNameId(title: string): string {
+  const slug = slugify(title);
+  const name = title.normalize("NFC");
+  return /[a-z0-9]/i.test(title) && /[^\x20-\x7E]/.test(name.replace(/[^\p{L}\p{N}]/gu, ""))
+    ? `${slug}-${shortHash(name)}`
+    : slug;
+}
+
 function splitTitle(raw: string): { titleEn: string; titleZh?: string } {
   const idx = raw.indexOf(" - ");
   if (idx < 0) return { titleEn: raw.trim() };
@@ -71,7 +80,7 @@ export function parseMaterialFileName(fileName: string, now: Date): ParsedMateri
   const m = OIKID_NAME.exec(fileName);
   if (!m) {
     const titleEn = fileName.replace(/\.pdf$/i, "").trim();
-    return { lessonId: slugify(titleEn), classDate: formatLocal(now), category: "other", titleEn };
+    return { lessonId: freeNameId(titleEn), classDate: formatLocal(now), category: "other", titleEn };
   }
 
   const [, date, time, classId, rest] = m;

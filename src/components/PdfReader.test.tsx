@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,9 +87,12 @@ vi.mock("../hooks/useBookingRecords", () => ({
 }));
 
 vi.mock("./PdfReader/PdfViewer", () => ({
-  PdfViewer: ({ url }: { url: string }) => (
-    <div data-testid="pdf-viewer" data-url={url} />
+  PdfViewer: ({ url, headerActions }: { url: string; headerActions: ReactNode }) => (
+    <div data-testid="pdf-viewer" data-url={url}>{headerActions}</div>
   ),
+}));
+vi.mock("./PdfReader/SaveToSpeakingButton", () => ({
+  SaveToSpeakingButton: ({ file }: { file: File }) => <div data-testid="save-to-speaking">{file.name}</div>,
 }));
 vi.mock("./PdfReader/UploadArea", () => ({ UploadArea: () => <div /> }));
 vi.mock("./PdfReader/BookingRecordsDrawer", () => ({
@@ -232,6 +235,11 @@ describe("PdfReader PDF-only state", () => {
     expect(host.querySelector('[data-testid="pdf-viewer"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="selection-toolbar"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="開啟生詞本"]')).not.toBeNull();
+  });
+
+  it("offers to save the open PDF as a speaking lesson", () => {
+    act(() => root.render(<PdfReader />));
+    expect(host.querySelector('[data-testid="save-to-speaking"]')?.textContent).toBe("lesson.pdf");
   });
 
   it("starts previews in English even when Chinese is enabled in the word book", () => {

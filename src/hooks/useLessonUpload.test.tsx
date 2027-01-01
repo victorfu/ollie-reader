@@ -126,7 +126,7 @@ describe("useLessonUpload", () => {
     expect(m.addClassToLesson).toHaveBeenCalledWith(lessonId, "12345", "2026-11-01T10:00");
     expect(m.renderPdf).not.toHaveBeenCalled();
     expect(m.requestTopicCard).not.toHaveBeenCalled();
-    expect(latest.items[0].state).toBe("done");
+    expect(latest.items[0]).toMatchObject({ state: "done", existing: true });
   });
 
   it("a failed first prepare marks the lesson failed; retry prepares again from storage", async () => {

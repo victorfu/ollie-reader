@@ -72,6 +72,14 @@ describe("parseMaterialFileName", () => {
     expect(r.lessonId).toBe("my-notes");
   });
 
+  it("keeps apart free-form names that differ only in Chinese", () => {
+    const id = (name: string) => parseMaterialFileName(name, now).lessonId;
+    expect(id("動物 Unit 1.pdf")).toMatch(/^unit-1-[0-9a-z]+$/);
+    expect(id("動物 Unit 1.pdf")).toBe(id("動物 Unit 1.pdf"));
+    expect(id("動物 Unit 1.pdf")).not.toBe(id("食物 Unit 1.pdf"));
+    expect(id("Tom’s notes – 1.pdf")).toBe("toms-notes-1");
+  });
+
   it("falls back to a stable hash for CJK-only titles", () => {
     const a = parseMaterialFileName("筆記.pdf", now);
     const b = parseMaterialFileName("筆記.pdf", now);
