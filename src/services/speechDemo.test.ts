@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSpeechDemo, hasSpeechDemo, getPracticeAudio, getSentenceDemo, speechExcerpts } from "./speechDemo";
 
 const mocks = vi.hoisted(() => ({
-  hasDemo: vi.fn(), readDemo: vi.fn(), saveDemo: vi.fn(), demoPath: vi.fn(), DEMO_PROFILE: { natural: "natural:marin:v1", competition: "competition:marin:v2", dramatic: "dramatic:marin:v1" },
+  hasDemo: vi.fn(), removeDemo: vi.fn(), readDemo: vi.fn(), saveDemo: vi.fn(), demoPath: vi.fn(), DEMO_PROFILE: "natural:marin:v1",
   getAllSpeechSentences: vi.fn(), getFullSpeechText: vi.fn(), apiFetch: vi.fn(),
   ttsCache: { get: vi.fn(), set: vi.fn(), getCacheKey: vi.fn() },
 }));
@@ -26,9 +26,9 @@ beforeEach(() => {
     delete: (key: string | Request) => files.delete(typeof key === "string" ? key : key.url),
     keys: () => Array.from(files.keys()).map(url => ({ url })),
   }) });
-  mocks.demoPath.mockImplementation(async (uid, id, text, style) =>
-    uid === "u" && id === "s" && style === "competition" && (text === first + "\n" + last || text === sentence)
-      ? "demo.mp3" : JSON.stringify([uid, id, text, style]));
+  mocks.demoPath.mockImplementation(async (uid, id, text) =>
+    uid === "u" && id === "s" && (text === first + "\n" + last || text === sentence)
+      ? "demo.mp3" : JSON.stringify([uid, id, text]));
   mocks.getFullSpeechText.mockResolvedValue(first + "\n" + last);
   mocks.getAllSpeechSentences.mockResolvedValue([{ english: first }, { english: last }]);
   vi.stubGlobal("Worker", class {
@@ -58,7 +58,7 @@ it("combines the entire saved speech in order, independently of sentence playbac
   mocks.ttsCache.get.mockResolvedValueOnce(parts[0]).mockResolvedValueOnce(parts[1]);
   const { audio, source } = await createSpeechDemo("u", "s", new AbortController().signal, progress);
   expect(mocks.getAllSpeechSentences).toHaveBeenCalledWith("u", "s");
-  expect(mocks.ttsCache.getCacheKey).toHaveBeenCalledWith(last, 1, "openai", expect.stringContaining("competition"));
+  expect(mocks.ttsCache.getCacheKey).toHaveBeenCalledWith(last, 1, "openai", expect.stringContaining("natural"));
   expect(mocks.apiFetch).not.toHaveBeenCalled();
   expect(postMessage.mock.calls).toEqual([[[parts[0]]], [[parts[1]]]]);
   expect(terminate).toHaveBeenCalledTimes(2);
@@ -68,13 +68,13 @@ it("combines the entire saved speech in order, independently of sentence playbac
   expect(progress.mock.calls).toEqual([[0, 2, "assembling"], [1, 2, "assembling"], [2, 2, "encoding"]]);
 });
 
-it("uses authenticated competition synthesis and keeps completed sentences but never publishes an incomplete script", async () => {
+it("uses authenticated synthesis and keeps completed sentences but never publishes an incomplete script", async () => {
   mocks.ttsCache.get.mockResolvedValueOnce(new Blob(["cached"]));
   mocks.apiFetch.mockResolvedValueOnce(Response.json({ detail: "Denied" }, { status: 403 }));
   const { signal } = new AbortController();
   await expect(createSpeechDemo("u", "s", signal, vi.fn())).rejects.toThrow("Denied");
   expect(mocks.apiFetch).toHaveBeenCalledWith(expect.stringContaining("/api/openai/speech"), expect.objectContaining({
-    body: JSON.stringify({ text: last, style: "competition" }),
+    body: JSON.stringify({ text: last }),
     includeAuthToken: true, includeAppCheckToken: true, signal: expect.any(AbortSignal),
   }));
   expect(postMessage).toHaveBeenCalledOnce();
@@ -165,7 +165,7 @@ it("returns a stored sentence demo without calling the speech API", async () => 
   mocks.readDemo.mockResolvedValue(audio);
   const { signal } = new AbortController();
   expect(await sentenceDemo(sentence, signal)).toBe(audio);
-  expect(mocks.demoPath).toHaveBeenCalledWith("u", "s", sentence, "competition");
+  expect(mocks.demoPath).toHaveBeenCalledWith("u", "s", sentence);
   expect(mocks.readDemo).toHaveBeenCalledWith("demo.mp3", signal, undefined);
   expect(mocks.apiFetch).not.toHaveBeenCalled();
   expect(mocks.saveDemo).not.toHaveBeenCalled();
@@ -176,7 +176,7 @@ it("synthesizes a missing sentence once, then saves and returns the MP3", async 
   const audio = await sentenceDemo();
   expect(mocks.apiFetch).toHaveBeenCalledOnce();
   expect(mocks.apiFetch).toHaveBeenCalledWith(expect.stringContaining("/api/openai/speech"), expect.objectContaining({
-    body: JSON.stringify({ text: sentence, style: "competition" }),
+    body: JSON.stringify({ text: sentence }),
   }));
   expect(postMessage).toHaveBeenCalledOnce();
   expect(audio.type).toBe("audio/mpeg");
@@ -212,26 +212,9 @@ it("propagates abort from a sentence demo without synthesizing", async () => {
   expect(mocks.saveDemo).not.toHaveBeenCalled();
 });
 
-it("uses the same dramatic profile for each segment and the sentence demo", async () => {
-  mocks.apiFetch.mockImplementation(wavResponse);
-  const signal = new AbortController().signal;
-  await createSpeechDemo("u", "s", signal, vi.fn(), true, undefined, "dramatic");
-  await getSentenceDemo("u", "s", sentence, signal, "dramatic");
-  expect(mocks.demoPath.mock.calls.map(call => call[3])).toEqual(["dramatic", "dramatic", "dramatic", "dramatic"]);
-  expect(mocks.apiFetch.mock.calls.length).toBeGreaterThan(2);
-  for (const [, options] of mocks.apiFetch.mock.calls) expect(JSON.parse(options.body).style).toBe("dramatic");
-  for (const call of mocks.ttsCache.getCacheKey.mock.calls) expect(call[3]).toBe("dramatic:marin:v1:u");
-});
-
-it("uses the unstyled endpoint for a natural demo", async () => {
-  mocks.apiFetch.mockImplementation(wavResponse);
-  await getSentenceDemo("u", "s", sentence, new AbortController().signal, "natural");
-  expect(JSON.parse(mocks.apiFetch.mock.calls[0][1].body)).toEqual({ text: sentence });
-});
-
 it("only indicates generation after both cloud and local cache misses", async () => {
   const generating = vi.fn();
-  const play = (text: string) => getPracticeAudio("u", "s", text, new AbortController().signal, "dramatic", generating);
+  const play = (text: string) => getPracticeAudio("u", "s", text, new AbortController().signal, generating);
   mocks.readDemo.mockResolvedValueOnce(new Blob(["mp3"]));
   await play("Cloud.");
   mocks.ttsCache.get.mockResolvedValueOnce(new Blob(["wav"]));
@@ -250,9 +233,9 @@ const demo = (force = false, progress = vi.fn()) =>
 it("checks availability without downloading, encoding or synthesizing", async () => {
   mocks.hasDemo.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   const signal = new AbortController().signal;
-  expect(await hasSpeechDemo("u", "s", "natural", signal, "Hello")).toBe(true);
+  expect(await hasSpeechDemo("u", "s", signal, "Hello")).toBe(true);
   expect(mocks.getFullSpeechText).not.toHaveBeenCalled();
-  expect(await hasSpeechDemo("u", "s", "dramatic", signal)).toBe(false);
+  expect(await hasSpeechDemo("u", "s", signal)).toBe(false);
   expect(mocks.getFullSpeechText).toHaveBeenCalledOnce();
   expect(mocks.hasDemo).toHaveBeenCalledTimes(2);
   expect(mocks.readDemo).not.toHaveBeenCalled();
@@ -269,7 +252,7 @@ it("downloads once and reuses the complete MP3 even when remote storage is unava
   const progress = vi.fn();
   expect((await demo(false, progress)).source).toBe("cloud");
   expect(progress.mock.calls).toEqual([[0, 0, "downloading"]]);
-  expect(await hasSpeechDemo("u", "s", "competition", new AbortController().signal)).toBe(true);
+  expect(await hasSpeechDemo("u", "s", new AbortController().signal)).toBe(true);
   expect(mocks.hasDemo).not.toHaveBeenCalled();
   expect((await demo()).source).toBe("local");
   expect(mocks.readDemo).toHaveBeenCalledOnce();
@@ -314,18 +297,18 @@ it("only replaces the local MP3 after successful forced encoding", async () => {
   expect(mocks.saveDemo).toHaveBeenCalledTimes(3);
 });
 
-it.each(["natural", "competition", "dramatic"] as const)("shares %s clips across all three entry points and repeated lines", async style => {
+it("shares clips across all three entry points and repeated lines", async () => {
   mocks.apiFetch.mockImplementation(wavResponse);
   mocks.getAllSpeechSentences.mockResolvedValue([sentence, last, sentence].map(english => ({ english })));
   const signal = new AbortController().signal;
-  const line = () => getPracticeAudio("u", "s", sentence, signal, style);
-  const shadow = () => getSentenceDemo("u", "s", sentence, signal, style);
-  const full = (force = false) => createSpeechDemo("u", "s", signal, vi.fn(), force, undefined, style);
+  const line = () => getPracticeAudio("u", "s", sentence, signal);
+  const shadow = () => getSentenceDemo("u", "s", sentence, signal);
+  const full = (force = false) => createSpeechDemo("u", "s", signal, vi.fn(), force);
   await Promise.all([line(), shadow(), full()]);
   expect(mocks.apiFetch).toHaveBeenCalledTimes(2);
   expect(postMessage).toHaveBeenCalledTimes(2);
   expect(await (await full()).audio.text()).toBe("audioaudioaudio");
-  await getSentenceDemo("u", "s", last, signal, style);
+  await getSentenceDemo("u", "s", last, signal);
   await shadow();
   expect(mocks.apiFetch).toHaveBeenCalledTimes(2);
   await full(true);
@@ -354,24 +337,15 @@ it("only synthesizes the changed line after reordering or editing a script", asy
   expect(mocks.apiFetch).toHaveBeenCalledTimes(3);
 });
 
-it("preserves a legacy combined WAV without calling the paid endpoint", async () => {
-  mocks.getAllSpeechSentences.mockResolvedValue([{ english: "One." }, { english: "Two." }]);
-  mocks.ttsCache.get.mockResolvedValueOnce(new Blob(["legacy"]));
-  await demo();
-  expect(mocks.ttsCache.getCacheKey).toHaveBeenCalledWith("One. Two.", 1, "openai", expect.any(String));
-  expect(mocks.apiFetch).not.toHaveBeenCalled();
-});
-
-it("keeps failed sentence uploads locally and scopes clips by account and style", async () => {
+it("keeps failed sentence uploads locally and scopes clips by account", async () => {
   mocks.saveDemo.mockRejectedValue(new Error("offline"));
   mocks.apiFetch.mockImplementation(wavResponse);
   const signal = new AbortController().signal;
   await sentenceDemo();
-  await getPracticeAudio("u", "s", sentence, signal, "competition");
+  await getPracticeAudio("u", "s", sentence, signal);
   expect(mocks.apiFetch).toHaveBeenCalledOnce();
-  await getSentenceDemo("u2", "s", sentence, signal, "competition");
-  await getSentenceDemo("u", "s", sentence, signal, "dramatic");
-  expect(mocks.apiFetch).toHaveBeenCalledTimes(3);
+  await getSentenceDemo("u2", "s", sentence, signal);
+  expect(mocks.apiFetch).toHaveBeenCalledTimes(2);
 });
 
 it("keeps a dispatched WAV for an immediate retry after cancellation", async () => {
@@ -402,4 +376,41 @@ it("keeps complete scripts after caching a long run of individual lines", async 
   expect(await localDemo(folder + "/whole.mp3")).toBeNull();
   expect(await localDemo(folder + "/0.mp3")).toBeNull();
   expect(await localDemo(folder + "2/whole.mp3")).not.toBeNull();
+});
+
+it("regenerates a single clip despite saved audio, and keeps the old one if that fails", async () => {
+  mocks.apiFetch.mockImplementation(wavResponse);
+  const line = (force = false) =>
+    getPracticeAudio("u", "s", sentence, new AbortController().signal, undefined, force);
+  await line();
+  mocks.apiFetch.mockRejectedValueOnce(new Error("offline"));
+  await expect(line(true)).rejects.toThrow("offline");
+  await line();
+  expect(mocks.apiFetch).toHaveBeenCalledTimes(2);
+  expect(mocks.saveDemo).toHaveBeenCalledOnce();
+  const audio = await line(true);
+  expect(mocks.apiFetch).toHaveBeenCalledTimes(3);
+  expect(mocks.saveDemo).toHaveBeenLastCalledWith("demo.mp3", audio, true);
+});
+
+it("discards the joined recording when one clip is regenerated and rebuilds it without new synthesis", async () => {
+  const { removeLocalDemo } = await import("./speechDemoCache");
+  mocks.removeDemo.mockImplementation(removeLocalDemo);
+  mocks.apiFetch.mockImplementation(wavResponse);
+  await demo();
+  const play = (text: string, force = false) =>
+    getPracticeAudio("u", "s", text, new AbortController().signal, undefined, force);
+  await play(last);
+  expect(mocks.removeDemo).not.toHaveBeenCalled();
+  await play(last, true);
+  expect(mocks.removeDemo).toHaveBeenCalledExactlyOnceWith("demo.mp3");
+  expect(mocks.apiFetch).toHaveBeenCalledTimes(3);
+  expect((await demo()).source).toBe("saved");
+  expect(mocks.apiFetch).toHaveBeenCalledTimes(3);
+
+  // A script of one line is the clip itself, and a failed lookup still returns the audio.
+  mocks.getFullSpeechText.mockResolvedValueOnce(last).mockRejectedValueOnce(new Error("offline"));
+  await play(last, true);
+  expect((await play(last, true)).type).toBe("audio/mpeg");
+  expect(mocks.removeDemo).toHaveBeenCalledOnce();
 });

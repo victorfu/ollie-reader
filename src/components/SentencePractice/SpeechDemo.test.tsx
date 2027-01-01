@@ -20,7 +20,7 @@ it("names the demo after the speech title instead of the version name", async ()
     createdAt: new Date(), updatedAt: new Date(),
   };
   try {
-    await act(async () => root.render(<SpeechDemo style="dramatic" speech={speech} disabled={false} />));
+    await act(async () => root.render(<SpeechDemo speech={speech} disabled={false} />));
     expect(container.querySelector("dialog p")?.textContent).toBe("Why Is Being Nice So Hard?");
     expect(container.querySelector("select")).toBeNull();
     const dialog = container.querySelector("dialog")!;
@@ -28,7 +28,6 @@ it("names the demo after the speech title instead of the version name", async ()
     vi.mocked(createSpeechDemo).mockReturnValueOnce(new Promise(() => {}));
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="AI 示範 – 開始示範"]')!.click());
     expect(vi.mocked(createSpeechDemo).mock.calls[0][4]).toBe(false);
-    expect(vi.mocked(createSpeechDemo).mock.calls[0][6]).toBe("dramatic");
   } finally {
     act(() => root.unmount());
   }
@@ -44,7 +43,7 @@ it("switches between sentences and the full script without regenerating or repla
   function Harness() {
     const [paused, setPaused] = useState(false);
     const [index, navigate] = useState(1);
-    return <SpeechDemo speech={speech} style="dramatic" disabled={index >= 0}
+    return <SpeechDemo speech={speech} disabled={index >= 0}
       sequence={{ index, paused, onLookupChange: vi.fn(), togglePause: () => setPaused(!paused), sentences, navigate, stop: () => navigate(-1), phase: "playing", getWordDefinition: vi.fn() }} />;
   }
   const mode = (name: string) => Array.from(container.querySelectorAll("dialog[open] button"))
@@ -87,26 +86,26 @@ it("switches between sentences and the full script without regenerating or repla
   }
 });
 
-it("checks the selected style without generating and only forces after confirmation", async () => {
+it("checks for a saved demo without generating and only forces after confirmation", async () => {
   vi.useFakeTimers();
   const container = document.createElement("div");
   const root = createRoot(container);
   const speech = { id: "s", userId: "u", name: "Sample", createdAt: new Date(), updatedAt: new Date() };
   const sentences = [{ ...speech, speechId: "s", english: "Hello.", chinese: "" }];
-  const sequence = { index: -1, paused: false, onLookupChange: vi.fn(), togglePause: vi.fn(), sentences, phase: undefined, navigate: vi.fn(), stop: vi.fn(), getWordDefinition: vi.fn() };
-  const render = async (style: "natural" | "dramatic", hasMore: boolean) => {
-    act(() => root.render(<SpeechDemo speech={speech} style={style} sequence={sequence} hasMore={hasMore} disabled={false} />));
+  const sequence = () => ({ index: -1, paused: false, onLookupChange: vi.fn(), togglePause: vi.fn(), sentences, phase: undefined, navigate: vi.fn(), stop: vi.fn(), getWordDefinition: vi.fn() });
+  const render = async (hasMore: boolean) => {
+    act(() => root.render(<SpeechDemo speech={speech} sequence={{ ...sequence(), sentences: [...sentences] }} hasMore={hasMore} disabled={false} />));
     await act(async () => vi.advanceTimersByTimeAsync(200));
   };
   const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
   vi.mocked(hasSpeechDemo).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   vi.mocked(createSpeechDemo).mockReset().mockReturnValue(new Promise(() => {}));
   try {
-    await render("natural", false);
+    await render(false);
     expect(container.querySelector('button[aria-label="AI 示範 – 播放已有示範"]')).not.toBeNull();
-    expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", "natural", expect.any(AbortSignal), "Hello.");
-    await render("dramatic", true);
-    expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", "dramatic", expect.any(AbortSignal), undefined);
+    expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", expect.any(AbortSignal), "Hello.");
+    await render(true);
+    expect(hasSpeechDemo).toHaveBeenLastCalledWith("u", "s", expect.any(AbortSignal), undefined);
     expect(container.querySelector('button[aria-label="AI 示範 – 產生新示範"]')).not.toBeNull();
     const force = () => Array.from(container.querySelectorAll("dialog button"))
       .find(button => button.textContent === "強制重新產生") as HTMLButtonElement;

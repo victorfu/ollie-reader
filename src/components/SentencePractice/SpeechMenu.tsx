@@ -1,17 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MoreHorizontal, type LucideIcon } from "lucide-react";
-import { useLanguage } from "../../hooks/useLanguage";
+
+// Room for the longest menu; less than this below the button opens it upwards.
+const MENU_SPACE = 320;
 
 interface SpeechMenuProps {
+  label: string;
+  icon?: LucideIcon;
   /** The menu button, which takes focus back after an action elsewhere on the page. */
   triggerRef: RefObject<HTMLButtonElement | null>;
   children: (close: () => void) => ReactNode;
 }
 
-/** Occasional actions for the whole speech. Items stay mounted so closing never cancels their work. */
-export function SpeechMenu({ triggerRef, children }: SpeechMenuProps) {
-  const { t } = useLanguage();
+/** Occasional actions for a speech or one of its sentences. Items stay mounted so closing never cancels their work. */
+export function SpeechMenu({ label, icon: Icon = MoreHorizontal, triggerRef, children }: SpeechMenuProps) {
   const [open, setOpen] = useState(false);
+  const [above, setAbove] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
   const close = () => setOpen(false);
@@ -41,18 +45,22 @@ export function SpeechMenu({ triggerRef, children }: SpeechMenuProps) {
         ref={triggerRef}
         type="button"
         aria-expanded={open}
-        aria-label={t("practice.speech.more")}
-        title={t("practice.speech.more")}
-        onClick={() => setOpen(value => !value)}
+        aria-label={label}
+        title={label}
+        onClick={event => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          setAbove(window.innerHeight - rect.bottom < MENU_SPACE && rect.top > MENU_SPACE);
+          setOpen(!open);
+        }}
         className="btn btn-circle btn-ghost size-11 text-base-content/75"
       >
-        <MoreHorizontal size={20} aria-hidden />
+        <Icon size={20} aria-hidden />
       </button>
       <div
         role="group"
-        aria-label={t("practice.speech.more")}
+        aria-label={label}
         hidden={!open}
-        className="absolute top-full right-0 z-50 mt-1 w-48 rounded-xl border border-border-hairline bg-base-100 p-1 shadow-floating"
+        className={`absolute right-0 z-50 w-48 rounded-xl border border-border-hairline bg-base-100 p-1 shadow-floating ${above ? "bottom-full mb-1" : "top-full mt-1"}`}
       >
         {children(close)}
       </div>

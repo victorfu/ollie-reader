@@ -1,14 +1,9 @@
-import { removeLocalDemos } from "./speechDemoCache";
-import type { SpeechStyle } from "../types/sentencePractice";
+import { removeLocalDemo, removeLocalDemos } from "./speechDemoCache";
 import { supabase, STORAGE_BUCKET } from "../utils/supabaseClient";
 
 // Bump the version when the server's delivery instructions change, so demos
 // made with the old ones are not served from the cache or storage.
-export const DEMO_PROFILE: Record<SpeechStyle, string> = {
-  competition: "competition:marin:v2",
-  dramatic: "dramatic:marin:v1",
-  natural: "natural:marin:v1",
-};
+export const DEMO_PROFILE = "natural:marin:v1";
 
 function demoFolder(userId: string, speechId: string) {
   if (![userId, speechId].every(id => id && !/[\\/]/.test(id) && id !== "." && id !== "..")) {
@@ -18,8 +13,8 @@ function demoFolder(userId: string, speechId: string) {
 }
 
 // The title and download date do not affect what the listener hears.
-export async function demoPath(userId: string, speechId: string, text: string, style: SpeechStyle = "competition") {
-  const bytes = new TextEncoder().encode(JSON.stringify([DEMO_PROFILE[style], text]));
+export async function demoPath(userId: string, speechId: string, text: string) {
+  const bytes = new TextEncoder().encode(JSON.stringify([DEMO_PROFILE, text]));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
   return `${demoFolder(userId, speechId)}/${hash}.mp3`;
@@ -57,6 +52,12 @@ export async function saveDemo(path: string, audio: Blob, force: boolean) {
   const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(path, audio, {
     contentType: "audio/mpeg", cacheControl: "0", upsert: force,
   });
+  if (error) throw error;
+}
+
+export async function removeDemo(path: string) {
+  await removeLocalDemo(path);
+  const { error } = await supabase.storage.from(STORAGE_BUCKET).remove([path]);
   if (error) throw error;
 }
 

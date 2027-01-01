@@ -11,13 +11,12 @@ vi.mock("../../hooks/useSpeechState", () => ({
   .IS_REACT_ACT_ENVIRONMENT = true;
 
 const container = document.createElement("div");
-const writeText = vi.fn();
+const onCopy = vi.fn();
 let root: Root;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  writeText.mockReset();
-  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  onCopy.mockReset();
   root = createRoot(container);
   act(() => {
     root.render(
@@ -29,6 +28,7 @@ beforeEach(() => {
             createdAt: new Date(), updatedAt: new Date(),
           }}
           onPlay={vi.fn()}
+          onCopy={() => onCopy(index)}
           onEdit={vi.fn()}
           onDelete={vi.fn()}
           isProcessing={false}
@@ -41,69 +41,63 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
-  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-const buttons = () => container.querySelectorAll<HTMLButtonElement>(
-  'button[aria-label="複製英文句子"]',
-);
-
-it("copies only the selected sentence, preserving punctuation and spacing", async () => {
-  expect(buttons()).toHaveLength(2);
-  await act(async () => buttons()[1].click());
-  expect(writeText).toHaveBeenCalledExactlyOnceWith("I’m ready,  are you?");
-  expect(container.textContent).toContain("已複製英文句子");
-  act(() => vi.advanceTimersByTime(2500));
-  expect(container.textContent).not.toContain("已複製英文句子");
-});
-
-it("reports denied clipboard access and allows a retry", async () => {
-  writeText.mockRejectedValueOnce(new Error("Denied"));
-  await act(async () => buttons()[0].click());
-  expect(container.textContent).toContain("複製失敗");
-  await act(async () => buttons()[0].click());
-  expect(container.textContent).toContain("已複製英文句子");
-});
-
 const more = () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="更多動作"]');
-const actions = (index: number) => more()[index].parentElement!.querySelector('[role="group"]')!;
+const actions = (index: number) => more()[index].parentElement!.querySelector<HTMLElement>('[role="group"]')!;
+const item = (name: string, index = 0) =>
+  [...actions(index).querySelectorAll("button")].find(button => button.textContent === name);
 
-it("keeps touch actions behind one button until it is opened", async () => {
+it("keeps every action except play behind one menu until it is opened", () => {
   expect(more()).toHaveLength(2);
-  expect(more()[0].getAttribute("aria-expanded")).toBe("false");
-  expect(actions(0).className).toContain("sentence-menu:hidden");
-  expect(actions(0).querySelectorAll("button")).toHaveLength(3);
+  expect(actions(0).hidden).toBe(true);
 
-  await act(async () => more()[0].click());
+  act(() => more()[0].click());
   expect(more()[0].getAttribute("aria-expanded")).toBe("true");
-  expect(actions(0).className).not.toContain("sentence-menu:hidden");
-  expect(more()[1].getAttribute("aria-expanded")).toBe("false");
+  expect(actions(0).hidden).toBe(false);
+  expect(actions(1).hidden).toBe(true);
 
-  await act(async () => {
+  act(() => {
     actions(0).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
-  expect(more()[0].getAttribute("aria-expanded")).toBe("false");
+  expect(actions(0).hidden).toBe(true);
+  act(() => more()[0].click());
+  act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+  expect(actions(0).hidden).toBe(true);
 });
 
-it("keeps the touch menu open to confirm a copy and closes it on an outside tap", async () => {
-  await act(async () => more()[0].click());
-  await act(async () => buttons()[0].click());
-  expect(more()[0].getAttribute("aria-expanded")).toBe("true");
-  expect(container.textContent).toContain("已複製英文句子");
-  await act(async () => {
-    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-  });
-  expect(more()[0].getAttribute("aria-expanded")).toBe("false");
+it("reveals the menu button on hover, keyboard focus or while open, for mouse users only", () => {
+  const classes = more()[0].parentElement!.parentElement!.classList;
+  expect(more()[0].closest(".group")).not.toBeNull();
+  expect(classes).not.toContain("opacity-0");
+  for (const name of ["opacity-0", "group-hover:opacity-100", "has-[:focus-visible]:opacity-100", "has-[[aria-expanded=true]]:opacity-100"]) {
+    expect(classes).toContain("pointer-fine:" + name);
+  }
 });
 
-it("reveals mouse actions on hover or keyboard focus only", () => {
-  const card = more()[0].closest(".group")!;
-  expect(card).not.toBeNull();
-  expect(actions(0).className).toContain("pointer-fine:opacity-0");
-  expect(actions(0).className).toContain("pointer-fine:group-hover:opacity-100");
-  expect(actions(0).className).toContain("pointer-fine:focus-within:opacity-100");
-  expect(more()[0].className).toContain("pointer-fine:hidden");
+it("copies only the selected sentence and closes the menu", () => {
+  act(() => more()[1].click());
+  act(() => item("複製英文句子", 1)!.click());
+  expect(onCopy.mock.calls).toEqual([[1]]);
+  expect(actions(1).hidden).toBe(true);
+});
+
+it("offers regeneration only when supported and blocks it while audio is pending", () => {
+  expect(item("強制重新產生語音")).toBeUndefined();
+  const onRegenerate = vi.fn();
+  const render = (phase?: "generating") => act(() => root.render(
+    <SentenceCard sentence={{
+      id: "x", english: "Hello", chinese: "", userId: "u", speechId: "s",
+      createdAt: new Date(), updatedAt: new Date(),
+    }} phase={phase} onRegenerate={onRegenerate} onCopy={vi.fn()} onPlay={vi.fn()} onEdit={vi.fn()}
+      onDelete={vi.fn()} isProcessing={false} getWordDefinition={vi.fn()} />,
+  ));
+  render();
+  act(() => item("強制重新產生語音")!.click());
+  expect(onRegenerate).toHaveBeenCalledOnce();
+  render("generating");
+  expect(item("強制重新產生語音")!.disabled).toBe(true);
 });
 
 it("hides the Chinese translation unless it is switched on", () => {
@@ -115,6 +109,7 @@ it("hides the Chinese translation unless it is switched on", () => {
       }}
       showChinese={showChinese}
       onPlay={vi.fn()}
+      onCopy={vi.fn()}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
       isProcessing={false}
@@ -134,10 +129,10 @@ it("defers deletion for five seconds, supports undo and cancels on unmount", asy
     <SentenceCard key={id} sentence={{
       id, english: "Hello", chinese: "", userId: "u", speechId: "s",
       createdAt: new Date(), updatedAt: new Date(),
-    }} onPlay={vi.fn()} onEdit={vi.fn()} onDelete={onDelete}
+    }} onPlay={vi.fn()} onCopy={vi.fn()} onEdit={vi.fn()} onDelete={onDelete}
       isProcessing={false} getWordDefinition={vi.fn()} />,
   ));
-  const remove = () => act(() => container.querySelector<HTMLButtonElement>('button[aria-label="刪除"]')!.click());
+  const remove = () => act(() => item("刪除")!.click());
   render("a");
   remove();
   act(() => vi.advanceTimersByTime(4999));

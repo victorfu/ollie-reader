@@ -1,8 +1,7 @@
-import type { SpeechStyle } from "../types/sentencePractice";
 import { API_BASE_URL } from "../constants/api";
 import { apiFetch } from "../utils/apiUtil";
 import { getFullSpeechText, getAllSpeechSentences } from "./sentencePracticeService";
-import { DEMO_PROFILE, demoPath, hasDemo, readDemo, saveDemo } from "./speechDemoStorage";
+import { DEMO_PROFILE, demoPath, hasDemo, readDemo, removeDemo, saveDemo } from "./speechDemoStorage";
 import { cacheDemo, localDemo, withDemoLock, type DemoKind } from "./speechDemoCache";
 import { logger } from "../utils/logger";
 import { ttsCache } from "./ttsCache";
@@ -45,15 +44,15 @@ export function speechExcerpts(text: string): string[] {
   return excerpts;
 }
 
-function wavKey(userId: string, text: string, style: SpeechStyle) {
-  return ttsCache.getCacheKey(text, 1, "openai", `${DEMO_PROFILE[style]}:${userId}`);
+function wavKey(userId: string, text: string) {
+  return ttsCache.getCacheKey(text, 1, "openai", `${DEMO_PROFILE}:${userId}`);
 }
 
 async function synthesize(
-  userId: string, text: string, signal: AbortSignal, force: boolean, style: SpeechStyle,
+  userId: string, text: string, signal: AbortSignal, force: boolean,
   onGenerate?: () => void,
 ) {
-  const key = wavKey(userId, text, style);
+  const key = wavKey(userId, text);
   const cached = force ? null : await ttsCache.get(key);
   signal.throwIfAborted();
   if (cached) return cached;
@@ -66,7 +65,7 @@ async function synthesize(
     includeAuthToken: true,
     includeAppCheckToken: true,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(style === "natural" ? { text } : { text, style }),
+    body: JSON.stringify({ text }),
     signal: AbortSignal.timeout(180_000),
   });
   if (!response.ok) {
@@ -114,11 +113,11 @@ export interface DemoResult {
 export type DemoStage = "loading" | "downloading" | "assembling" | "generating" | "encoding";
 
 export async function hasSpeechDemo(
-  userId: string, speechId: string, style: SpeechStyle, signal: AbortSignal, loadedText?: string,
+  userId: string, speechId: string, signal: AbortSignal, loadedText?: string,
 ) {
   const text = loadedText ?? await getFullSpeechText(userId, speechId);
   signal.throwIfAborted();
-  const path = await demoPath(userId, speechId, text, style);
+  const path = await demoPath(userId, speechId, text);
   const local = await localDemo(path);
   signal.throwIfAborted();
   return !!local || hasDemo(path, signal);
@@ -129,7 +128,6 @@ type Progress = (done: number, total: number, stage: DemoStage) => void;
 interface DemoContext {
   userId: string;
   speechId: string;
-  style: SpeechStyle;
   signal: AbortSignal;
 }
 
@@ -199,16 +197,34 @@ async function encodeLine(ctx: DemoContext, text: string, force: boolean, onGene
   const parts: Blob[] = [];
   for (const excerpt of speechExcerpts(text)) {
     ctx.signal.throwIfAborted();
-    parts.push(await synthesize(ctx.userId, excerpt, ctx.signal, force, ctx.style, onGenerate));
+    parts.push(await synthesize(ctx.userId, excerpt, ctx.signal, force, onGenerate));
   }
   ctx.signal.throwIfAborted();
   if (!parts.length) throw new Error("Empty sentence");
   return encodeMp3(parts, ctx.signal);
 }
 
-async function sentenceClip(ctx: DemoContext, text: string, onGenerate?: () => void, onDownload?: () => void) {
-  const path = await demoPath(ctx.userId, ctx.speechId, text, ctx.style);
-  return resolveMp3({ path, kind: "clip" }, ctx.signal, false, () => encodeLine(ctx, text, false, onGenerate), onDownload);
+// The full recording is only these clips joined together. Discard it when one is
+// replaced, so the next demo is assembled from the new clip.
+async function discardScript(ctx: DemoContext, clipPath: string) {
+  try {
+    const text = await getFullSpeechText(ctx.userId, ctx.speechId);
+    const path = await demoPath(ctx.userId, ctx.speechId, text);
+    if (path !== clipPath) await removeDemo(path);
+  } catch (error) {
+    logger.warn("Could not discard the outdated speech demo", error);
+  }
+}
+
+async function sentenceClip(
+  ctx: DemoContext, text: string, onGenerate?: () => void, onDownload?: () => void, force = false,
+) {
+  const path = await demoPath(ctx.userId, ctx.speechId, text);
+  return resolveMp3({ path, kind: "clip" }, ctx.signal, force, async () => {
+    const audio = await encodeLine(ctx, text, force, onGenerate);
+    if (force) await discardScript(ctx, path);
+    return audio;
+  }, onDownload);
 }
 
 export async function createSpeechDemo(
@@ -218,7 +234,6 @@ export async function createSpeechDemo(
   progress: Progress,
   force = false,
   uploading?: () => void,
-  style: SpeechStyle = "competition",
 ): Promise<DemoResult> {
   signal.throwIfAborted();
   const sentences = await getAllSpeechSentences(userId, speechId);
@@ -228,27 +243,9 @@ export async function createSpeechDemo(
   const text = script.join("\n");
   const lines = script.filter(line => line.trim());
   if (!lines.length) throw new Error("Empty speech");
-  const path = await demoPath(userId, speechId, text, style);
-  const ctx = { userId, speechId, signal, style };
+  const path = await demoPath(userId, speechId, text);
+  const ctx = { userId, speechId, signal };
   const result = await resolveMp3({ path, kind: "script" }, signal, force, async () => {
-    // Earlier versions sometimes cached several lines as one WAV. Reuse a
-    // complete set if the corresponding MP3 was never uploaded.
-    if (!force && lines.length > 1) {
-      const legacy = speechExcerpts(text);
-      if (legacy.length < lines.length) {
-        const parts: Blob[] = [];
-        for (const excerpt of legacy) {
-          const cached = await ttsCache.get(wavKey(userId, excerpt, style));
-          signal.throwIfAborted();
-          if (!cached) break;
-          parts.push(cached);
-        }
-        if (parts.length === legacy.length) {
-          progress(parts.length, parts.length, "encoding");
-          return encodeMp3(parts, signal);
-        }
-      }
-    }
     const clips = new Map<string, Blob>();
     for (const [index, line] of lines.entries()) {
       progress(index, lines.length, "assembling");
@@ -271,7 +268,7 @@ export async function createSpeechDemo(
       // A failed synthesis must not replace any previous sentence recording.
       for (const [line, clip] of clips) {
         if (line === text) continue;
-        const linePath = await demoPath(userId, speechId, line, style);
+        const linePath = await demoPath(userId, speechId, line);
         await withDemoLock(linePath, signal, () => persist({ path: linePath, kind: "clip" }, clip, true, signal));
       }
     }
@@ -285,20 +282,19 @@ export async function getSentenceDemo(
   speechId: string,
   text: string,
   signal: AbortSignal,
-  style: SpeechStyle = "competition",
 ): Promise<Blob> {
   signal.throwIfAborted();
   if (text.length > SHADOWING_MAX_CHARS) throw new Error("Sentence is too long");
-  return getPracticeAudio(userId, speechId, text, signal, style);
+  return getPracticeAudio(userId, speechId, text, signal);
 }
 
 // Regular practice can contain longer lines than the recording exercise allows.
 export async function getPracticeAudio(
-  userId: string, speechId: string, text: string, signal: AbortSignal, style: SpeechStyle,
-  onGenerate?: () => void,
+  userId: string, speechId: string, text: string, signal: AbortSignal,
+  onGenerate?: () => void, force = false,
 ): Promise<Blob> {
   signal.throwIfAborted();
-  const result = await sentenceClip({ userId, speechId, signal, style }, text, onGenerate);
+  const result = await sentenceClip({ userId, speechId, signal }, text, onGenerate, undefined, force);
   signal.throwIfAborted();
   return result.audio;
 }

@@ -685,18 +685,3 @@ it("releases paused browser speech when stopping", async () => {
   act(() => speech().stopSpeaking());
   expect(resume).toHaveBeenCalledOnce();
 });
-
-it("plays an already speed-adjusted Edge clip at its native rate", async () => {
-  mocks.settings.speechRate = 0.7;
-  await mountProvider();
-  act(() => {
-    void speech().speakAsync("next", {
-      loadAudio: async () => new Blob(["edge"]),
-      rateAlreadyApplied: true,
-    });
-  });
-  await flushPromises();
-  expect(MockAudio.instances[0].play).toHaveBeenCalledOnce();
-  expect(MockAudio.instances[0]).not.toHaveProperty("playbackRate", 0.7);
-  expect(mocks.apiFetch).not.toHaveBeenCalled();
-});

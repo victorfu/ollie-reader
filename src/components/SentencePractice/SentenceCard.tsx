@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { CirclePlay, ListPlus, MoreHorizontal, RotateCcw, Square, Volume2 } from "lucide-react";
+import { CirclePlay, Copy, ListPlus, Pencil, RefreshCw, RotateCcw, Square, Trash2, Volume2 } from "lucide-react";
 import type { DragControls } from "framer-motion";
 import { PlaybackStatus, type PlaybackPhase } from "./PlaybackStatus";
 import { useLanguage } from "../../hooks/useLanguage";
 import { T } from "../common/T";
-import { CopySentenceButton } from "./CopySentenceButton";
+import { SpeechMenu, SpeechMenuItem } from "./SpeechMenu";
 import { ClickableWords } from "./ClickableWords";
 import type { PracticeSentence } from "../../types/sentencePractice";
 
@@ -24,6 +24,8 @@ interface SentenceCardProps {
   phase?: PlaybackPhase;
   onPlay: () => void;
   onPlayFrom?: () => void;
+  onRegenerate?: () => void;
+  onCopy: () => void;
   onInsertAfter?: () => void;
   isEditing?: boolean;
   editLocked?: boolean;
@@ -43,6 +45,8 @@ export const SentenceCard = ({
   phase,
   onPlay,
   onPlayFrom,
+  onRegenerate,
+  onCopy,
   onInsertAfter,
   isEditing = false,
   editLocked,
@@ -55,25 +59,13 @@ export const SentenceCard = ({
   const [deletion, setDeletion] = useState<"pending" | "saving" | null>(null);
   const [editedEnglish, setEditedEnglish] = useState(sentence.english);
   const [isUpdating, setIsUpdating] = useState(false);
-  // Keep sentence text readable on narrow windows as well as touch screens.
-  const [actionsOpen, setActionsOpen] = useState<false | "above" | "below">(false);
-  const actionsRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!actionsOpen) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!actionsRef.current?.contains(event.target as Node)) setActionsOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [actionsOpen]);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
 
   const playLabel = t(phase === "failed" ? "practice.demo.retry"
     : isCurrentlyPlaying ? "practice.sentence.stopPlaying" : "practice.sentence.playSentence");
   const PlayIcon = phase === "failed" ? RotateCcw : isCurrentlyPlaying ? Square : Volume2;
 
   const handleEdit = () => {
-    setActionsOpen(false);
     setEditedEnglish(sentence.english);
     onEditingChange?.(true);
   };
@@ -242,103 +234,34 @@ export const SentenceCard = ({
 
         {/* Action buttons */}
         {!isEditing && (
-          <div
-            ref={actionsRef}
-            className="relative -my-1.5 flex min-h-11 items-center"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setActionsOpen(false);
-            }}
-          >
-            <button
-              type="button"
-              aria-expanded={!!actionsOpen}
-              onClick={event => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                const above = window.innerHeight - rect.top < 164 && rect.bottom > 164;
-                setActionsOpen(actionsOpen ? false : above ? "above" : "below");
+          // Touch screens cannot hover, so the button stays visible there.
+          <div className="-my-1.5 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:has-[:focus-visible]:opacity-100 pointer-fine:has-[[aria-expanded=true]]:opacity-100">
+            <SpeechMenu label={t("practice.sentence.more")} triggerRef={menuTrigger}>
+              {(close) => {
+                const run = (action: () => void) => () => { close(); action(); };
+                return (
+                  <>
+                    {onPlayFrom && (
+                      <SpeechMenuItem icon={CirclePlay} label={t("practice.sentence.playFrom")} onClick={run(onPlayFrom)} />
+                    )}
+                    {onRegenerate && (
+                      <SpeechMenuItem icon={RefreshCw} label={t("practice.sentence.regenerate")}
+                        disabled={phase === "loading" || phase === "generating"} onClick={run(onRegenerate)} />
+                    )}
+                    {onInsertAfter && (
+                      <SpeechMenuItem icon={ListPlus} label={t("practice.sentence.insertAfter")}
+                        disabled={isProcessing || !sentence.id} onClick={run(onInsertAfter)} />
+                    )}
+                    <SpeechMenuItem icon={Copy} label={t("practice.sentence.copy")} onClick={run(onCopy)} />
+                    <SpeechMenuItem icon={Pencil} label={t("practice.sentence.edit")}
+                      disabled={isProcessing || editLocked} onClick={run(handleEdit)} />
+                    <div className="my-1 border-t border-border-hairline" />
+                    <SpeechMenuItem icon={Trash2} label={t("practice.sentence.delete")} danger
+                      disabled={isProcessing} onClick={run(() => setDeletion("pending"))} />
+                  </>
+                );
               }}
-              className="btn btn-circle btn-ghost size-11 text-base-content/60 sm:pointer-fine:hidden"
-              title={t("practice.sentence.more")}
-              aria-label={t("practice.sentence.more")}
-            >
-              <MoreHorizontal className="h-5 w-5" />
-            </button>
-            <div
-              role="group"
-              aria-label={t("practice.sentence.more")}
-              className={`flex items-center gap-1 transition-opacity sm:pointer-fine:opacity-0 sm:pointer-fine:group-hover:opacity-100 sm:pointer-fine:focus-within:opacity-100 sentence-menu:absolute sentence-menu:right-full sentence-menu:z-20 sentence-menu:w-44 sentence-menu:flex-wrap sentence-menu:justify-center sentence-menu:mr-1 sentence-menu:rounded-xl sentence-menu:border sentence-menu:border-border-hairline sentence-menu:bg-base-100 sentence-menu:p-1 sentence-menu:shadow-floating ${
-                actionsOpen === "above" ? "sentence-menu:bottom-0" : actionsOpen ? "sentence-menu:top-0" : "sentence-menu:hidden"
-              }`}
-            >
-              {onPlayFrom && (
-                <button type="button"
-                  className="btn btn-circle btn-sm btn-ghost text-primary sentence-menu:h-11 sentence-menu:w-full sentence-menu:justify-start sentence-menu:rounded-lg sentence-menu:px-3"
-                  aria-label={t("practice.sentence.playFrom")} title={t("practice.sentence.playFrom")}
-                  onClick={() => { setActionsOpen(false); onPlayFrom(); }}>
-                  <CirclePlay size={18} aria-hidden />
-                  <span className="hidden sentence-menu:inline">{t("practice.sentence.playFrom")}</span>
-                </button>
-              )}
-              {onInsertAfter && (
-                <button type="button" aria-haspopup="dialog" disabled={isProcessing || !sentence.id}
-                  className="btn btn-circle btn-sm btn-ghost text-base-content/75 hover:text-primary sentence-menu:h-11 sentence-menu:w-full sentence-menu:justify-start sentence-menu:rounded-lg sentence-menu:px-3"
-                  aria-label={t("practice.sentence.insertAfter")} title={t("practice.sentence.insertAfter")}
-                  onClick={() => { setActionsOpen(false); onInsertAfter(); }}>
-                  <ListPlus size={18} aria-hidden />
-                  <span className="hidden sentence-menu:inline">{t("practice.sentence.insertAfter")}</span>
-                </button>
-              )}
-              <CopySentenceButton text={sentence.english} />
-              <button
-                type="button"
-                onClick={handleEdit}
-                disabled={isProcessing || editLocked}
-                className="btn btn-circle btn-sm btn-ghost sentence-menu:size-11 text-base-content/60 hover:text-primary"
-                title={t("practice.sentence.edit")}
-                aria-label={t("practice.sentence.edit")}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                  />
-                </svg>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActionsOpen(false);
-                  setDeletion("pending");
-                }}
-                disabled={isProcessing}
-                className="btn btn-circle btn-sm btn-ghost sentence-menu:size-11 text-base-content/60 hover:text-error"
-                title={t("practice.sentence.delete")}
-                aria-label={t("practice.sentence.delete")}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                  />
-                </svg>
-              </button>
-            </div>
+            </SpeechMenu>
           </div>
         )}
 

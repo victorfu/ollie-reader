@@ -51,21 +51,8 @@ it("allows the authenticated web client to receive a WAV", async () => {
   expect(await response.bytes()).toEqual(new Uint8Array([1, 2]));
 });
 
-it("only permits the fixed competition style for authorized users", async () => {
-  expect((await post("Hello", "custom instructions")).status).toBe(400);
-  access.mockRejectedValueOnce(new ApiError("denied", 403));
-  expect((await post("Hello", "competition")).status).toBe(403);
-  expect(speech).not.toHaveBeenCalled();
+it("ignores the retired style sent by older open tabs", async () => {
   speech.mockResolvedValueOnce(new Uint8Array([1, 2]));
   expect((await post("Hello", "competition")).status).toBe(200);
-  expect(speech).toHaveBeenCalledWith("Hello", expect.any(AbortSignal), "competition");
-});
-
-it("checks access before allowing dramatic speech", async () => {
-  access.mockRejectedValueOnce(new ApiError("denied", 403));
-  expect((await post("Warning!", "dramatic")).status).toBe(403);
-  expect(speech).not.toHaveBeenCalled();
-  speech.mockResolvedValueOnce(new Uint8Array([1, 2]));
-  expect((await post("Warning!", "dramatic")).status).toBe(200);
-  expect(speech).toHaveBeenCalledWith("Warning!", expect.any(AbortSignal), "dramatic");
+  expect(speech).toHaveBeenCalledExactlyOnceWith("Hello", expect.any(AbortSignal));
 });

@@ -1,4 +1,3 @@
-import type { SpeechStyle } from "../../types/sentencePractice";
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 import {
   ArrowLeft, ArrowRight, Ear, Lightbulb, Mic, Play, RefreshCw, Square, ThumbsUp, X,
@@ -17,7 +16,7 @@ type Clip = "demo" | "mine";
 const bigButton = "btn h-auto min-h-20 min-w-0 flex-col gap-1.5 rounded-xl px-2 py-3 text-base";
 const footerButton = "btn min-h-14 gap-1.5 px-1 text-sm min-[360px]:text-base";
 
-export default function ShadowingPractice({ speech, style, onClose }: { speech: Speech; style?: SpeechStyle; onClose(): void }): JSX.Element {
+export default function ShadowingPractice({ speech, onClose }: { speech: Speech; onClose(): void }): JSX.Element {
   const { t } = useLanguage();
   const [showChinese] = useShowChinese(speech.userId);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -28,7 +27,7 @@ export default function ShadowingPractice({ speech, style, onClose }: { speech: 
   const [playing, setPlaying] = useState<Clip | null>(null);
 
   const sentence = sentences?.[index] ?? null;
-  const turn = useShadowingTurn(speech.userId, speech.id, sentence, style);
+  const turn = useShadowingTurn(speech.userId, speech.id, sentence);
   const { demo, feedback } = turn;
   const recording = turn.phase === "recording";
   const tooLong = !!sentence && sentence.english.length > SHADOWING_MAX_CHARS;

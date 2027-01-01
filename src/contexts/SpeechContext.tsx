@@ -289,7 +289,7 @@ export const SpeechProvider = ({ children }: SpeechProviderProps) => {
       const generation = speechGenerationRef.current;
 
       const useAudio = options?.loadAudio || ttsMode === "api";
-      const usesLocalRate = options?.loadAudio ? !options.rateAlreadyApplied : ttsEngine === "openai";
+      const usesLocalRate = !!options?.loadAudio || ttsEngine === "openai";
       const timeout = useAudio && usesLocalRate ? 210_000 : SPEECH_TIMEOUT_MS;
       const startTimeout = () => window.setTimeout(() => {
         if (!isCurrentOperation(generation)) return;

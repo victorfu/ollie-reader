@@ -13,12 +13,6 @@
    instead of the OS media query, so an explicit theme toggle flips everything. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-@custom-variant sentence-menu {
-  @media (width < 40rem), (pointer: coarse) {
-    @slot;
-  }
-}
-
 /* ============================================================
    DaisyUI v5 themes — macOS HIG "Liquid Glass" palette (OKLCH)
    These drive every DaisyUI component (btn, card, modal, input,

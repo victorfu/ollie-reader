@@ -4,10 +4,9 @@ import { useLanguage } from "../../hooks/useLanguage";
 
 interface CopySentenceButtonProps {
   text: string;
-  fullscreen?: boolean;
 }
 
-export function CopySentenceButton({ text, fullscreen = false }: CopySentenceButtonProps) {
+export function CopySentenceButton({ text }: CopySentenceButtonProps) {
   const { t } = useLanguage();
   const [status, setStatus] = useState<"copied" | "failed" | null>(null);
 
@@ -35,16 +34,14 @@ export function CopySentenceButton({ text, fullscreen = false }: CopySentenceBut
         onClick={copy}
         title={label}
         aria-label={label}
-        className={fullscreen
-          ? "btn btn-square size-12 rounded-xl border-0 bg-white/10 text-white shadow-none hover:bg-white/20"
-          : "btn btn-circle btn-sm btn-ghost max-sm:size-11 pointer-coarse:size-11 text-base-content/60 hover:text-primary"}
+        className="btn btn-square size-12 rounded-xl border-0 bg-white/10 text-white shadow-none hover:bg-white/20"
       >
         {status === "copied" ? (
           <Check size={18} className="text-success" />
         ) : status === "failed" ? (
           <CircleAlert size={18} className="text-error" />
         ) : (
-          <Copy size={fullscreen ? 21 : 16} />
+          <Copy size={21} />
         )}
       </button>
       <span

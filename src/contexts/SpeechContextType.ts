@@ -11,8 +11,6 @@ export interface SpeakOptions {
   onReady?: (setPaused: (paused: boolean) => void) => void;
   /** Override the source for this playback only, retaining shared stop/abort handling. */
   loadAudio?: (signal: AbortSignal) => Promise<Blob>;
-  /** Edge clips are synthesized at the requested speed. */
-  rateAlreadyApplied?: boolean;
 }
 
 export interface SpeechContextType {

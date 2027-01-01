@@ -52,6 +52,18 @@ export async function cacheDemo(path: string, entry: LocalDemo, kind: DemoKind) 
   }
 }
 
+export async function removeLocalDemo(path: string) {
+  fallback.script.delete(path);
+  fallback.clip.delete(path);
+  try {
+    const cache = await caches.open(CACHE);
+    await cache.delete(url(path));
+    await cache.delete(url(path) + "?clip");
+  } catch {
+    // Storage may be unavailable.
+  }
+}
+
 export async function removeLocalDemos(folder: string) {
   const prefix = folder + "/";
   for (const memory of Object.values(fallback)) {

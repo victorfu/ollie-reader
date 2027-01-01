@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { fetchTTSBlob } from "../services/ttsAudio";
 import { getPracticeAudio } from "../services/speechDemo";
-import type { PracticeSentence, Speech, SpeechStyle } from "../types/sentencePractice";
+import type { PracticeSentence, Speech } from "../types/sentencePractice";
 import { useSpeechState } from "./useSpeechState";
 
 interface Prefetch {
@@ -17,17 +16,18 @@ interface Playback {
   stage?: "navigating" | "finished" | "failed";
 }
 
-export function useSentencePlayback(speech: Speech | undefined, sentences: PracticeSentence[], style: SpeechStyle) {
-  const { speakAsync, stopSpeaking, isLoadingAudio, isSpeaking, ttsMode, ttsEngine, speechRate } = useSpeechState();
-  const useDemoAudio = style !== "natural" || (ttsMode === "api" && ttsEngine === "openai");
+export function useSentencePlayback(speech: Speech | undefined, sentences: PracticeSentence[]) {
+  const { speakAsync, stopSpeaking, isLoadingAudio, isSpeaking } = useSpeechState();
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [ready, setReady] = useState<Playback | null>(null);
   const prefetched = useRef<Prefetch | null>(null);
+  // The line still owed a new recording. Kept after a failure so retry regenerates it.
+  const regenerating = useRef<string | null>(null);
   const [pauseReason, setPauseReason] = useState<"manual" | "lookup" | null>(null);
   const paused = pauseReason !== null;
   const control = useRef<((paused: boolean) => void) | null>(null);
   const [generating, setGenerating] = useState<Playback | null>(null);
-  const scope = JSON.stringify([speech?.userId, speech?.id, style]);
+  const scope = JSON.stringify([speech?.userId, speech?.id]);
   const index = playback?.scope === scope
     ? sentences.findIndex(sentence => sentence.id === playback.id)
     : -1;
@@ -45,7 +45,15 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
 
   function play(position: number, playAll: boolean) {
     const id = sentences[position]?.id;
+    regenerating.current = null;
     if (id) setPlayback({ id, scope, all: playAll });
+  }
+
+  function regenerate(position: number) {
+    const id = sentences[position]?.id;
+    if (!id) return;
+    regenerating.current = id;
+    setPlayback({ id, scope, all: false });
   }
 
   // Show each selection immediately, but only synthesize the settled destination.
@@ -80,10 +88,9 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
   // Use values rather than array identity so loading more pages doesn't restart it.
   const next = all ? sentences[index + 1] : undefined;
   const nextText = next?.english;
-  const source = useDemoAudio ? "demo" : ttsMode === "api" ? `edge:${speechRate}` : null;
-  const key = all && source !== null ? JSON.stringify([scope, source, line.id, english]) : null;
+  const key = all ? JSON.stringify([scope, line.id, english]) : null;
   const nextKey = key && next?.id && nextText && next.userId === userId && next.speechId === speechId
-    ? JSON.stringify([scope, source, next.id, nextText]) : null;
+    ? JSON.stringify([scope, next.id, nextText]) : null;
 
   useEffect(() => () => prefetched.current?.controller.abort(), []);
 
@@ -98,12 +105,10 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
     if (!nextKey || !nextText || !userId || !speechId || paused || ready !== playback) return;
 
     const controller = new AbortController();
-    const audio = useDemoAudio
-      ? getPracticeAudio(userId, speechId, nextText, controller.signal, style)
-      : fetchTTSBlob(nextText, speechRate, "edge", controller.signal, userId);
+    const audio = getPracticeAudio(userId, speechId, nextText, controller.signal);
     // A speculative failure must not interrupt this sentence. Retry on demand.
     prefetched.current = { key: nextKey, controller, audio: audio.catch(() => null) };
-  }, [key, nextKey, nextText, userId, speechId, paused, playback, ready, useDemoAudio, style, speechRate]);
+  }, [key, nextKey, nextText, userId, speechId, paused, playback, ready]);
 
   // One owner for both single and sequential playback, including pending synthesis.
   useEffect(() => {
@@ -117,7 +122,7 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
     };
     const slot = prefetched.current?.key === key ? prefetched.current : null;
     if (slot) prefetched.current = null;
-    const loadAudio = !useDemoAudio && !key ? undefined : async (signal: AbortSignal) => {
+    const loadAudio = async (signal: AbortSignal) => {
       if (slot) {
         const abort = () => slot.controller.abort();
         signal.addEventListener("abort", abort, { once: true });
@@ -126,14 +131,14 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
         signal.throwIfAborted();
         if (audio) return audio;
       }
-      if (!useDemoAudio) return fetchTTSBlob(english, speechRate, "edge", signal, userId);
-      return getPracticeAudio(userId, speechId, english, signal, style, () => {
+      const force = regenerating.current === playback.id;
+      const audio = await getPracticeAudio(userId, speechId, english, signal, () => {
         if (!cancelled) setGenerating(playback);
-      });
+      }, force);
+      if (force && !cancelled) regenerating.current = null;
+      return audio;
     };
-    speakAsync(english, {
-      reportErrors: true, loadAudio, onReady, rateAlreadyApplied: !!loadAudio && !useDemoAudio,
-    }).then(() => {
+    speakAsync(english, { reportErrors: true, loadAudio, onReady }).then(() => {
       pending = false;
       if (cancelled) return;
       if (playback.all) {
@@ -150,7 +155,7 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
       control.current = null;
       if (pending) stopSpeaking();
     };
-  }, [english, userId, speechId, playback, speakAsync, stopSpeaking, style, useDemoAudio, key, speechRate]);
+  }, [english, userId, speechId, playback, speakAsync, stopSpeaking, key]);
 
   const phase: "failed" | "generating" | "loading" | "playing" | undefined = playback?.stage === "failed" ? "failed"
     : paused || playback?.stage ? undefined
@@ -160,12 +165,18 @@ export function useSentencePlayback(speech: Speech | undefined, sentences: Pract
     index, all, phase, paused, togglePause: () => togglePause(), onLookupChange,
     playFrom: (position: number) => play(position, true),
     toggleAll: () => all ? setPlayback(null) : play(0, true),
-    toggleLine: (position: number) => position === index && playback?.stage !== "failed"
-      ? setPlayback(null) : play(position, false),
+    regenerate,
+    toggleLine: (position: number) => {
+      if (position !== index) return play(position, false);
+      if (playback?.stage !== "failed") return setPlayback(null);
+      if (regenerating.current === playback.id) return regenerate(position);
+      play(position, false);
+    },
     navigate: (position: number) => {
       const id = sentences[position]?.id;
       if (!id) return;
       if (pauseReason === "lookup") setPauseReason(null);
+      regenerating.current = null;
       setPlayback({ id, scope, all: true, stage: "navigating" });
     },
   };

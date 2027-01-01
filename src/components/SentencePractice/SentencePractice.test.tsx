@@ -230,3 +230,12 @@ it("enters the sequential player at the selected row without playing the first",
   expect(mocks.speakAsync).toHaveBeenCalledExactlyOnceWith("Last", expect.any(Object));
   expect(host.querySelector("dialog[open]")?.textContent).toContain("2 / 2");
 });
+
+it("explains on demand that this page always uses the OpenAI voice", async () => {
+  await render();
+  const info = host.querySelector<HTMLElement>('[role="group"][aria-label="語音說明"]')!;
+  expect(info.hidden).toBe(true);
+  act(() => buttons("語音說明")[0].click());
+  expect(info.hidden).toBe(false);
+  expect(info.textContent).toContain("不受設定裡的語音引擎影響");
+});

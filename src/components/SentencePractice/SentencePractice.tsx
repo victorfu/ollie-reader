@@ -1,4 +1,4 @@
-import { CirclePlay, CircleStop, Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { CirclePlay, CircleStop, Copy, Info, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   useState,
   useEffect,
@@ -13,9 +13,7 @@ import {
 import { useSentencePractice } from "../../hooks/useSentencePractice";
 import { useSpeeches } from "../../hooks/useSpeeches";
 import { useSentencePlayback } from "../../hooks/useSentencePlayback";
-import { useSpeechStyle } from "../../hooks/useSpeechStyle";
 import { useShowChinese } from "../../hooks/useShowChinese";
-import { SpeechStyleSelect } from "./SpeechStyleSelect";
 import type { PlaybackPhase } from "./PlaybackStatus";
 import { SpeechActionButton } from "./SpeechActionButton";
 import { useLanguage } from "../../hooks/useLanguage";
@@ -50,6 +48,8 @@ interface ReorderableSentenceCardProps {
   phase: PlaybackPhase;
   onPlay: () => void;
   onPlayFrom: () => void;
+  onRegenerate: () => void;
+  onCopy: () => void;
   onInsertAfter: () => void;
   isEditing: boolean;
   editLocked: boolean;
@@ -74,6 +74,8 @@ const ReorderableSentenceCard = forwardRef<
       phase,
       onPlay,
       onPlayFrom,
+      onRegenerate,
+      onCopy,
       onInsertAfter,
       isEditing,
       editLocked,
@@ -87,8 +89,9 @@ const ReorderableSentenceCard = forwardRef<
     const dragControls = useDragControls();
 
     return (
-      // Lift the transformed reorder item above its siblings while a definition is open.
-      <div ref={ref} className="relative has-[[data-word-popover]]:z-20">
+      // Lift the transformed reorder item above its siblings while a definition is open,
+      // and above the floating add button while its menu is open.
+      <div ref={ref} className="relative has-[[data-word-popover]]:z-20 has-[[aria-expanded=true]]:z-40">
         <Reorder.Item
           key={sentence.id}
           value={sentence}
@@ -107,6 +110,8 @@ const ReorderableSentenceCard = forwardRef<
             phase={phase}
             onPlay={onPlay}
             onPlayFrom={onPlayFrom}
+            onRegenerate={onRegenerate}
+            onCopy={onCopy}
             onInsertAfter={onInsertAfter}
             isEditing={isEditing}
             editLocked={editLocked}
@@ -153,7 +158,6 @@ export const SentencePractice = () => {
   } = useSentencePractice(currentSpeechId);
 
   const currentSpeech = speeches.find((speech) => speech.id === currentSpeechId);
-  const [style, selectStyle] = useSpeechStyle(currentSpeech);
   const [showChinese, setShowChinese] = useShowChinese(currentSpeech?.userId);
   const { t } = useLanguage();
 
@@ -177,6 +181,7 @@ export const SentencePractice = () => {
   const reorderDraftsRef = useRef<Map<string, PracticeSentence[]>>(new Map());
 
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const voiceInfoTrigger = useRef<HTMLButtonElement>(null);
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   if (editingTitleId && editingTitleId !== currentSpeechId) setEditingTitleId(null);
 
@@ -191,8 +196,8 @@ export const SentencePractice = () => {
 
   const {
     index: currentPlayingIndex, all: isPlayingAll, phase, paused,
-    togglePause, onLookupChange, toggleLine, playFrom, toggleAll: handlePlayAll, navigate,
-  } = useSentencePlayback(currentSpeech, sentences, style);
+    togglePause, onLookupChange, toggleLine, playFrom, regenerate, toggleAll: handlePlayAll, navigate,
+  } = useSentencePlayback(currentSpeech, sentences);
 
   const prefetchedPage = useRef<string | null>(null);
   // Prefetch before reaching the end of a paginated script during playback.
@@ -336,10 +341,10 @@ export const SentencePractice = () => {
     }
   };
 
-  const copyTitle = async (title: string) => {
+  const copyText = async (text: string, copied: "practice.speech.titleCopied" | "practice.sentence.copied") => {
     try {
-      await navigator.clipboard.writeText(title);
-      setToastMessage({ type: "success", message: <T k="practice.speech.titleCopied" /> });
+      await navigator.clipboard.writeText(text);
+      setToastMessage({ type: "success", message: <T k={copied} /> });
     } catch {
       setToastMessage({ type: "error", message: <T k="practice.sentence.copyFailed" /> });
     }
@@ -401,6 +406,7 @@ export const SentencePractice = () => {
           {currentSpeech && (
             <SpeechMenu
               key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
+              label={t("practice.speech.more")}
               triggerRef={menuTrigger}
             >
               {(close) => (
@@ -418,7 +424,7 @@ export const SentencePractice = () => {
                     label={t("practice.speech.copyTitle")}
                     onClick={() => {
                       close();
-                      void copyTitle(speechDisplayTitle(currentSpeech));
+                      void copyText(speechDisplayTitle(currentSpeech), "practice.speech.titleCopied");
                     }}
                   />
                   {sentences.length > 0 && (
@@ -480,7 +486,6 @@ export const SentencePractice = () => {
               <SpeechDemo
                 key={JSON.stringify([currentSpeech.userId, currentSpeech.id])}
                 speech={currentSpeech}
-                style={style}
                 hasMore={hasMore}
                 sequence={{
                   index: isPlayingAll ? currentPlayingIndex : -1,
@@ -489,8 +494,7 @@ export const SentencePractice = () => {
                 disabled={loading || isProcessing || isPlayingAll || editingSentenceId !== null}
               />
             </div>
-            <div className="flex flex-1 items-center justify-between gap-4 @md:justify-end">
-              <SpeechStyleSelect value={style} onChange={selectStyle} />
+            <div className="ml-auto flex items-center gap-1">
               <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm whitespace-nowrap sm:pointer-fine:min-h-9">
                 <input
                   type="checkbox"
@@ -501,6 +505,9 @@ export const SentencePractice = () => {
                 />
                 <T k="practice.sentence.showChinese" />
               </label>
+              <SpeechMenu label={t("practice.sentence.voiceInfo")} icon={Info} triggerRef={voiceInfoTrigger}>
+                {() => <p className="p-2 text-sm leading-relaxed"><T k="practice.sentence.voiceInfoText" /></p>}
+              </SpeechMenu>
             </div>
           </div>
         )}
@@ -580,6 +587,8 @@ export const SentencePractice = () => {
                   phase={currentPlayingIndex === index ? phase : undefined}
                   onPlay={() => toggleLine(index)}
                   onPlayFrom={() => playFrom(index)}
+                  onRegenerate={() => regenerate(index)}
+                  onCopy={() => void copyText(sentence.english, "practice.sentence.copied")}
                   onInsertAfter={() => openInput(sentence.id)}
                   isEditing={editingSentenceId === sentence.id}
                   editLocked={editingSentenceId !== null}

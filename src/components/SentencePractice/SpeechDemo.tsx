@@ -9,7 +9,7 @@ import { Tooltip } from "../common/Tooltip";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, hasSpeechDemo, type DemoResult, type DemoStage } from "../../services/speechDemo";
-import type { PracticeSentence, Speech, SpeechStyle } from "../../types/sentencePractice";
+import type { PracticeSentence, Speech } from "../../types/sentencePractice";
 import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
 import { lazyWithReload } from "../../utils/lazyWithReload";
 import { logger } from "../../utils/logger";
@@ -25,7 +25,6 @@ type DemoState =
 
 interface SpeechDemoProps {
   speech: Speech;
-  style: SpeechStyle;
   disabled: boolean;
   hasMore?: boolean;
   sequence?: {
@@ -41,7 +40,7 @@ interface SpeechDemoProps {
   };
 }
 
-export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: SpeechDemoProps) {
+export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoProps) {
   const { t } = useLanguage();
   const { stopSpeaking } = useSpeechState();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -53,12 +52,11 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
 
   const [check, setCheck] = useState<{
     sentences: PracticeSentence[];
-    style: SpeechStyle;
     found: boolean | null;
   } | null>(null);
   const sentences = sequence?.sentences;
   const checkingEnabled = !!sentences && !disabled && !state && !practising;
-  const available = check?.style === style && check.sentences === sentences ? check.found : undefined;
+  const available = check && check.sentences === sentences ? check.found : undefined;
 
   useEffect(() => {
     if (!checkingEnabled) return;
@@ -66,17 +64,17 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
     const { signal } = controller;
     const timer = window.setTimeout(() => {
       const text = hasMore ? undefined : sentences.map(line => line.english).join("\n");
-      hasSpeechDemo(speech.userId, speech.id, style, signal, text).then(found => {
-        if (!signal.aborted) setCheck({ sentences, style, found });
+      hasSpeechDemo(speech.userId, speech.id, signal, text).then(found => {
+        if (!signal.aborted) setCheck({ sentences, found });
       }, () => {
-        if (!signal.aborted) setCheck({ sentences, style, found: null });
+        if (!signal.aborted) setCheck({ sentences, found: null });
       });
     }, 150);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [checkingEnabled, sentences, hasMore, speech.id, speech.userId, style]);
+  }, [checkingEnabled, sentences, hasMore, speech.id, speech.userId]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -103,7 +101,7 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
     try {
       const result = await createSpeechDemo(speech.userId, speech.id, signal, (done, total, stage) => {
         if (!signal.aborted) setState({ phase: "preparing", done, total, stage });
-      }, force, () => setState({ phase: "uploading" }), style);
+      }, force, () => setState({ phase: "uploading" }));
       if (signal.aborted) return;
       const url = URL.createObjectURL(result.audio);
       signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
@@ -146,7 +144,7 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
           void start("fullscreen");
         }
       }}
-      tools={<CopySentenceButton fullscreen key={line.id} text={line.english} />}
+      tools={<CopySentenceButton key={line.id} text={line.english} />}
       progress={
         <div className="flex min-h-11 items-center justify-between tabular-nums">
           <span>{sequence.index + 1} / {sequence.sentences.length}</span>
@@ -204,7 +202,7 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
             <span className="loading loading-spinner loading-lg" />
           </div>
         )}>
-          <ShadowingPractice style={style} speech={speech} onClose={() => setPractising(false)} />
+          <ShadowingPractice speech={speech} onClose={() => setPractising(false)} />
         </Suspense>
       )}
       <dialog
@@ -222,7 +220,6 @@ export function SpeechDemo({ speech, style, disabled, sequence, hasMore }: Speec
             </button>
           </div>
           <p className="mb-4 break-words text-sm text-muted-foreground">{title}</p>
-          <div className="mb-3 text-sm font-medium text-muted-foreground">{t(`practice.style.${style}`)}</div>
           {state?.phase === "uploading" && (
             <p role="status" className="flex items-center gap-2 text-sm">
               <span className="loading loading-bars loading-md text-muted-foreground" />

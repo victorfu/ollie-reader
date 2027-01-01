@@ -36,7 +36,7 @@ npm run dev
 | GET `/api/podcasts/audio` | 簽名連結 | 字幕用音訊代理，連結有效 12 小時，每次最多 4 MiB |
 | GET `/api/openai/models` | AI | 可選的翻譯模型與設定狀態 |
 | POST `/api/openai/translate` | AI | `action`、`text`、`model`。單字詳解可加 `stream: true` |
-| POST `/api/openai/speech` | AI | 最多 1,000 字元，選填 `style: "competition"`，回傳 24 kHz 單聲道 WAV |
+| POST `/api/openai/speech` | AI | 最多 1,000 字元，回傳 24 kHz 單聲道 WAV |
 | POST `/api/openai/shadowing` | AI | 跟讀回饋，multipart 傳送 `text`、`demo`、`recording` |
 | POST `/api/speaking/prepare` | AI | 從教材文字和選填圖片產生口說課程卡 |
 | POST `/api/openai/realtime-session` | AI | 建立即時口說連線用的短效 client secret |
