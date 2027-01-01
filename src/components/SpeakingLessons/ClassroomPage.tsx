@@ -3,11 +3,11 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, Mic } from "lucide-react";
 import { getLesson } from "../../services/speakingLessonService";
 import { useSpeakingSession } from "../../hooks/useSpeakingSession";
-import { useCoverUrls } from "../../hooks/useCoverUrls";
 import { useLanguage } from "../../hooks/useLanguage";
 import type { SpeakingLesson } from "../../types/speakingLesson";
 import { logger } from "../../utils/logger";
 import { T } from "../common/T";
+import { LessonPageView } from "./LessonPageView";
 import { PhaseProgress } from "./PhaseProgress";
 import { TeacherOrb } from "./TeacherOrb";
 
@@ -17,14 +17,13 @@ const BTN = "inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px
 function stepPage(lesson: SpeakingLesson, from: number, dir: 1 | -1): number {
   const skipped = new Set(lesson.topicCard?.pages.filter((p) => p.skip).map((p) => p.pageIndex));
   let i = from + dir;
-  while (i >= 0 && i < lesson.pagePaths.length && skipped.has(i)) i += dir;
-  return i >= 0 && i < lesson.pagePaths.length ? i : from;
+  while (i >= 0 && i < lesson.pageCount && skipped.has(i)) i += dir;
+  return i >= 0 && i < lesson.pageCount ? i : from;
 }
 
 function Classroom({ lesson }: { lesson: SpeakingLesson }) {
   const s = useSpeakingSession(lesson);
   const { t, language } = useLanguage();
-  const urls = useCoverUrls(lesson.pagePaths);
   const title = language === "zh-TW" && lesson.titleZh ? lesson.titleZh : lesson.titleEn;
   const back = `/speaking/${lesson.id}`;
 
@@ -37,7 +36,6 @@ function Classroom({ lesson }: { lesson: SpeakingLesson }) {
   }
 
   const inClass = s.phase === "live" || s.phase === "reconnecting";
-  const pageUrl = urls[lesson.pagePaths[s.currentPage]];
   const busyKey =
     s.phase === "connecting" ? "speaking.class.connecting"
       : s.phase === "ending" ? "speaking.class.ending"
@@ -57,15 +55,7 @@ function Classroom({ lesson }: { lesson: SpeakingLesson }) {
       </header>
 
       <div className="relative flex min-h-[40vh] items-center justify-center overflow-hidden rounded-[10px] border border-border-hairline bg-black/5 shadow-sm dark:bg-white/5">
-        {pageUrl ? (
-          <img
-            src={pageUrl}
-            alt={t("speaking.class.pageImage", { page: s.currentPage + 1 })}
-            className="max-h-[60vh] w-full object-contain"
-          />
-        ) : (
-          <Loader2 size={24} className="motion-safe:animate-spin text-muted-foreground" aria-hidden />
-        )}
+        <LessonPageView lesson={lesson} pageIndex={s.currentPage} />
         {inClass && (
           <>
             <button

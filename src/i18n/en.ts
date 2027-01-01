@@ -166,7 +166,7 @@ export const en: Record<MessageKey, string> = {
   "shelf.openFailed": "Couldn’t open this book. Please try again.",
   "shelf.delete": "Delete “{file}”",
   "shelf.deleteTitle": "Delete this file?",
-  "shelf.deleteMessage": "“{file}” will be permanently removed from the bookshelf. Speaking lessons and class records are not affected.",
+  "shelf.deleteMessage": "“{file}” and its highlights and notes will be permanently removed from the bookshelf. Speaking lessons and class records are not affected.",
   "shelf.deleteFailed": "Couldn’t delete the file. Please try again.",
   ...speakingEn,
 };

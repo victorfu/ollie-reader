@@ -1,3 +1,5 @@
+import { Highlighter } from "lucide-react";
+import { Tooltip } from "./common/Tooltip";
 import { selectedPassage, type PdfSource } from "../utils/pdfSentences";
 import type { VocabularyWord } from "../types/vocabulary";
 import { loadDictionary } from "../utils/quickDictionary";
@@ -24,6 +26,13 @@ import { WordPanel } from "./PdfReader/WordPanel";
 import { WordPanelDock } from "./PdfReader/WordPanelDock";
 import { useIsDesktop } from "../hooks/useMediaQuery";
 import { BookshelfPicker } from "./common/BookshelfPicker";
+import { MarkNoteSheet } from "./PdfReader/MarkNoteSheet";
+import { MarkToolBar } from "./PdfReader/MarkToolBar";
+import { useBookMarks } from "../hooks/useBookMarks";
+import { useMarkTool } from "../hooks/useMarkTool";
+import type { BookMark, MarkColor } from "../types/bookMark";
+import { markCovering, selectedPassages } from "../utils/textMarks";
+import { readMarkColor, writeMarkColor } from "../utils/markColorPreference";
 import { ToastContainer } from "./common/ToastContainer";
 import { useToastQueue } from "../hooks/useToastQueue";
 import { BookingRecordsDrawer } from "./PdfReader/BookingRecordsDrawer";
@@ -212,6 +221,47 @@ function PdfReader({ source }: { source?: PdfSource }) {
 
   const recentWords = useRecentWords(wordPanelOpen);
 
+  const handleMarkError = useCallback((action: "load" | "save") =>
+    addToast(t(action === "load" ? "reader.marks.loadFailed" : "reader.marks.saveFailed"), "error"), [addToast, t]);
+  const bookMarks = useBookMarks(pdfUrl ? selectedFile : null, uid, handleMarkError);
+  const markTool = useMarkTool(bookMarks, pdfUrl);
+  const { tool, toggle: toggleTool } = markTool;
+  const [notedMark, setNotedMark] = useState<BookMark | null>(null);
+  const openNote = useCallback((mark: BookMark) => {
+    clearSelection();
+    setNotedMark(mark);
+  }, [clearSelection]);
+  // A note being written belongs to the PDF it was opened on.
+  const [notedUrl, setNotedUrl] = useState(pdfUrl);
+  if (notedUrl !== pdfUrl) {
+    setNotedUrl(pdfUrl);
+    setNotedMark(null);
+  }
+  // Also read again when the same word is selected somewhere else.
+  const activeMark = useMemo(
+    () => selectedText && toolbarPosition ? markCovering(selectedPassages(window.getSelection()), bookMarks.marks) : null,
+    [selectedText, toolbarPosition, bookMarks.marks],
+  );
+  const addMarks = (): BookMark[] => {
+    const added = selectedPassages(window.getSelection()).map((passage) => ({
+      ...passage, id: crypto.randomUUID(), color: readMarkColor(), note: "", createdAt: Date.now(),
+    }));
+    added.forEach((mark) => bookMarks.save(mark));
+    return added;
+  };
+  const handleRecolor = (color: MarkColor) => {
+    writeMarkColor(color);
+    if (activeMark) bookMarks.save({ ...activeMark, color });
+  };
+  const handleNote = () => {
+    const mark = activeMark ?? addMarks()[0];
+    if (mark) openNote(mark);
+  };
+  const handleRemoveMark = () => {
+    if (activeMark) bookMarks.remove(activeMark);
+    clearSelection();
+  };
+
   const speakSelection = () => {
     if (selectedText) {
       speak(selectedText);
@@ -301,8 +351,20 @@ function PdfReader({ source }: { source?: PdfSource }) {
         <SaveToSpeakingButton file={selectedFile} onNotify={addToast}
           lessonId={lessonBook?.file === selectedFile ? lessonBook.lessonId : undefined} />
       )}
+      {bookMarks.ready && (
+        <Tooltip content={t("reader.marks.highlight")} position="bottom">
+          <button type="button" aria-label={t("reader.marks.highlight")} aria-pressed={!!tool}
+            onClick={() => { clearSelection(); toggleTool(); }}
+            className="btn btn-ghost btn-sm btn-square pointer-coarse:size-11 aria-pressed:bg-accent-tint aria-pressed:text-accent">
+            <Highlighter size={18} aria-hidden />
+          </button>
+        </Tooltip>
+      )}
+      {bookMarks.unsaved && (
+        <span role="status" className="text-xs text-warning-content bg-warning/30 rounded-md px-2 py-1">{t("reader.marks.unsaved")}</span>
+      )}
     </div>
-  ), [uploadArea, selectedFile, openBook, lessonBook, addToast]);
+  ), [uploadArea, selectedFile, openBook, lessonBook, addToast, bookMarks.ready, bookMarks.unsaved, tool, toggleTool, clearSelection, t]);
 
   // One prop bag, one source of truth: whichever shell is mounted receives the
   // exact same panel state.
@@ -376,7 +438,18 @@ function PdfReader({ source }: { source?: PdfSource }) {
           onClear={clearSelection}
           onAddToVocabulary={handleLookupWord}
           position={toolbarPosition}
+          marks={bookMarks.ready ? {
+            active: activeMark?.color ?? null, onRecolor: handleRecolor, onNote: handleNote, onRemove: handleRemoveMark,
+          } : undefined}
         />
+      )}
+
+      {tool && (
+        <MarkToolBar tool={tool} onChange={markTool.choose} canUndo={markTool.canUndo} onUndo={markTool.undo}
+          onDone={markTool.stop} raised={isSpeaking || isLoadingAudio} />
+      )}
+      {notedMark && (
+        <MarkNoteSheet key={notedMark.id} mark={notedMark} onSave={bookMarks.save} onClose={() => setNotedMark(null)} />
       )}
 
       {/* PDF is published as soon as its blob is available. */}
@@ -393,6 +466,12 @@ function PdfReader({ source }: { source?: PdfSource }) {
               speakingText={speakingText}
               initialScrollPosition={initialScrollPosition}
               onScrollPositionChange={saveScrollPosition}
+              marks={bookMarks.marks}
+              onOpenNote={openNote}
+              markTool={tool}
+              // Left out while reading: new functions would redraw every page.
+              onHighlight={tool ? markTool.highlight : undefined}
+              onErase={tool ? markTool.erase : undefined}
               headerActions={headerActions}
             />
           </div>
@@ -445,7 +524,7 @@ function PdfReader({ source }: { source?: PdfSource }) {
       )}
 
       {/* Word Panel Trigger Button — opens the unified lookup + vocabulary panel */}
-      {pdfUrl && !wordPanelOpen && (
+      {pdfUrl && !wordPanelOpen && !tool && (
         <button
           type="button"
           onClick={openWordPanel}

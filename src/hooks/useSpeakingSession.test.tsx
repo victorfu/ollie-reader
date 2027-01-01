@@ -45,7 +45,7 @@ const lesson: SpeakingLesson = {
   titleEn: "Pets",
   sourceFileName: "x.pdf",
   pageCount: 5,
-  pagePaths: [],
+  pdfFileId: "pdf1",
   pageTexts: ["Hello", "A \n cat"],
   status: "ready",
   sessionCount: 0,

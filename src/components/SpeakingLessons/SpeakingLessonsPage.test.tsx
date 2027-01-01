@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   reprepare: vi.fn(),
   items: [] as unknown[],
   signed: vi.fn(),
+  deleteLesson: vi.fn(),
 }));
 vi.mock("../../hooks/useSpeakingLessons", () => ({
   useSpeakingLessons: () => ({ lessons: mocks.lessons, isLoading: false, refresh: mocks.refresh }),
@@ -19,12 +20,12 @@ vi.mock("../../hooks/useSpeakingLessons", () => ({
 vi.mock("../../hooks/useLessonUpload", () => ({
   useLessonUpload: () => ({ items: mocks.items, enqueue: mocks.enqueue, retry: mocks.retry, reprepare: mocks.reprepare }),
 }));
-vi.mock("../../services/speakingLessonService", () => ({ getSignedUrl: mocks.signed }));
+vi.mock("../../services/speakingLessonService", () => ({ getSignedUrl: mocks.signed, deleteLesson: mocks.deleteLesson }));
 import SpeakingLessonsPage from "./SpeakingLessonsPage";
 
 const lesson = (id: string, over: Partial<SpeakingLesson> = {}): SpeakingLesson => ({
   id, classIds: [], classDates: [], latestClassDate: "2026-01-01", category: "regular",
-  titleEn: id, sourceFileName: `${id}.pdf`, pageCount: 1, pagePaths: [], pageTexts: [],
+  titleEn: id, sourceFileName: `${id}.pdf`, pageCount: 1, pdfFileId: "pdf1", pageTexts: [],
   status: "ready", sessionCount: 0, ...over,
 });
 
@@ -192,4 +193,50 @@ it("shows the total, and how many match when filtered", async () => {
   expect(count()).toBe("共 3 堂課");
   click(Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "故事") ?? null);
   expect(count()).toBe("符合 1 堂，共 3 堂課");
+});
+
+const button = (text: string) => Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text) ?? null;
+const boxes = () => Array.from(host.querySelectorAll<HTMLInputElement>("[data-testid=lesson-card] input"));
+const confirmDelete = async () => {
+  click(host.querySelector("[role=toolbar] .btn-error"));
+  await act(async () => host.querySelector<HTMLButtonElement>("dialog .btn-error")!.click());
+};
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+
+it("deletes the chosen lessons and keeps those that failed selected", async () => {
+  mocks.lessons = [lesson("A"), lesson("B"), lesson("C")];
+  mocks.deleteLesson.mockImplementation(async (id: string) => { if (id === "B") throw new Error("offline"); });
+  mocks.refresh.mockImplementation(async () => { mocks.lessons = [lesson("B"), lesson("C")]; });
+  await render();
+  click(button("選取"));
+  expect(host.querySelector("[data-testid=lesson-card] a")).toBeNull();
+  click(boxes()[0]);
+  click(boxes()[1]);
+  await confirmDelete();
+  expect(mocks.deleteLesson.mock.calls).toEqual([["A"], ["B"]]);
+  expect(host.querySelector("dialog [role=alert]")?.textContent).toContain("1 堂無法刪除");
+  expect(boxes().map((box) => box.checked)).toEqual([true, false]);
+
+  mocks.deleteLesson.mockResolvedValue(undefined);
+  await act(async () => host.querySelector<HTMLButtonElement>("dialog .btn-error")!.click());
+  expect(mocks.deleteLesson).toHaveBeenLastCalledWith("B");
+  expect(host.querySelector("[role=toolbar]")).toBeNull();
+  expect(host.querySelector("dialog")!.open).toBe(false);
+});
+
+it("never deletes lessons hidden by a filter or still uploading", async () => {
+  mocks.lessons = [lesson("A"), lesson("B", { category: "story" }), lesson("Busy", { category: "story" })];
+  mocks.items = [{ fileName: "Busy.pdf", lessonId: "Busy", state: "uploading" }];
+  mocks.deleteLesson.mockResolvedValue(undefined);
+  await render();
+  click(button("選取"));
+  click(button("全選"));
+  click(button("故事"));
+  expect(host.querySelector("[role=toolbar] [role=status]")?.textContent).toBe("已選 1 堂");
+  expect(boxes()[1].disabled).toBe(true);
+  await confirmDelete();
+  expect(mocks.deleteLesson.mock.calls).toEqual([["B"]]);
 });

@@ -92,3 +92,24 @@ export function selectWordAtPoint(
   selection.addRange(range);
   return range.toString();
 }
+
+export type Caret = { node: Text; offset: number };
+
+/** The text position under a point, if it is in a page's text. */
+export function caretAtPoint(root: HTMLElement, x: number, y: number): Caret | null {
+  const caret = caretNodeAndOffset(root.ownerDocument as DocumentWithCaretApis, x, y);
+  const layer = caret?.node.parentElement?.closest(".textLayer");
+  return caret && layer && root.contains(layer) ? caret : null;
+}
+
+/** The text between two positions in either order, widened to whole words. */
+export function wordRangeBetween(a: Caret, b: Caret): Range | null {
+  const order = a.node === b.node
+    ? a.offset - b.offset
+    : a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  const [first, last] = order <= 0 ? [a, b] : [b, a];
+  const range = a.node.ownerDocument.createRange();
+  range.setStart(first.node, findWordBounds(first.node.data, first.offset)?.start ?? first.offset);
+  range.setEnd(last.node, findWordBounds(last.node.data, last.offset)?.end ?? last.offset);
+  return range.collapsed ? null : range;
+}

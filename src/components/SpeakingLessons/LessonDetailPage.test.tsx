@@ -33,7 +33,7 @@ import LessonDetailPage from "./LessonDetailPage";
 
 const lesson = (over: Partial<SpeakingLesson> = {}): SpeakingLesson => ({
   id: "L1", classIds: [], classDates: [], latestClassDate: "2026-01-01", category: "regular",
-  titleEn: "My Pets", titleZh: "我的寵物", sourceFileName: "a.pdf", pageCount: 1, pagePaths: [], pageTexts: [],
+  titleEn: "My Pets", titleZh: "我的寵物", sourceFileName: "a.pdf", pageCount: 1, pdfFileId: "pdf1", pageTexts: [],
   status: "ready", sessionCount: 0,
   topicCard: { summary: "Talk about pets.", keywords: [{ word: "puppy", meaningZh: "小狗" }] },
   ...over,

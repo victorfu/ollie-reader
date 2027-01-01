@@ -1,7 +1,9 @@
 import {
-  Timestamp, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc,
+  Timestamp, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, where,
 } from "../utils/firestore";
 import { auth, db } from "../utils/firebaseUtil";
+import { sha256Hex } from "../utils/sha256";
+import { deleteAllBookMarks } from "./bookMarkService";
 import { supabase, STORAGE_BUCKET } from "../utils/supabaseClient";
 
 export const MAX_PDF_MB = 50;
@@ -31,8 +33,7 @@ const storagePath = (uid: string, id: string) => `speaking-lessons/${uid}/files/
 export async function savePdfFile(file: File): Promise<string> {
   const uid = requireUid();
   if (file.size > MAX_PDF_MB * 1024 * 1024) throw new Error(`檔案超過 ${MAX_PDF_MB} MB`);
-  const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-  const id = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const id = await sha256Hex(file);
 
   // The record is written last, so a listed file is always there to open.
   if (!(await getDoc(fileDoc(uid, id))).exists()) {
@@ -63,6 +64,10 @@ export async function openPdfFile({ id, name }: Pick<PdfFile, "id" | "name">): P
 
 export async function deletePdfFile(id: string): Promise<void> {
   const uid = requireUid();
+  // The bookshelf offers no lesson's PDF for deletion, but its list may be out of date.
+  const lessons = await getDocs(query(collection(db, "users", uid, "speakingLessons"), where("pdfFileId", "==", id)));
+  if (!lessons.empty) throw new Error("口說課正在使用這個檔案");
+  await deleteAllBookMarks(id);
   const { error } = await supabase.storage.from(STORAGE_BUCKET).remove([storagePath(uid, id)]);
   if (error) throw new Error(error.message || "刪除失敗");
   await deleteDoc(fileDoc(uid, id));

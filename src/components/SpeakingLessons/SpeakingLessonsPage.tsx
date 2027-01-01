@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { FolderUp, GraduationCap, Play, Plus, Search } from "lucide-react";
+import { FolderUp, GraduationCap, ListChecks, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useSpeakingLessons } from "../../hooks/useSpeakingLessons";
 import { useLessonUpload } from "../../hooks/useLessonUpload";
 import { useCoverUrls } from "../../hooks/useCoverUrls";
@@ -8,11 +8,16 @@ import { useLanguage } from "../../hooks/useLanguage";
 import type { LessonCategory, SpeakingLesson } from "../../types/speakingLesson";
 import type { MessageKey } from "../../i18n/translate";
 import { isLessonMaterial } from "../../utils/oikidMaterialName";
+import { deleteLesson } from "../../services/speakingLessonService";
+import { logger } from "../../utils/logger";
+import { ConfirmModal } from "../common/ConfirmModal";
 import { T } from "../common/T";
 import { LessonCard } from "./LessonCard";
 import { UploadQueue } from "./UploadQueue";
 
 type Filter = "all" | LessonCategory;
+
+const PARALLEL_DELETES = 4;
 
 /** Missing from React's input types. */
 const FOLDER_PICKER = { webkitdirectory: "" };
@@ -70,6 +75,38 @@ export default function SpeakingLessonsPage() {
       (i) => (i.lessonId === lesson.id || i.fileName === lesson.sourceFileName) && i.state !== "done" && i.state !== "failed",
     );
 
+  // Null while browsing. Lessons hidden by a filter or search are never deleted.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [failedCount, setFailedCount] = useState(0);
+  const selectable = visible.filter((lesson) => !isBusy(lesson));
+  const selected = selectable.filter(({ id }) => selectedIds?.has(id));
+  const allSelected = selected.length > 0 && selected.length === selectable.length;
+  const toggle = (id: string) => setSelectedIds((previous) => {
+    const next = new Set(previous);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+  const deleteSelected = async () => {
+    setDeleting(true);
+    setFailedCount(0);
+    const failed = new Set<string>();
+    for (let i = 0; i < selected.length; i += PARALLEL_DELETES) {
+      await Promise.all(selected.slice(i, i + PARALLEL_DELETES).map(({ id }) => deleteLesson(id).catch((e) => {
+        logger.error("Lesson delete failed", e);
+        failed.add(id);
+      })));
+    }
+    await refresh();
+    setDeleting(false);
+    setFailedCount(failed.size);
+    // What could not be deleted stays selected, ready to try again.
+    setSelectedIds(failed.size ? failed : null);
+    if (!failed.size) setConfirming(false);
+  };
+
   const handleFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
     const files = picked.filter((f) => isLessonMaterial(f.name));
@@ -80,7 +117,7 @@ export default function SpeakingLessonsPage() {
     event.target.value = "";
   };
 
-  const showHero = hero && filter === "all" && !query.trim();
+  const showHero = hero && !selectedIds && filter === "all" && !query.trim();
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -164,13 +201,21 @@ export default function SpeakingLessonsPage() {
       )}
 
       {lessons.length > 0 && (
-        <p role="status" data-testid="lesson-count" className="text-sm text-muted-foreground">
-          {visible.length === lessons.length ? (
-            <T k="speaking.count" params={{ total: lessons.length }} />
-          ) : (
-            <T k="speaking.count.filtered" params={{ count: visible.length, total: lessons.length }} />
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <p role="status" data-testid="lesson-count" className="text-sm text-muted-foreground">
+            {visible.length === lessons.length ? (
+              <T k="speaking.count" params={{ total: lessons.length }} />
+            ) : (
+              <T k="speaking.count.filtered" params={{ count: visible.length, total: lessons.length }} />
+            )}
+          </p>
+          {!selectedIds && (
+            <button type="button" onClick={() => setSelectedIds(new Set())} className="btn btn-ghost btn-sm min-h-11 gap-2">
+              <ListChecks size={16} aria-hidden />
+              <T k="speaking.select" />
+            </button>
           )}
-        </p>
+        </div>
       )}
 
       {error && <p role="alert" className="text-sm text-error"><T k="speaking.loadFailed" /></p>}
@@ -187,10 +232,43 @@ export default function SpeakingLessonsPage() {
       ) : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:gap-4">
           {visible.map((lesson) => (
-            <LessonCard key={lesson.id} lesson={lesson} coverUrl={coverOf(lesson)} onRetry={handleRetry} busy={isBusy(lesson)} />
+            <LessonCard key={lesson.id} lesson={lesson} coverUrl={coverOf(lesson)} onRetry={handleRetry} busy={isBusy(lesson)}
+              selection={selectedIds ? { checked: selectedIds.has(lesson.id) && !isBusy(lesson), onToggle: () => toggle(lesson.id) } : undefined} />
           ))}
         </div>
       )}
+
+      {selectedIds && (
+        <div role="toolbar" aria-label={t("speaking.select")}
+          className="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-border-hairline bg-base-100 p-1.5 shadow-floating">
+          <span role="status" className="px-3 text-sm font-medium tabular-nums">
+            <T k="speaking.select.count" params={{ count: selected.length }} />
+          </span>
+          <button type="button" disabled={selectable.length === 0} className="btn btn-ghost btn-sm min-h-11"
+            onClick={() => setSelectedIds(new Set(allSelected ? [] : selectable.map(({ id }) => id)))}>
+            <T k={allSelected ? "speaking.select.none" : "speaking.select.all"} />
+          </button>
+          <button type="button" disabled={selected.length === 0} className="btn btn-error btn-sm min-h-11 gap-2"
+            onClick={() => { setFailedCount(0); setConfirming(true); }}>
+            <Trash2 size={16} aria-hidden />
+            <T k="speaking.detail.deleteConfirm" />
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={() => setSelectedIds(null)}>
+            <T k="common.cancel" />
+          </button>
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={confirming}
+        title={<T k="speaking.select.deleteTitle" params={{ count: selected.length }} />}
+        message={<T k="speaking.select.deleteBody" />}
+        confirmText={<T k="speaking.detail.deleteConfirm" />}
+        isLoading={deleting}
+        errorMessage={failedCount ? t("speaking.select.deleteFailed", { count: failedCount }) : null}
+        onConfirm={() => void deleteSelected()}
+        onCancel={() => setConfirming(false)}
+      />
     </div>
   );
 }

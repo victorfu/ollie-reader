@@ -1,13 +1,15 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  getDoc: vi.fn(), setDoc: vi.fn(), updateDoc: vi.fn(), deleteDoc: vi.fn(),
+  getDoc: vi.fn(), getDocs: vi.fn(), setDoc: vi.fn(), updateDoc: vi.fn(), deleteDoc: vi.fn(),
   upload: vi.fn(), download: vi.fn(), remove: vi.fn(),
 }));
 vi.mock("../utils/firestore", () => ({
   ...m, Timestamp: { now: () => "now" }, doc: (_db: unknown, ...path: string[]) => path.join("/"),
-  collection: vi.fn(), getDocs: vi.fn(), orderBy: vi.fn(), query: vi.fn(),
+  collection: vi.fn(), orderBy: vi.fn(), query: vi.fn(), where: vi.fn(),
 }));
+const deleteAllBookMarks = vi.hoisted(() => vi.fn());
+vi.mock("./bookMarkService", () => ({ deleteAllBookMarks }));
 vi.mock("../utils/firebaseUtil", () => ({ auth: { currentUser: { uid: "u" } }, db: {} }));
 vi.mock("../utils/supabaseClient", () => ({
   STORAGE_BUCKET: "b", supabase: { storage: { from: () => m } },
@@ -22,6 +24,7 @@ const pdf = (name = "a.pdf") => new File(["abc"], name);
 beforeEach(() => {
   vi.resetAllMocks();
   m.getDoc.mockResolvedValue({ exists: () => false });
+  m.getDocs.mockResolvedValue({ empty: true });
   for (const call of [m.upload, m.remove]) call.mockResolvedValue({ error: null });
   m.updateDoc.mockResolvedValue(undefined);
 });
@@ -56,4 +59,16 @@ it("opens a stored file under its name, and keeps the record when deleting the f
   expect(m.deleteDoc).not.toHaveBeenCalled();
   await deletePdfFile(id);
   expect(m.deleteDoc).toHaveBeenCalledWith(`users/u/pdfFiles/${id}`);
+});
+
+it("never deletes the PDF of a lesson", async () => {
+  m.getDocs.mockResolvedValue({ empty: false });
+  await expect(deletePdfFile(id)).rejects.toThrow("口說課");
+  expect(m.remove).not.toHaveBeenCalled();
+  expect(deleteAllBookMarks).not.toHaveBeenCalled();
+});
+
+it("deletes the marks made on a file with it", async () => {
+  await deletePdfFile(id);
+  expect(deleteAllBookMarks).toHaveBeenCalledWith(id);
 });

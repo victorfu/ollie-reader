@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   usePdfState: vi.fn(),
   prefetchWord: vi.fn(),
   lookUp: vi.fn(),
+  saveMark: vi.fn(),
   selection: "orbit",
   uid: "",
   clearSelection: vi.fn(),
@@ -86,6 +87,13 @@ vi.mock("../hooks/useBookingRecords", () => ({
   }),
 }));
 
+vi.mock("../hooks/useBookMarks", () => ({
+  useBookMarks: () => ({ ready: true, marks: [], unsaved: false, save: mocks.saveMark, remove: vi.fn() }),
+}));
+vi.mock("../utils/textMarks", () => ({
+  markCovering: () => null,
+  selectedPassages: () => [{ page: 2, text: "orbit", rects: [0.1, 0.2, 0.3, 0.04] }],
+}));
 vi.mock("./PdfReader/PdfViewer", () => ({
   PdfViewer: ({ url, headerActions }: { url: string; headerActions: ReactNode }) => (
     <div data-testid="pdf-viewer" data-url={url}>{headerActions}</div>
@@ -105,8 +113,11 @@ vi.mock("./PdfReader/BookingRecordsDrawer", () => ({
   BookingRecordsDrawer: () => null,
 }));
 vi.mock("./PdfReader/SelectionToolbar", () => ({
-  SelectionToolbar: ({ selectedText, onAddToVocabulary, showChinese }: { selectedText: string; onAddToVocabulary: () => void; showChinese?: boolean }) =>
-    selectedText ? <button data-testid="selection-toolbar" data-chinese={showChinese} onClick={onAddToVocabulary} /> : null,
+  SelectionToolbar: ({ selectedText, onAddToVocabulary, showChinese, marks }: { selectedText: string; onAddToVocabulary: () => void; showChinese?: boolean; marks?: { onNote: () => void } }) =>
+    selectedText ? <>
+      <button data-testid="selection-toolbar" data-chinese={showChinese} onClick={onAddToVocabulary} />
+      <button data-testid="add-note" onClick={marks?.onNote} />
+    </> : null,
 }));
 type PanelStubProps = {
   canDock: boolean;
@@ -241,6 +252,20 @@ describe("PdfReader PDF-only state", () => {
     expect(host.querySelector('[data-testid="pdf-viewer"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="selection-toolbar"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="開啟生詞本"]')).not.toBeNull();
+  });
+
+  it("highlights the selection when a note is added to it", () => {
+    act(() => root.render(<PdfReader />));
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="add-note"]')!.click());
+    expect(mocks.saveMark).toHaveBeenCalledWith(expect.objectContaining({ page: 2, text: "orbit", color: "yellow", note: "" }));
+    const input = host.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, " around the sun ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => host.querySelector<HTMLButtonElement>("dialog .btn-circle")!.click());
+    expect(mocks.saveMark.mock.lastCall![0]).toMatchObject({ text: "orbit", note: "around the sun" });
+    expect(host.querySelector("textarea")).toBeNull();
   });
 
   it("opens a book from the bookshelf", () => {

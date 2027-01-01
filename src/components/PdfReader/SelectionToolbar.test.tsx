@@ -74,3 +74,19 @@ it("keeps long definitions intact and limits the language hint to the current se
   render("flawless", true);
   expect(host.textContent).toContain(zh);
 });
+
+it("offers colours and removal only inside a highlight", () => {
+  const marks = { onRecolor: vi.fn(), onNote: vi.fn(), onRemove: vi.fn() };
+  const render = (active: "green" | null) => act(() => root.render(
+    <SelectionToolbar selectedText="orbit" onSpeak={vi.fn()} onTranslate={vi.fn()} onClear={vi.fn()} marks={{ ...marks, active }} />,
+  ));
+  const press = (label: string) => act(() => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+  render(null);
+  expect(host.querySelector('[aria-label="粉紅色"]')).toBeNull();
+  render("green");
+  expect(host.querySelector('[aria-label="綠色"]')?.getAttribute("aria-pressed")).toBe("true");
+  press("粉紅色");
+  expect(marks.onRecolor).toHaveBeenLastCalledWith("pink");
+  press("刪除螢光和筆記");
+  expect(marks.onRemove).toHaveBeenCalledOnce();
+});

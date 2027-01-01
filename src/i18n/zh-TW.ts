@@ -168,7 +168,7 @@ export const zhTW = {
   "shelf.openFailed": "無法開啟這本書，請再試一次",
   "shelf.delete": "刪除「{file}」",
   "shelf.deleteTitle": "刪除這個檔案？",
-  "shelf.deleteMessage": "「{file}」會從書櫃刪除，無法復原。口說課和上課紀錄不受影響。",
+  "shelf.deleteMessage": "「{file}」和裡面的螢光、筆記會從書櫃刪除，無法復原。口說課和上課紀錄不受影響。",
   "shelf.deleteFailed": "刪除失敗，請再試一次",
   ...speakingZh,
 } as const;

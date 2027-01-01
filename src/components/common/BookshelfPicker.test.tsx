@@ -4,10 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BookshelfPicker } from "./BookshelfPicker";
 
 const files = vi.hoisted(() => ({ listPdfFiles: vi.fn(), openPdfFile: vi.fn(), deletePdfFile: vi.fn() }));
-const lessons = vi.hoisted(() => ({ listLessons: vi.fn(), openLessonPdf: vi.fn() }));
+const lessons = vi.hoisted(() => ({ listLessons: vi.fn() }));
 vi.mock("../../services/pdfFileService", () => files);
 vi.mock("../../services/speakingLessonService", () => lessons);
-vi.mock("../../services/lessonBook", () => lessons);
 vi.mock("../../hooks/useCoverUrls", () => ({ useCoverUrls: () => ({}) }));
 
 let root: Root;
@@ -25,7 +24,7 @@ beforeEach(async () => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   files.listPdfFiles.mockResolvedValue([entry("a.pdf"), entry("b.pdf"), entry("kept")]);
   lessons.listLessons.mockResolvedValue([
-    { id: "l1", titleEn: "Cindy", titleZh: "寵物", pageCount: 9, pagePaths: ["p"], pdfFileId: "kept" },
+    { id: "l1", titleEn: "Cindy", titleZh: "寵物", pageCount: 9, sourceFileName: "cindy.pdf", pdfFileId: "kept" },
   ]);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -75,7 +74,8 @@ it("lists every lesson as a book, without repeating its original PDF", async () 
   await press("書櫃");
   expect(button("kept")).toBeUndefined();
   const file = new File(["x"], "cindy.pdf");
-  lessons.openLessonPdf.mockResolvedValueOnce(file);
+  files.openPdfFile.mockResolvedValueOnce(file);
   await press("Cindy");
+  expect(files.openPdfFile).toHaveBeenLastCalledWith({ id: "kept", name: "cindy.pdf" });
   expect(onPick).toHaveBeenCalledWith(file, "l1");
 });

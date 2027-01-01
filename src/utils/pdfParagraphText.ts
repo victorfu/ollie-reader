@@ -70,18 +70,17 @@ export function registerParagraphLayer(layer: HTMLElement, items: readonly Parag
   layers.set(layer, { spans, runs });
 }
 
-/** null means a non-PDF or unregistered selection: leave native behavior intact. */
-export function pdfSelectionText(selection: Selection | null): string | null {
-  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const range = selection.getRangeAt(0);
+type SelectionPart = { layer: Element; text: string; ranges: Range[] };
+
+/** The text of a range per page; null outside a PDF or on an unregistered page. */
+export function pdfRangeParts(range: Range): SelectionPart[] | null {
   const element = (node: Node) => node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
   const startLayer = element(range.startContainer)?.closest(".textLayer");
   const endLayer = element(range.endContainer)?.closest(".textLayer");
   if (!startLayer || !endLayer) return null;
   const doc = startLayer.ownerDocument;
   const scope = startLayer === endLayer ? startLayer : doc;
-  let text = "";
-  let previousLayer: Element | null = null;
+  const parts: SelectionPart[] = [];
   for (const span of scope.querySelectorAll(".textLayer span[role='presentation']")) {
     if (!range.intersectsNode(span)) continue;
     const run = registeredRuns.get(span);
@@ -92,9 +91,20 @@ export function pdfSelectionText(selection: Selection | null): string | null {
     if (span.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
     const value = part.toString();
     if (!value) continue;
-    const layer = span.closest(".textLayer");
-    text += (previousLayer ? (previousLayer === layer ? run.separator : "\n\n") : "") + value;
-    previousLayer = layer;
+    const layer = span.closest(".textLayer")!;
+    const last = parts.at(-1);
+    if (last?.layer === layer) {
+      last.text += run.separator + value;
+      last.ranges.push(part);
+    } else {
+      parts.push({ layer, text: value, ranges: [part] });
+    }
   }
-  return previousLayer ? text.trim() : null;
+  return parts.length ? parts : null;
+}
+
+/** null means a non-PDF or unregistered selection: leave native behavior intact. */
+export function pdfSelectionText(selection: Selection | null): string | null {
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  return pdfRangeParts(selection.getRangeAt(0))?.map(({ text }) => text).join("\n\n").trim() ?? null;
 }

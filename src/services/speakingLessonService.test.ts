@@ -77,7 +77,7 @@ import {
   deleteLesson,
   deleteSession,
   getLesson,
-  lessonPagePath,
+  lessonCoverPath,
   addClassToLesson,
   listLessons,
   markLessonReady,
@@ -85,7 +85,7 @@ import {
   saveLesson,
   saveSession,
   sessionAudioPath,
-  uploadPageImage,
+  uploadCover,
 } from "./speakingLessonService";
 import type { SpeakingLesson, SpeakingSession } from "../types/speakingLesson";
 
@@ -99,7 +99,7 @@ function lesson(over: Partial<SpeakingLesson> = {}): SpeakingLesson {
     titleEn: "T",
     sourceFileName: "x.pdf",
     pageCount: 2,
-    pagePaths: ["speaking-lessons/u1/materials/L1/0.webp", "speaking-lessons/u1/materials/L1/1.webp"],
+    pdfFileId: "pdf1",
     pageTexts: ["a", "b"],
     status: "ready",
     sessionCount: 0,
@@ -132,7 +132,7 @@ describe("speakingLessonService", () => {
   });
 
   it("builds storage paths", () => {
-    expect(lessonPagePath("u1", "lv5-ncl-a5-unit-3", 0)).toBe("speaking-lessons/u1/materials/lv5-ncl-a5-unit-3/0.webp");
+    expect(lessonCoverPath("u1", "lv5-ncl-a5-unit-3", "image/webp")).toBe("speaking-lessons/u1/materials/lv5-ncl-a5-unit-3/cover.webp");
     expect(sessionAudioPath("u1", "s1", "audio/webm;codecs=opus")).toBe("speaking-lessons/u1/sessions/s1.webm");
     expect(sessionAudioPath("u1", "s1", "audio/mp4")).toBe("speaking-lessons/u1/sessions/s1.mp4");
   });
@@ -149,15 +149,15 @@ describe("speakingLessonService", () => {
     await expect(listLessons()).rejects.toThrow(/登入|signed in/i);
   });
 
-  it("uploads page images under the uid", async () => {
-    const path = await uploadPageImage("L1", 0, new Blob(["x"], { type: "image/webp" }));
-    expect(path).toBe("speaking-lessons/u1/materials/L1/0.webp");
+  it("uploads the cover under the uid", async () => {
+    const path = await uploadCover("L1", new Blob(["x"], { type: "image/webp" }));
+    expect(path).toBe("speaking-lessons/u1/materials/L1/cover.webp");
     expect(mocks.upload).toHaveBeenCalledWith(path, expect.any(Blob), { contentType: "image/webp", upsert: true });
   });
 
-  it("labels a JPEG page image (Safari fallback) as .jpg / image/jpeg", async () => {
-    const path = await uploadPageImage("L1", 2, new Blob(["x"], { type: "image/jpeg" }));
-    expect(path).toBe("speaking-lessons/u1/materials/L1/2.jpg");
+  it("labels a JPEG cover (Safari fallback) as .jpg / image/jpeg", async () => {
+    const path = await uploadCover("L1", new Blob(["x"], { type: "image/jpeg" }));
+    expect(path).toBe("speaking-lessons/u1/materials/L1/cover.jpg");
     expect(mocks.upload).toHaveBeenCalledWith(path, expect.any(Blob), { contentType: "image/jpeg", upsert: true });
   });
 
@@ -185,7 +185,7 @@ describe("speakingLessonService", () => {
     expect(after?.lastSession).toBeUndefined();
   });
 
-  it("deleteLesson removes page images, session audio and session docs", async () => {
+  it("deleteLesson removes the cover, session audio and session docs", async () => {
     await saveLesson(lesson());
     await saveSession(session("s1", "2026-11-05T10:00:00Z", { audioPath: "speaking-lessons/u1/sessions/s1.webm" }));
     await saveSession(session("s2", "2026-11-06T10:00:00Z", { audioPath: "speaking-lessons/u1/sessions/s2.mp4" }));
@@ -193,8 +193,8 @@ describe("speakingLessonService", () => {
     await deleteLesson("L1");
     const removed = (mocks.remove.mock.calls as unknown as string[][][]).flatMap((c) => c[0]);
     expect(removed.sort()).toEqual([
-      "speaking-lessons/u1/materials/L1/0.webp",
-      "speaking-lessons/u1/materials/L1/1.webp",
+      "speaking-lessons/u1/materials/L1/cover.jpg",
+      "speaking-lessons/u1/materials/L1/cover.webp",
       "speaking-lessons/u1/sessions/s1.webm",
       "speaking-lessons/u1/sessions/s2.mp4",
     ]);

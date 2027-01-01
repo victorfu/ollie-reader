@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { findWordBounds, selectWordAtPoint } from "./pdfTextSelection";
+import { findWordBounds, selectWordAtPoint, wordRangeBetween } from "./pdfTextSelection";
 
 type MutableCaretDocument = {
   caretPositionFromPoint?: (
@@ -82,5 +82,17 @@ describe("selectWordAtPoint", () => {
 
     expect(selectWordAtPoint(page, 20, 30)).toBeNull();
     expect(window.getSelection()?.toString()).toBe("");
+  });
+});
+
+describe("wordRangeBetween", () => {
+  it("takes whole words in either direction, across text nodes", () => {
+    document.body.innerHTML = "<p><span>Cindy wanted </span><span>a new pet.</span></p>";
+    const [first, second] = [...document.querySelectorAll("span")].map((span) => span.firstChild as Text);
+    const a = { node: first, offset: 8 };
+    const b = { node: second, offset: 3 };
+    expect(wordRangeBetween(a, b)?.toString()).toBe("wanted a new");
+    expect(wordRangeBetween(b, a)?.toString()).toBe("wanted a new");
+    expect(wordRangeBetween(a, a)?.toString()).toBe("wanted");
   });
 });

@@ -32,10 +32,8 @@ const AUDIO_EXTENSION_BY_TYPE: Record<string, string> = {
   "audio/wav": "wav",
 };
 
-/** Page images are WebP, or JPEG where the browser cannot encode WebP (Safari); the extension follows the type. */
-export function lessonPagePath(uid: string, lessonId: string, pageIndex: number, mimeType = "image/webp"): string {
-  const ext = mimeType === "image/jpeg" ? "jpg" : "webp";
-  return `speaking-lessons/${uid}/materials/${lessonId}/${pageIndex}.${ext}`;
+export function lessonCoverPath(uid: string, lessonId: string, mimeType: string): string {
+  return `speaking-lessons/${uid}/materials/${lessonId}/cover.${mimeType === "image/jpeg" ? "jpg" : "webp"}`;
 }
 
 export function sessionAudioPath(uid: string, sessionId: string, mimeType: string): string {
@@ -81,7 +79,6 @@ function fromLessonData(id: string, data: DocumentData, pageTexts: string[]): Sp
     pdfFileId: data.pdfFileId,
     pageCount: data.pageCount ?? 0,
     coverPath: data.coverPath,
-    pagePaths: data.pagePaths ?? [],
     pageTexts,
     topicCard: data.topicCard,
     status: data.status,
@@ -161,10 +158,6 @@ export async function setLessonStatus(lessonId: string, status: SpeakingLesson["
   await updateDoc(lessonDoc(requireUid(), lessonId), { status });
 }
 
-export async function linkLessonPdf(lessonId: string, pdfFileId: string): Promise<void> {
-  await updateDoc(lessonDoc(requireUid(), lessonId), { pdfFileId });
-}
-
 export async function markLessonReady(
   lessonId: string,
   result: { topicCard: TopicCard; model: string; coverPath?: string },
@@ -214,9 +207,10 @@ async function upload(path: string, blob: Blob, contentType: string): Promise<st
   return path;
 }
 
-export async function uploadPageImage(lessonId: string, pageIndex: number, blob: Blob): Promise<string> {
+/** Covers are WebP, or JPEG where the browser cannot encode WebP (Safari); the extension follows the type. */
+export async function uploadCover(lessonId: string, blob: Blob): Promise<string> {
   const type = blob.type === "image/jpeg" ? "image/jpeg" : "image/webp";
-  return upload(lessonPagePath(requireUid(), lessonId, pageIndex, type), blob, type);
+  return upload(lessonCoverPath(requireUid(), lessonId, type), blob, type);
 }
 
 export async function listSessions(lessonId: string): Promise<SpeakingSession[]> {
@@ -278,12 +272,13 @@ export async function deleteSession(sessionId: string): Promise<void> {
   await refreshLessonSessionStats(uid, session.lessonId);
 }
 
+/** The PDF and its marks stay on the bookshelf. */
 export async function deleteLesson(lessonId: string): Promise<void> {
   const uid = requireUid();
-  const lesson = await getLesson(lessonId);
   const sessions = await listSessions(lessonId);
   const paths = [
-    ...(lesson?.pagePaths ?? []),
+    // Either may exist: browsers differ in the type they can write.
+    ...["image/webp", "image/jpeg"].map((type) => lessonCoverPath(uid, lessonId, type)),
     ...sessions.map((s) => s.audioPath).filter((p): p is string => !!p),
   ];
   await removePaths(paths);

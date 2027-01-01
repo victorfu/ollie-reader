@@ -6,18 +6,20 @@ import type { SpeakingLesson } from "../../types/speakingLesson";
 
 const mocks = vi.hoisted(() => ({
   getLesson: vi.fn(),
-  getSignedUrl: vi.fn(),
   session: {} as Record<string, unknown>,
   fns: { start: vi.fn(), end: vi.fn(), reconnect: vi.fn(), retrySave: vi.fn(), setCurrentPage: vi.fn() },
 }));
-vi.mock("../../services/speakingLessonService", () => ({ getLesson: mocks.getLesson, getSignedUrl: mocks.getSignedUrl }));
+vi.mock("../../services/speakingLessonService", () => ({ getLesson: mocks.getLesson }));
 vi.mock("../../hooks/useSpeakingSession", () => ({ useSpeakingSession: () => ({ ...mocks.session, ...mocks.fns }) }));
+vi.mock("./LessonPageView", () => ({
+  LessonPageView: ({ pageIndex }: { pageIndex: number }) => <div data-testid="page">{pageIndex}</div>,
+}));
 import ClassroomPage from "./ClassroomPage";
 
 const lesson = (): SpeakingLesson => ({
   id: "L1", classIds: [], classDates: [], latestClassDate: "2026-01-01", category: "regular",
   titleEn: "My Pets", titleZh: "我的寵物", sourceFileName: "a.pdf", pageCount: 3,
-  pagePaths: ["p0", "p1", "p2"], pageTexts: ["", "", ""], status: "ready", sessionCount: 0,
+  pdfFileId: "pdf1", pageTexts: ["", "", ""], status: "ready", sessionCount: 0,
   topicCard: { summary: "", keywords: [], segments: [], pages: [
     { pageIndex: 0, skip: false, visualDescription: "" },
     { pageIndex: 1, skip: true, visualDescription: "" },
@@ -49,7 +51,6 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
   mocks.getLesson.mockResolvedValue(lesson());
-  mocks.getSignedUrl.mockImplementation(async (p: string) => `https://img/${p}.png`);
   setSession({});
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
@@ -89,10 +90,10 @@ it("結束 calls end", async () => {
   expect(mocks.fns.end).toHaveBeenCalled();
 });
 
-it("currentPage swaps the image", async () => {
+it("shows the current page", async () => {
   setSession({ currentPage: 2 });
   await render();
-  expect(host.querySelector("img")?.getAttribute("src")).toBe("https://img/p2.png");
+  expect(host.querySelector("[data-testid=page]")?.textContent).toBe("2");
 });
 
 it("next steps over skipped pages", async () => {

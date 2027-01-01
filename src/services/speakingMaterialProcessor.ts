@@ -89,22 +89,6 @@ export async function renderPdf(file: File, signal?: AbortSignal): Promise<Rende
   }
 }
 
-/** Download stored page images (via signed URLs) and pair them with the stored text. */
-export async function loadStoredPages(
-  pageTexts: string[],
-  pagePaths: string[],
-  getUrl: (path: string) => Promise<string>,
-  signal?: AbortSignal,
-): Promise<RenderedPage[]> {
-  const pages: RenderedPage[] = [];
-  for (let i = 0; i < pagePaths.length; i++) {
-    const response = await fetch(await getUrl(pagePaths[i]), { signal });
-    if (!response.ok) throw new Error("無法下載教材頁面");
-    pages.push({ pageIndex: i, text: pageTexts[i] ?? "", image: await response.blob() });
-  }
-  return pages;
-}
-
 async function defaultReencode(image: Blob, { quality, scale }: ReencodeOptions): Promise<Blob> {
   const bitmap = await createImageBitmap(image);
   try {

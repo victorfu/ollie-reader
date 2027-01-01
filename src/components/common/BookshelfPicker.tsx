@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, LibraryBig, Search, Trash2 } from "lucide-react";
 import { useCoverUrls } from "../../hooks/useCoverUrls";
 import { useLanguage } from "../../hooks/useLanguage";
-import { openLessonPdf } from "../../services/lessonBook";
 import { deletePdfFile, listPdfFiles, openPdfFile, type PdfFile } from "../../services/pdfFileService";
 import { listLessons } from "../../services/speakingLessonService";
 import type { SpeakingLesson } from "../../types/speakingLesson";
@@ -60,7 +59,7 @@ function BookshelfDialog({ onClose, onPick }: {
       if (controller.signal.aborted) return;
       const originals = new Set(lessons.map(({ pdfFileId }) => pdfFileId));
       setShelf({
-        lessons: lessons.filter(({ pagePaths }) => pagePaths.length > 0),
+        lessons: lessons,
         files: files.filter(({ id }) => !originals.has(id)),
       });
     }, (cause) => {
@@ -70,12 +69,12 @@ function BookshelfDialog({ onClose, onPick }: {
     return () => controller.abort();
   }, []);
 
-  const pick = async (id: string, load: (signal: AbortSignal) => Promise<File>, lessonId?: string) => {
+  const pick = async (id: string, load: () => Promise<File>, lessonId?: string) => {
     const { signal } = closing.current!;
     setOpening(id);
     setError(null);
     try {
-      const pdf = await load(signal);
+      const pdf = await load();
       if (signal.aborted) return;
       onPick(pdf, lessonId);
       onClose();
@@ -141,7 +140,7 @@ function BookshelfDialog({ onClose, onPick }: {
           return (
             <li key={lesson.id} className="flex">
               <button type="button" disabled={!!opening} className={rowClass}
-                onClick={() => void pick(lesson.id, (signal) => openLessonPdf(lesson, signal), lesson.id)}>
+                onClick={() => void pick(lesson.id, () => openPdfFile({ id: lesson.pdfFileId, name: lesson.sourceFileName }), lesson.id)}>
                 <span className="grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-md bg-base-200">
                   {opening === lesson.id ? spinner
                     : cover ? <img src={cover} alt="" loading="lazy" className="size-full object-cover" /> : null}

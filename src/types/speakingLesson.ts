@@ -16,11 +16,10 @@ export interface SpeakingLesson {
   titleEn: string;
   titleZh?: string;
   sourceFileName: string;
-  /** The original PDF in `pdfFiles`; lessons made before it was kept have only page images. */
-  pdfFileId?: string;
+  /** The material itself, in `pdfFiles`. */
+  pdfFileId: string;
   pageCount: number;
   coverPath?: string;
-  pagePaths: string[];
   pageTexts: string[];
   topicCard?: TopicCard;
   status: LessonStatus;

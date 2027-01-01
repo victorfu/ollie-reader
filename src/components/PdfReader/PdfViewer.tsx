@@ -49,6 +49,10 @@ import { SentencePlaybackHighlight, type SentencePlaybackTarget } from "./Senten
 import { layerSentences, type Sentence } from "../../utils/pdfSentences";
 import { SentenceHover } from "./SentenceHover";
 import { CopyPagePromptButton } from "./CopyPagePromptButton";
+import { MarkLayer } from "./MarkLayer";
+import { MarkToolInput, type MarkTool } from "./MarkToolInput";
+import type { TextPassage } from "../../utils/textMarks";
+import type { BookMark } from "../../types/bookMark";
 
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -63,6 +67,12 @@ interface PdfViewerProps {
   speakingText?: string | null;
   initialScrollPosition?: number | null;
   onScrollPositionChange?: (position: number) => void;
+  marks?: BookMark[];
+  onOpenNote?: (mark: BookMark) => void;
+  /** While set, dragging and tapping draw or erase instead of selecting words. */
+  markTool?: MarkTool | null;
+  onHighlight?: (passages: TextPassage[]) => void;
+  onErase?: (page: number, x: number, y: number) => void;
   /**
    * Controls rendered inside the viewer's own header row. The reader puts its
    * upload controls here rather than in a bar of their own: a second bar costs
@@ -126,6 +136,11 @@ export const PdfViewer = memo(
     speakingText,
     initialScrollPosition,
     onScrollPositionChange,
+    marks,
+    onOpenNote,
+    markTool,
+    onHighlight,
+    onErase,
     headerActions,
   }: PdfViewerProps) => {
     const { t } = useLanguage();
@@ -189,6 +204,12 @@ export const PdfViewer = memo(
     // stretched to the wrong width, drifting selections off the glyphs. The
     // PDF.js viewer sets this on its viewer container for the same reason.
     const [pdfLangState, setPdfLangState] = useState({ url, lang: "" });
+
+    const pageMarks = useMemo(() => {
+      const byPage = new Map<number, BookMark[]>();
+      for (const mark of marks ?? []) byPage.set(mark.page, [...(byPage.get(mark.page) ?? []), mark]);
+      return byPage;
+    }, [marks]);
 
     const numPages = documentState.url === url ? documentState.numPages : 0;
     const pdfReady = pdfReadyState.url === url && pdfReadyState.ready;
@@ -579,6 +600,7 @@ export const PdfViewer = memo(
     const handlePointerDown = useCallback(
       (event: ReactPointerEvent<HTMLDivElement>) => {
         if (
+          markTool ||
           event.button !== 0 ||
           event.isPrimary === false ||
           isInteractiveAnnotationTarget(event.target)
@@ -592,7 +614,7 @@ export const PdfViewer = memo(
           y: event.clientY,
         };
       },
-      [],
+      [markTool],
     );
 
     const handlePointerUp = useCallback(
@@ -641,7 +663,10 @@ export const PdfViewer = memo(
         {pdfReady && source && (
           <PassageTarget key={url} container={containerRef} source={source} />
         )}
-        <SentenceHover key={`${url}:${pdfPageWidth}:${drawnPageWidth}`} containerRef={containerRef} onSpeak={onSpeak} onSentenceSpeak={speakSentence} layoutKey={`${url}:${pdfPageWidth}:${drawnPageWidth}`} />
+        {markTool && onHighlight && onErase && (
+          <MarkToolInput containerRef={containerRef} tool={markTool} onHighlight={onHighlight} onErase={onErase} />
+        )}
+        {!markTool && <SentenceHover key={`${url}:${pdfPageWidth}:${drawnPageWidth}`} containerRef={containerRef} onSpeak={onSpeak} onSentenceSpeak={speakSentence} layoutKey={`${url}:${pdfPageWidth}:${drawnPageWidth}`} />}
         {isSpeaking && playbackTarget?.url === url && speakingText === playbackTarget.text && (
           <SentencePlaybackHighlight key={`${url}:${playbackTarget.page}:${playbackTarget.index}`} containerRef={containerRef} target={playbackTarget} />
         )}
@@ -864,6 +889,9 @@ export const PdfViewer = memo(
                             />
                           ) : (
                             <div className="skeleton h-150 w-full rounded-lg" />
+                          )}
+                          {onOpenNote && pageMarks.has(pageNumber) && (
+                            <MarkLayer marks={pageMarks.get(pageNumber)!} onOpenNote={onOpenNote} />
                           )}
                         </div>
                       </section>

@@ -2,6 +2,9 @@ import { isSingleWord } from "../../utils/vocabularySearch";
 import type { VocabularyWord } from "../../types/vocabulary";
 import { loadDictionary, quickMeaning } from "../../utils/quickDictionary";
 import { memo, useEffect, useState } from "react";
+import { StickyNote, Trash2 } from "lucide-react";
+import { MARK_COLORS, type MarkColor } from "../../types/bookMark";
+import { MARK_SWATCH } from "./markColors";
 import type { SelectionToolbarPosition } from "../../hooks/useTextSelection";
 import { useLanguage } from "../../hooks/useLanguage";
 
@@ -14,6 +17,14 @@ interface SelectionToolbarProps {
   onClear: () => void;
   onAddToVocabulary?: () => void;
   position?: SelectionToolbarPosition | null;
+  /** Left out when marks cannot be saved for this PDF. */
+  marks?: {
+    /** Colour of the highlight the selection is in, if any. */
+    active: MarkColor | null;
+    onRecolor: (color: MarkColor) => void;
+    onNote: () => void;
+    onRemove: () => void;
+  };
 }
 
 // Keyed by the selection so revealing a hint never changes the next word
@@ -80,6 +91,7 @@ export const SelectionToolbar = memo(
     onClear,
     onAddToVocabulary,
     position = null,
+    marks,
   }: SelectionToolbarProps) => {
   const { t } = useLanguage();
   if (!selectedText) return null;
@@ -107,7 +119,22 @@ export const SelectionToolbar = memo(
     >
       {single && showChinese !== undefined && (
         <WordPreview key={`${text}:${showChinese}`} text={text} saved={saved}
-          showChinese={showChinese} availableHeight={position?.availableHeight} />
+          showChinese={showChinese} availableHeight={position && marks?.active ? (position.availableHeight ?? 260) - 52 : position?.availableHeight} />
+      )}
+      {marks?.active && (
+        <div className="mx-auto flex w-fit items-center rounded-full border border-border-hairline bg-base-100 px-1 shadow-lg">
+          {MARK_COLORS.map((color) => (
+            <button key={color} type="button" onClick={() => marks.onRecolor(color)}
+              aria-label={t(`reader.marks.color.${color}`)} aria-pressed={marks.active === color}
+              className="group grid size-9 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:size-11">
+              <span className={`size-5 rounded-full ${MARK_SWATCH[color]} ring-offset-2 ring-offset-base-100 group-aria-pressed:ring-2 group-aria-pressed:ring-base-content/60`} />
+            </button>
+          ))}
+          <button type="button" onClick={marks.onRemove} aria-label={t("reader.marks.remove")} title={t("reader.marks.remove")}
+            className="grid size-9 place-items-center rounded-full text-error hover:bg-error/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:size-11">
+            <Trash2 size={16} aria-hidden />
+          </button>
+        </div>
       )}
       <div className="mx-auto flex w-fit items-center rounded-full border border-accent/20 bg-accent p-1.5 text-accent-content shadow-floating">
         <div className="flex gap-1.5 pointer-coarse:gap-2">
@@ -184,6 +211,14 @@ export const SelectionToolbar = memo(
                   d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"
                 />
               </svg>
+            </button>
+          )}
+
+          {marks && (
+            <button type="button" onClick={marks.onNote}
+              className={`btn btn-circle size-8 border-0 pointer-coarse:size-11 bg-accent-content text-accent hover:bg-accent-content/90 tooltip ${tooltip}`}
+              data-tip={t("reader.marks.note")} aria-label={t("reader.marks.note")}>
+              <StickyNote className="size-4 pointer-coarse:size-5" aria-hidden />
             </button>
           )}
 
