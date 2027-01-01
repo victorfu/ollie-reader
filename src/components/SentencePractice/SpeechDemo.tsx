@@ -12,7 +12,6 @@ import { useSpeechState } from "../../hooks/useSpeechState";
 import { createSpeechDemo, hasSpeechDemo, type DemoResult, type DemoStage } from "../../services/speechDemo";
 import type { PracticeSentence, Speech } from "../../types/sentencePractice";
 import { SaveToLibraryButton } from "./SaveToLibraryButton";
-import { SaveToLibraryButton } from "./SaveToLibraryButton";
 import { SpeechDemoPlayer } from "./SpeechDemoPlayer";
 import { lazyWithReload } from "../../utils/lazyWithReload";
 import { logger } from "../../utils/logger";
@@ -291,7 +290,6 @@ export function SpeechDemo({ speech, disabled, sequence, hasMore }: SpeechDemoPr
                     {state.retrying ? t("practice.demo.uploading") : t("practice.demo.retryUpload")}
                   </button>
                 )}
-                <SaveToLibraryButton key={state.url} audio={state.result.audio} title={title} />
                 <SaveToLibraryButton key={state.url} audio={state.result.audio} title={title} />
                 <Tooltip content={t("practice.demo.download")} position="left">
                   <a className="btn btn-ghost btn-square size-11" href={state.url}
